@@ -24,6 +24,33 @@ interface ReeksOverzichtKaart {
   statusTekst: string;
 }
 
+const MAANDEN_NL: Record<string, number> = {
+  januari: 0,
+  jan: 0,
+  februari: 1,
+  feb: 1,
+  maart: 2,
+  mrt: 2,
+  april: 3,
+  apr: 3,
+  mei: 4,
+  juni: 5,
+  jun: 5,
+  juli: 6,
+  jul: 6,
+  augustus: 7,
+  aug: 7,
+  september: 8,
+  sep: 8,
+  sept: 8,
+  oktober: 9,
+  okt: 9,
+  november: 10,
+  nov: 10,
+  december: 11,
+  dec: 11,
+};
+
 function parseScoreWaarden(row: Record<string, unknown>): {
   scoreTekst: string;
   gThuisNum: number | null;
@@ -41,49 +68,82 @@ function parseScoreWaarden(row: Record<string, unknown>): {
     ""
   ).trim();
 
-  const scoreTekst =
-    rawScore || (gThuis !== "" && gUit !== "" ? `${gThuis} - ${gUit}` : "");
-
   if (gThuis !== "" && gUit !== "") {
     const nThuis = Number(gThuis.replace(",", "."));
     const nUit = Number(gUit.replace(",", "."));
-    if (!Number.isNaN(nThuis) && !Number.isNaN(nUit)) {
+    if (Number.isFinite(nThuis) && Number.isFinite(nUit)) {
+      const scoreTekst = rawScore || `${nThuis} - ${nUit}`;
       return { scoreTekst, gThuisNum: nThuis, gUitNum: nUit };
     }
   }
 
-  const match = scoreTekst.match(/(\d+)\s*[-–:]\s*(\d+)/);
-  if (match) {
-    return {
-      scoreTekst,
-      gThuisNum: Number(match[1]),
-      gUitNum: Number(match[2]),
-    };
+  if (rawScore) {
+    const match = rawScore.match(/^(\d+)\s*[-–:]\s*(\d+)$/);
+    if (match) {
+      return {
+        scoreTekst: rawScore,
+        gThuisNum: Number(match[1]),
+        gUitNum: Number(match[2]),
+      };
+    }
   }
 
-  return { scoreTekst, gThuisNum: null, gUitNum: null };
+  return { scoreTekst: "", gThuisNum: null, gUitNum: null };
 }
 
 function parseDatumWaarde(row: Record<string, unknown>): number {
   const rawDatum = pickField(
     row,
-    ["datum", "date", "speeldatum", "wedstrijddatum", "tijd"],
+    ["datum", "date", "speeldatum", "wedstrijddatum"],
     ""
   ).trim();
   if (!rawDatum) return 0;
 
-  // Ondersteunt o.a. DD-MM-YYYY of DD/MM/YYYY en ISO-datums
-  const nlMatch = rawDatum.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})/);
+  const clean = rawDatum
+    .toLowerCase()
+    .replace(
+      /\b(ma|di|wo|do|vr|za|zo|maandag|dinsdag|woensdag|donderdag|vrijdag|zaterdag|zondag)\b/g,
+      " "
+    )
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const isoMatch = clean.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+  if (isoMatch) {
+    const ts = Date.UTC(
+      Number(isoMatch[1]),
+      Number(isoMatch[2]) - 1,
+      Number(isoMatch[3])
+    );
+    return Number.isFinite(ts) ? ts : 0;
+  }
+
+  const nlMatch = clean.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})$/);
   if (nlMatch) {
-    const dag = Number(nlMatch[1]);
-    const maand = Number(nlMatch[2]) - 1;
     const jaar = Number(nlMatch[3].length === 2 ? `20${nlMatch[3]}` : nlMatch[3]);
-    const ts = new Date(jaar, maand, dag).getTime();
-    return Number.isNaN(ts) ? 0 : ts;
+    const ts = Date.UTC(jaar, Number(nlMatch[2]) - 1, Number(nlMatch[1]));
+    return Number.isFinite(ts) ? ts : 0;
+  }
+
+  const maandMatch = clean.match(/^(\d{1,2})\s+([a-zà-ÿ]+)(?:\s+(\d{4}))?$/i);
+  if (maandMatch) {
+    const maandIdx = MAANDEN_NL[maandMatch[2].toLowerCase()];
+    if (maandIdx !== undefined) {
+      const nu = new Date();
+      const huidigJaar = nu.getFullYear();
+      const startJaar = nu.getMonth() >= 6 ? huidigJaar : huidigJaar - 1;
+      const jaar = maandMatch[3]
+        ? Number(maandMatch[3])
+        : maandIdx >= 7
+          ? startJaar
+          : startJaar + 1;
+      const ts = Date.UTC(jaar, maandIdx, Number(maandMatch[1]));
+      return Number.isFinite(ts) ? ts : 0;
+    }
   }
 
   const parsed = Date.parse(rawDatum);
-  return Number.isNaN(parsed) ? 0 : parsed;
+  return Number.isFinite(parsed) ? parsed : 0;
 }
 
 function bepaalRecentsteSpeelronde(
@@ -91,14 +151,12 @@ function bepaalRecentsteSpeelronde(
 ): Record<string, unknown>[] {
   if (gespeeldeWedstrijden.length <= 1) return gespeeldeWedstrijden;
 
-  // 1. Probeer op basis van de recentste gespeelde datum
   const metDatum = gespeeldeWedstrijden
     .map((row) => ({ row, ts: parseDatumWaarde(row) }))
     .filter((item) => item.ts > 0);
 
   if (metDatum.length > 0) {
     const hoogsteTs = Math.max(...metDatum.map((item) => item.ts));
-    // Groepeer wedstrijden binnen hetzelfde speeldag-venster (max. 4 dagen rond hoogsteTs voor weekendrondes)
     const vierDagenMs = 4 * 24 * 60 * 60 * 1000;
     const rondeRows = metDatum
       .filter((item) => hoogsteTs - item.ts <= vierDagenMs)
@@ -109,7 +167,6 @@ function bepaalRecentsteSpeelronde(
     }
   }
 
-  // 2. Anders op basis van speeldag/ronde-nummer
   const speeldagen = gespeeldeWedstrijden
     .map((r) =>
       toNumber(pickField(r, ["speeldag", "ronde", "speelronde", "week"], "0"), 0)
@@ -128,7 +185,6 @@ function bepaalRecentsteSpeelronde(
     }
   }
 
-  // 3. Fallback: neem het laatste blok gespeelde wedstrijden in de lijst (tot max. 10 duels)
   return gespeeldeWedstrijden.slice(-10);
 }
 
