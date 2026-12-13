@@ -1,5 +1,6 @@
 ---
-const phone = "32484421568";
+const rawPhone = "32484421568";
+const phone = rawPhone.replace(/\D+/g, "");
 const message = encodeURIComponent(
   "Hoi! Hier is een uitslag voor Voetbalscores:\nWedstrijd: \nUitslag: \nReeks: "
 );
@@ -50,6 +51,11 @@ const whatsappUrl = `https://wa.me/${phone}?text=${message}`;
   .whatsapp-float:hover {
     background-color: #1ebe5d;
     transform: translateY(-2px);
+  }
+
+  .whatsapp-float:focus-visible {
+    outline: 3px solid rgba(74, 222, 128, 0.75);
+    outline-offset: 3px;
   }
 
   .whatsapp-icon {
