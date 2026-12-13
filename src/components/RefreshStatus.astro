@@ -89,6 +89,11 @@ const startTijd = nu.toLocaleTimeString("nl-BE", {
     const buttons = Array.from(document.querySelectorAll("[data-refresh-status]"));
     if (!buttons.length) return;
 
+    const MIN_INTERVAL_MS = 2 * 60 * 1000; // minimaal 2 minuten tussen automatische herladingen
+    let laatsteRefreshMs = Date.now();
+    let timeoutId = null;
+    let isBezig = false;
+
     function formatNu() {
       return new Date().toLocaleTimeString("nl-BE", {
         hour: "2-digit",
@@ -105,6 +110,7 @@ const startTijd = nu.toLocaleTimeString("nl-BE", {
     }
 
     function zetBezig(bezig) {
+      isBezig = bezig;
       buttons.forEach((btn) => {
         btn.classList.toggle("is-refreshing", bezig);
         if (bezig) {
@@ -115,22 +121,69 @@ const startTijd = nu.toLocaleTimeString("nl-BE", {
       });
     }
 
+    function voerRefreshUit(automatisch = false) {
+      const nuMs = Date.now();
+      if (automatisch && (isBezig || nuMs - laatsteRefreshMs < MIN_INTERVAL_MS)) {
+        return;
+      }
+
+      laatsteRefreshMs = nuMs;
+      zetBezig(true);
+      zetTijd(formatNu());
+      window.dispatchEvent(
+        new CustomEvent("voetbalscores:refresh-sheets", {
+          detail: { automatic: automatisch },
+        })
+      );
+
+      if (timeoutId) {
+        window.clearTimeout(timeoutId);
+      }
+
+      timeoutId = window.setTimeout(() => {
+        zetTijd(formatNu());
+        zetBezig(false);
+      }, 500);
+    }
+
     buttons.forEach((btn) => {
       btn.addEventListener("click", () => {
-        zetBezig(true);
-        zetTijd(formatNu());
-        window.dispatchEvent(new CustomEvent("voetbalscores:refresh-sheets"));
-
-        window.setTimeout(() => {
-          zetTijd(formatNu());
-          zetBezig(false);
-        }, 500);
+        voerRefreshUit(false);
       });
     });
 
     window.addEventListener("voetbalscores:sheets-refreshed", () => {
+      if (timeoutId) {
+        window.clearTimeout(timeoutId);
+        timeoutId = null;
+      }
+      laatsteRefreshMs = Date.now();
       zetTijd(formatNu());
       zetBezig(false);
+    });
+
+    // Automatisch verversen bij openen van de pagina / app
+    if (document.readyState === "complete" || document.readyState === "interactive") {
+      window.setTimeout(() => voerRefreshUit(true), 250);
+    } else {
+      document.addEventListener(
+        "DOMContentLoaded",
+        () => window.setTimeout(() => voerRefreshUit(true), 250),
+        { once: true }
+      );
+    }
+
+    // Automatisch verversen bij terugkeren naar de app / tabblad (o.a. iOS beginscherm / bfcache)
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        voerRefreshUit(true);
+      }
+    });
+
+    window.addEventListener("pageshow", (event) => {
+      if (event.persisted || document.visibilityState === "visible") {
+        voerRefreshUit(true);
+      }
     });
   })();
 </script>
