@@ -61,7 +61,7 @@ function slugifyReeksVergelijk(naam: string): string {
     .toLowerCase()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
-    .replace(/\b(\d+)(de|ste|e)\b/g, "$1e")
+    .replace(/\b(\d+)(?:de|ste|e)(?=\b|-|_|\s|$)/g, "$1e")
     .replace(/\bantwerpen\b/g, "")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
@@ -121,7 +121,9 @@ export function parseWedstrijdDatum(raw: string): Date | null {
 
   const isoMatch = cleaned.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
   if (isoMatch) {
-    const d = new Date(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3]));
+    const d = new Date(
+      Date.UTC(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3]))
+    );
     return Number.isNaN(d.getTime()) ? null : d;
   }
 
@@ -134,7 +136,7 @@ export function parseWedstrijdDatum(raw: string): Date | null {
         ? 2000 + Number(slashOrDashMatch[3])
         : Number(slashOrDashMatch[3])
       : inferSeizoenJaarSheet(maandIdx);
-    const d = new Date(jaar, maandIdx, dag);
+    const d = new Date(Date.UTC(jaar, maandIdx, dag));
     return Number.isNaN(d.getTime()) ? null : d;
   }
 
@@ -148,7 +150,7 @@ export function parseWedstrijdDatum(raw: string): Date | null {
           ? 2000 + Number(tekstMatch[3])
           : Number(tekstMatch[3])
         : inferSeizoenJaarSheet(maandIdx);
-      const d = new Date(jaar, maandIdx, dag);
+      const d = new Date(Date.UTC(jaar, maandIdx, dag));
       return Number.isNaN(d.getTime()) ? null : d;
     }
   }
@@ -185,20 +187,16 @@ export function bepaalActueleSpeeldag(
     return nummers.length ? Math.min(...nummers) : 1;
   }
 
-  const vandaagStart = new Date(
+  const vandaagStart = Date.UTC(
     referentieDatum.getFullYear(),
     referentieDatum.getMonth(),
     referentieDatum.getDate()
   );
+  const dagMs = 24 * 60 * 60 * 1000;
 
   for (const [speeldagNr, datums] of gesorteerdeDagen) {
     const hoogsteTimestamp = Math.max(...datums.map((d) => d.getTime()));
-    const laatsteSpeeldagDatum = new Date(hoogsteTimestamp);
-    const schakelDatum = new Date(
-      laatsteSpeeldagDatum.getFullYear(),
-      laatsteSpeeldagDatum.getMonth(),
-      laatsteSpeeldagDatum.getDate() + 1
-    );
+    const schakelDatum = hoogsteTimestamp + dagMs;
 
     if (vandaagStart <= schakelDatum) {
       return speeldagNr;
@@ -436,28 +434,49 @@ export function filterByReeks(
   if (type === "ploegen") {
     return [...filtered].sort((a, b) => {
       const ptnDiff =
-        toNumber(pickField(b, ["punten", "ptn", "pts"], "0")) -
-        toNumber(pickField(a, ["punten", "ptn", "pts"], "0"));
+        toNumber(pickField(b, ["punten", "ptn", "pts"], "0"), 0) -
+        toNumber(pickField(a, ["punten", "ptn", "pts"], "0"), 0);
       if (ptnDiff !== 0) return ptnDiff;
 
       const wDiff =
-        toNumber(pickField(b, ["w", "gewonnen"], "0")) -
-        toNumber(pickField(a, ["w", "gewonnen"], "0"));
+        toNumber(pickField(b, ["w", "gewonnen"], "0"), 0) -
+        toNumber(pickField(a, ["w", "gewonnen"], "0"), 0);
       if (wDiff !== 0) return wDiff;
 
       const dsDiff =
-        toNumber(pickField(b, ["ds", "doelsaldo", "saldo"], "0")) -
-        toNumber(pickField(a, ["ds", "doelsaldo", "saldo"], "0"));
+        toNumber(pickField(b, ["ds", "doelsaldo", "saldo"], "0"), 0) -
+        toNumber(pickField(a, ["ds", "doelsaldo", "saldo"], "0"), 0);
       if (dsDiff !== 0) return dsDiff;
 
       const dvDiff =
-        toNumber(pickField(b, ["dv", "goals voor", "doelpunten voor"], "0")) -
-        toNumber(pickField(a, ["dv", "goals voor", "doelpunten voor"], "0"));
+        toNumber(pickField(b, ["dv", "goals voor", "doelpunten voor"], "0"), 0) -
+        toNumber(pickField(a, ["dv", "goals voor", "doelpunten voor"], "0"), 0);
       if (dvDiff !== 0) return dvDiff;
 
       return pickField(a, ["ploeg", "team", "naam"], "").localeCompare(
         pickField(b, ["ploeg", "team", "naam"], ""),
         "nl"
+      );
+    });
+  }
+
+  if (type === "topschutters") {
+    return [...filtered].sort(
+      (a, b) =>
+        toNumber(pickField(b, ["goals", "doelpunten", "treffers", "aantal"], "0"), 0) -
+        toNumber(pickField(a, ["goals", "doelpunten", "treffers", "aantal"], "0"), 0)
+    );
+  }
+
+  if (type === "kaarten") {
+    return [...filtered].sort((a, b) => {
+      const roodDiff =
+        toNumber(pickField(b, ["rood", "rode kaarten", "red"], "0"), 0) -
+        toNumber(pickField(a, ["rood", "rode kaarten", "red"], "0"), 0);
+      if (roodDiff !== 0) return roodDiff;
+      return (
+        toNumber(pickField(b, ["geel", "gele kaarten", "yellow"], "0"), 0) -
+        toNumber(pickField(a, ["geel", "gele kaarten", "yellow"], "0"), 0)
       );
     });
   }
