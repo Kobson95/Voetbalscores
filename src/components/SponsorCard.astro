@@ -21,17 +21,17 @@ const {
   isVoorbeeld = true,
 } = Astro.props;
 
-function maakVeiligeLink(raw: string, fallback: string): string {
+function maakVeiligeLink(
+  raw: string,
+  fallback: string,
+  toegestaneProtocollen: string[] = ["https:", "http:", "mailto:"]
+): string {
   const schoon = String(raw || "").trim();
   if (!schoon) return fallback;
   if (schoon.startsWith("/")) return schoon;
   try {
     const parsed = new URL(schoon);
-    if (
-      parsed.protocol === "https:" ||
-      parsed.protocol === "http:" ||
-      parsed.protocol === "mailto:"
-    ) {
+    if (toegestaneProtocollen.includes(parsed.protocol)) {
       return parsed.toString();
     }
   } catch {
@@ -47,8 +47,10 @@ const veiligeContactUrl = maakVeiligeLink(
   "mailto:contact@voetbalscores.be?subject=Sponsoraanvraag%20-%20voetbalscores.be"
 );
 const actieHref = heeftExterneLink ? veiligeWebsiteUrl : veiligeContactUrl;
-const actieTekst = heeftExterneLink ? ctaLabel : "Meer info & contact →";
-const veiligLogoSrc = maakVeiligeLink(logoSrc, "/logo-embleem.png");
+const actieTekst = heeftExterneLink
+  ? String(ctaLabel || "").trim() || "Bezoek website"
+  : "Meer info & contact →";
+const veiligLogoSrc = maakVeiligeLink(logoSrc, "/logo-embleem.png", ["https:", "http:"]);
 ---
 
 <aside class="sponsor-card" aria-label="Sponsor in de kijker">
