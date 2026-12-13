@@ -9,6 +9,7 @@ const nu = new Date();
 const startTijd = nu.toLocaleTimeString("nl-BE", {
   hour: "2-digit",
   minute: "2-digit",
+  timeZone: "Europe/Brussels",
 });
 ---
 
@@ -89,7 +90,7 @@ const startTijd = nu.toLocaleTimeString("nl-BE", {
     const buttons = Array.from(document.querySelectorAll("[data-refresh-status]"));
     if (!buttons.length) return;
 
-    const MIN_INTERVAL_MS = 2 * 60 * 1000; // minimaal 2 minuten tussen automatische herladingen
+    const MIN_INTERVAL_MS = 2 * 60 * 1000;
     let laatsteRefreshMs = Date.now();
     let timeoutId = null;
     let isBezig = false;
@@ -98,6 +99,7 @@ const startTijd = nu.toLocaleTimeString("nl-BE", {
       return new Date().toLocaleTimeString("nl-BE", {
         hour: "2-digit",
         minute: "2-digit",
+        timeZone: "Europe/Brussels",
       });
     }
 
@@ -146,6 +148,8 @@ const startTijd = nu.toLocaleTimeString("nl-BE", {
       }, 500);
     }
 
+    zetTijd(formatNu());
+
     buttons.forEach((btn) => {
       btn.addEventListener("click", () => {
         voerRefreshUit(false);
@@ -162,7 +166,6 @@ const startTijd = nu.toLocaleTimeString("nl-BE", {
       zetBezig(false);
     });
 
-    // Automatisch verversen bij openen van de pagina / app
     if (document.readyState === "complete" || document.readyState === "interactive") {
       window.setTimeout(() => voerRefreshUit(true), 250);
     } else {
@@ -173,7 +176,6 @@ const startTijd = nu.toLocaleTimeString("nl-BE", {
       );
     }
 
-    // Automatisch verversen bij terugkeren naar de app / tabblad (o.a. iOS beginscherm / bfcache)
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") {
         voerRefreshUit(true);
