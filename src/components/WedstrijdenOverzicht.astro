@@ -7,7 +7,13 @@ interface Props {
 }
 
 const { reeks, wedstrijden = [] } = Astro.props;
-const actueleSpeeldag = bepaalActueleSpeeldag(wedstrijden);
+const berekendeSpeeldag = bepaalActueleSpeeldag(wedstrijden);
+const actueleSpeeldag =
+  typeof berekendeSpeeldag === "number" &&
+  Number.isFinite(berekendeSpeeldag) &&
+  berekendeSpeeldag > 0
+    ? Math.round(berekendeSpeeldag)
+    : 1;
 ---
 
 <section
@@ -42,10 +48,14 @@ const actueleSpeeldag = bepaalActueleSpeeldag(wedstrijden);
 
 <script>
   document.querySelectorAll<HTMLElement>(".wo-card").forEach((card) => {
-    const actueleSpeeldag = Number(card.dataset.actueleSpeeldag || "1");
+    const rawActueel = Number(card.dataset.actueleSpeeldag || "1");
+    const actueleSpeeldag =
+      Number.isFinite(rawActueel) && rawActueel > 0 ? Math.round(rawActueel) : 1;
     card.dataset.geselecteerdeSpeeldag = String(actueleSpeeldag);
 
     const stripEl = card.querySelector<HTMLElement>("[data-wo-speeldag-strip]");
+    let rafId = 0;
+
     const scrollActieveJumpKnop = () => {
       if (!stripEl) return;
       const activeBtn = stripEl.querySelector<HTMLElement>("[data-wo-jump].is-active");
@@ -59,10 +69,20 @@ const actueleSpeeldag = bepaalActueleSpeeldag(wedstrijden);
       stripEl.scrollLeft = Math.max(0, targetScrollLeft);
     };
 
-    if (stripEl && typeof MutationObserver !== "undefined") {
-      const observer = new MutationObserver(() => {
+    const planScrollActieveJumpKnop = () => {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+      }
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
         scrollActieveJumpKnop();
-        requestAnimationFrame(scrollActieveJumpKnop);
+      });
+    };
+
+    let observer: MutationObserver | null = null;
+    if (stripEl && typeof MutationObserver !== "undefined") {
+      observer = new MutationObserver(() => {
+        planScrollActieveJumpKnop();
       });
       observer.observe(stripEl, { childList: true, subtree: true, attributes: true });
     }
@@ -72,7 +92,7 @@ const actueleSpeeldag = bepaalActueleSpeeldag(wedstrijden);
       if (!target) return;
 
       const actueelKnop = target.closest<HTMLElement>(
-        '[data-wo-actueel], [data-actueel], button'
+        "[data-wo-actueel], [data-actueel], button"
       );
       if (
         actueelKnop &&
@@ -81,8 +101,7 @@ const actueleSpeeldag = bepaalActueleSpeeldag(wedstrijden);
           actueelKnop.textContent?.trim().toLowerCase() === "actueel")
       ) {
         card.dataset.geselecteerdeSpeeldag = String(actueleSpeeldag);
-        scrollActieveJumpKnop();
-        requestAnimationFrame(scrollActieveJumpKnop);
+        planScrollActieveJumpKnop();
         card.dispatchEvent(
           new CustomEvent("wo:speeldag-gewijzigd", {
             detail: { speeldag: actueleSpeeldag, bron: "actueel" },
@@ -90,6 +109,11 @@ const actueleSpeeldag = bepaalActueleSpeeldag(wedstrijden);
           })
         );
       }
+    });
+
+    window.addEventListener("pagehide", () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      observer?.disconnect();
     });
   });
 </script>
