@@ -486,6 +486,13 @@ const {
     let huidigeFavoriet = null;
     let actieveMatches = [];
 
+    const NL_MAANDEN = {
+      januari: 0, jan: 0, februari: 1, feb: 1, maart: 2, mrt: 2,
+      april: 3, apr: 3, mei: 4, juni: 5, jun: 5, juli: 6, jul: 6,
+      augustus: 7, aug: 7, september: 8, sep: 8, sept: 8,
+      oktober: 9, okt: 9, november: 10, nov: 10, december: 11, dec: 11,
+    };
+
     function escapeHtml(str) {
       return String(str ?? "")
         .replace(/&/g, "&amp;")
@@ -584,45 +591,55 @@ const {
       return "";
     }
 
+    function inferSeizoenJaar(maandIdx) {
+      const nu = new Date();
+      const startJaar = nu.getMonth() >= 6 ? nu.getFullYear() : nu.getFullYear() - 1;
+      return maandIdx >= 7 ? startJaar : startJaar + 1;
+    }
+
     function parseDatumMs(datumStr) {
-      const s = String(datumStr || "").trim();
-      if (!s) return null;
-      const iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+      const cleaned = String(datumStr || "")
+        .toLowerCase()
+        .replace(
+          /\b(ma|di|wo|do|vr|za|zo|maandag|dinsdag|woensdag|donderdag|vrijdag|zaterdag|zondag)\b/g,
+          " "
+        )
+        .replace(/\s+/g, " ")
+        .trim();
+      if (!cleaned) return null;
+
+      const iso = cleaned.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
       if (iso) return Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
-      const be = s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/);
+
+      const be = cleaned.match(/^(\d{1,2})[\/.-](\d{1,2})(?:[\/.-](\d{2,4}))?$/);
       if (be) {
-        const jaar = Number(be[3]) < 100 ? 2000 + Number(be[3]) : Number(be[3]);
-        return Date.UTC(jaar, Number(be[2]) - 1, Number(be[1]));
+        const maandIdx = Number(be[2]) - 1;
+        const jaar = be[3]
+          ? Number(be[3]) < 100
+            ? 2000 + Number(be[3])
+            : Number(be[3])
+          : inferSeizoenJaar(maandIdx);
+        return Date.UTC(jaar, maandIdx, Number(be[1]));
       }
-      const parsed = Date.parse(s);
+
+      const tekst = cleaned.match(/^(\d{1,2})\s+([a-zà-ÿ]+)(?:\s+(\d{2,4}))?$/);
+      if (tekst && typeof NL_MAANDEN[tekst[2]] === "number") {
+        const maandIdx = NL_MAANDEN[tekst[2]];
+        const jaar = tekst[3]
+          ? Number(tekst[3]) < 100
+            ? 2000 + Number(tekst[3])
+            : Number(tekst[3])
+          : inferSeizoenJaar(maandIdx);
+        return Date.UTC(jaar, maandIdx, Number(tekst[1]));
+      }
+
+      const parsed = Date.parse(cleaned);
       return Number.isFinite(parsed) ? parsed : null;
     }
 
     function leesScore(w) {
-      const t = leesGetal(w, [
-        "thuisscore",
-        "scorethuis",
-        "score_thuis",
-        "thuis_score",
-        "doelpuntenthuis",
-        "doelpunten_thuis",
-        "goalsthuis",
-        "goals_thuis",
-        "thuisgoals",
-        "thuis_goals",
-      ]);
-      const u = leesGetal(w, [
-        "uitscore",
-        "scoreuit",
-        "score_uit",
-        "uit_score",
-        "doelpuntenuit",
-        "doelpunten_uit",
-        "goalsuit",
-        "goals_uit",
-        "uitgoals",
-        "uit_goals",
-      ]);
+      const t = leesGetal(w, ["goals thuis", "thuisscore", "goals_thuis", "score thuis", "score_thuis"]);
+      const u = leesGetal(w, ["goals uit", "uitscore", "goals_uit", "score uit", "score_uit"]);
       if (t !== null && u !== null && t >= 0 && u >= 0) return { thuis: t, uit: u };
 
       const raw = leesTekst(w, ["uitslag", "score", "resultaat"]);
@@ -645,12 +662,12 @@ const {
       const vandaagMs = Date.UTC(new Date().getFullYear(), new Date().getMonth(), new Date().getDate());
       const wedstrijden = wedstrijdenRows
         .map((w, idx) => {
-          const thuis = leesTekst(w, ["thuis", "thuisploeg", "thuis_ploeg", "home", "hometeam"]);
-          const uit = leesTekst(w, ["uit", "uitploeg", "uit_ploeg", "away", "awayteam"]);
+          const thuis = leesTekst(w, ["thuis", "thuisploeg", "home"]);
+          const uit = leesTekst(w, ["uit", "uitploeg", "away"]);
           const reeks = leesTekst(w, ["reeks", "competitie", "divisie"]);
           const datum = leesTekst(w, ["datum", "date"]);
           const uur = leesTekst(w, ["uur", "tijd", "time"]);
-          const speeldag = leesGetal(w, ["speeldag", "ronde", "dag"]) ?? 0;
+          const speeldag = leesGetal(w, ["speeldag", "speeldag nr", "ronde", "matchday"]) ?? 0;
           return {
             thuis,
             thuisNorm: normalizeTekst(thuis),
@@ -673,11 +690,11 @@ const {
           const ptnB = leesGetal(b, ["punten", "ptn", "pts"]) ?? 0;
           const ptnA = leesGetal(a, ["punten", "ptn", "pts"]) ?? 0;
           if (ptnB !== ptnA) return ptnB - ptnA;
-          const wB = leesGetal(b, ["gewonnen", "w"]) ?? 0;
-          const wA = leesGetal(a, ["gewonnen", "w"]) ?? 0;
+          const wB = leesGetal(b, ["w", "gewonnen"]) ?? 0;
+          const wA = leesGetal(a, ["w", "gewonnen"]) ?? 0;
           if (wB !== wA) return wB - wA;
-          const dsB = leesGetal(b, ["doelsaldo", "ds", "saldo"]) ?? 0;
-          const dsA = leesGetal(a, ["doelsaldo", "ds", "saldo"]) ?? 0;
+          const dsB = leesGetal(b, ["ds", "doelsaldo", "saldo"]) ?? 0;
+          const dsA = leesGetal(a, ["ds", "doelsaldo", "saldo"]) ?? 0;
           if (dsB !== dsA) return dsB - dsA;
           return leesTekst(a, ["ploeg", "team", "naam"]).localeCompare(
             leesTekst(b, ["ploeg", "team", "naam"]),
