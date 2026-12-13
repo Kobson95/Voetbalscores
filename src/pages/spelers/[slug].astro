@@ -33,16 +33,25 @@ function maakClubSlug(naam: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
-// Pas '/clubs/' aan als jouw clubfiches onder een ander pad staan (bv. '/ploegen/')
 const clubUrl = `/clubs/${maakClubSlug(speler.ploeg)}`;
 const reeksUrl = speler.reeks ? maakReeksUrl(speler.reeks) : "/alle-reeksen";
 
 const pageTitle = `${speler.naam} (${speler.ploeg}) — Voetbalscores Antwerpen`;
 const pageDescription = `Statistieken van ${speler.naam} bij ${speler.ploeg} (${speler.reeks}): ${speler.goals} goals, ${speler.geel} geel, ${speler.rood} rood.`;
 
-const totaalGoals = speler.seizoenen.reduce((acc, s) => acc + s.goals, 0);
-const totaalGeel = speler.seizoenen.reduce((acc, s) => acc + s.geel, 0);
-const totaalRood = speler.seizoenen.reduce((acc, s) => acc + s.rood, 0);
+const gesorteerdeSeizoenen = [...speler.seizoenen].sort((a, b) =>
+  String(b.seizoen).localeCompare(String(a.seizoen), "nl", { numeric: true })
+);
+
+const totalen = gesorteerdeSeizoenen.reduce(
+  (acc, s) => {
+    acc.goals += s.goals;
+    acc.geel += s.geel;
+    acc.rood += s.rood;
+    return acc;
+  },
+  { goals: 0, geel: 0, rood: 0 }
+);
 ---
 
 <BaseLayout
@@ -133,7 +142,7 @@ const totaalRood = speler.seizoenen.reduce((acc, s) => acc + s.rood, 0);
               <div class="progress-track" aria-hidden="true">
                 <div
                   class="progress-fill"
-                  style={`width: ${speler.aandeelPloegGoalsPct}%`}
+                  style={`width: ${Math.max(0, Math.min(100, speler.aandeelPloegGoalsPct))}%`}
                 ></div>
               </div>
               <p class="context-sub">
@@ -149,7 +158,7 @@ const totaalRood = speler.seizoenen.reduce((acc, s) => acc + s.rood, 0);
                 <strong class="context-highlight">#{speler.topschuttersRangReeks}</strong>
               </div>
               <p class="context-sub">
-                {speler.topschuttersRangReeks}e topschutter in {speler.reeks}.
+                Staat #{speler.topschuttersRangReeks} op de topschutterslijst{speler.reeks ? ` in ${speler.reeks}` : ""}.
               </p>
             </div>
           )}
@@ -162,9 +171,9 @@ const totaalRood = speler.seizoenen.reduce((acc, s) => acc + s.rood, 0);
       <div class="section-header">
         <h2 class="section-title">Carrièrelijn per seizoen</h2>
         <span class="section-meta">
-          {speler.seizoenen.length === 1
+          {gesorteerdeSeizoenen.length === 1
             ? "1 seizoen geregistreerd"
-            : `${speler.seizoenen.length} seizoenen`}
+            : `${gesorteerdeSeizoenen.length} seizoenen geregistreerd`}
         </span>
       </div>
 
@@ -181,7 +190,7 @@ const totaalRood = speler.seizoenen.reduce((acc, s) => acc + s.rood, 0);
             </tr>
           </thead>
           <tbody>
-            {speler.seizoenen.map((rij) => (
+            {gesorteerdeSeizoenen.map((rij) => (
               <tr>
                 <td class="seizoen-cell">{rij.seizoen}</td>
                 <td class="ploeg-cell">{rij.ploeg}</td>
@@ -192,13 +201,13 @@ const totaalRood = speler.seizoenen.reduce((acc, s) => acc + s.rood, 0);
               </tr>
             ))}
           </tbody>
-          {speler.seizoenen.length > 1 && (
+          {gesorteerdeSeizoenen.length > 1 && (
             <tfoot>
               <tr>
                 <td colspan="3">Totaal</td>
-                <td class="num goals-cell">{totaalGoals}</td>
-                <td class="num">{totaalGeel}</td>
-                <td class="num">{totaalRood}</td>
+                <td class="num goals-cell">{totalen.goals}</td>
+                <td class="num">{totalen.geel}</td>
+                <td class="num">{totalen.rood}</td>
               </tr>
             </tfoot>
           )}
@@ -268,27 +277,38 @@ const totaalRood = speler.seizoenen.reduce((acc, s) => acc + s.rood, 0);
         }
 
         async function genereerKaartBlob() {
+          const extraRegels = [];
+          if (kaartData.rang !== null && kaartData.rang !== undefined) {
+            extraRegels.push(`#${kaartData.rang} op de topschutterslijst`);
+          }
+          if (kaartData.aandeelPct !== null && kaartData.aandeelPct !== undefined && kaartData.aandeelPct > 0) {
+            extraRegels.push(`${kaartData.aandeelPct}% van de ploegdoelpunten`);
+          }
+
+          const width = 1080;
+          const height = extraRegels.length > 0 ? 1390 : 1320;
           const canvas = document.createElement("canvas");
-          canvas.width = 1080;
-          canvas.height = 1350;
+          canvas.width = width;
+          canvas.height = height;
           const ctx = canvas.getContext("2d");
+          if (!ctx) return null;
 
           // Achtergrond
-          const bgGrad = ctx.createLinearGradient(0, 0, 1080, 1350);
+          const bgGrad = ctx.createLinearGradient(0, 0, width, height);
           bgGrad.addColorStop(0, "#070b14");
           bgGrad.addColorStop(1, "#0f172a");
           ctx.fillStyle = bgGrad;
-          ctx.fillRect(0, 0, 1080, 1350);
+          ctx.fillRect(0, 0, width, height);
 
           // Subtiele groene gloed bovenaan
           const glow = ctx.createRadialGradient(540, 180, 40, 540, 180, 520);
           glow.addColorStop(0, "rgba(34, 197, 94, 0.22)");
           glow.addColorStop(1, "rgba(34, 197, 94, 0)");
           ctx.fillStyle = glow;
-          ctx.fillRect(0, 0, 1080, 750);
+          ctx.fillRect(0, 0, width, 750);
 
           // Hoofdkader
-          roundRect(ctx, 56, 56, 968, 1238, 36);
+          roundRect(ctx, 56, 56, width - 112, height - 112, 36);
           ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
           ctx.fill();
           ctx.lineWidth = 3;
@@ -299,7 +319,7 @@ const totaalRood = speler.seizoenen.reduce((acc, s) => acc + s.rood, 0);
           ctx.fillStyle = "#86efac";
           ctx.font = "700 28px system-ui, -apple-system, sans-serif";
           ctx.textAlign = "center";
-          ctx.fillText(`SEIZOEN ${kaartData.seizoen.toUpperCase()}`, 540, 145);
+          ctx.fillText(`SEIZOEN ${String(kaartData.seizoen || "").toUpperCase()}`, 540, 145);
 
           // Avatar cirkel met initialen
           ctx.beginPath();
@@ -314,36 +334,36 @@ const totaalRood = speler.seizoenen.reduce((acc, s) => acc + s.rood, 0);
           ctx.font = "800 64px system-ui, -apple-system, sans-serif";
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
-          ctx.fillText(kaartData.initialen, 540, 294);
+          ctx.fillText(String(kaartData.initialen || ""), 540, 294);
           ctx.textBaseline = "alphabetic";
 
           // Spelersnaam
           ctx.fillStyle = "#f8fafc";
           ctx.font = "800 62px system-ui, -apple-system, sans-serif";
-          ctx.fillText(kaartData.naam, 540, 470, 880);
+          ctx.fillText(String(kaartData.naam || ""), 540, 470, 880);
 
           // Ploeg & Reeks
           ctx.fillStyle = "#4ade80";
           ctx.font = "700 38px system-ui, -apple-system, sans-serif";
-          ctx.fillText(kaartData.ploeg, 540, 535, 880);
+          ctx.fillText(String(kaartData.ploeg || ""), 540, 535, 880);
 
           if (kaartData.reeks) {
             ctx.fillStyle = "#94a3b8";
             ctx.font = "600 30px system-ui, -apple-system, sans-serif";
-            ctx.fillText(kaartData.reeks, 540, 588, 880);
+            ctx.fillText(String(kaartData.reeks), 540, 588, 880);
           }
 
           // 3 Stat-kaarten
           const stats = [
-            { label: "GOALS", waarde: String(kaartData.goals), kleur: "#4ade80" },
-            { label: "GEEL", waarde: String(kaartData.geel), kleur: "#facc15" },
-            { label: "ROOD", waarde: String(kaartData.rood), kleur: "#f87171" },
+            { label: "GOALS", waarde: String(kaartData.goals ?? 0), kleur: "#4ade80" },
+            { label: "GEEL", waarde: String(kaartData.geel ?? 0), kleur: "#facc15" },
+            { label: "ROOD", waarde: String(kaartData.rood ?? 0), kleur: "#f87171" },
           ];
 
           const boxW = 264;
           const boxH = 220;
           const gap = 28;
-          const startX = (1080 - (boxW * 3 + gap * 2)) / 2;
+          const startX = (width - (boxW * 3 + gap * 2)) / 2;
           const boxY = 670;
 
           stats.forEach((st, i) => {
@@ -365,16 +385,9 @@ const totaalRood = speler.seizoenen.reduce((acc, s) => acc + s.rood, 0);
           });
 
           // Extra contextregel indien beschikbaar
-          const extraRegels = [];
-          if (kaartData.rang) {
-            extraRegels.push(`#${kaartData.rang} topschutter in de reeks`);
-          }
-          if (kaartData.aandeelPct) {
-            extraRegels.push(`${kaartData.aandeelPct}% van de ploegdoelpunten`);
-          }
-
-          if (extraRegels.length) {
-            roundRect(ctx, 110, 950, 860, 110, 22);
+          let footerBaseY = 1040;
+          if (extraRegels.length > 0) {
+            roundRect(ctx, 110, 940, 860, 110, 22);
             ctx.fillStyle = "rgba(34, 197, 94, 0.1)";
             ctx.fill();
             ctx.lineWidth = 2;
@@ -383,17 +396,18 @@ const totaalRood = speler.seizoenen.reduce((acc, s) => acc + s.rood, 0);
 
             ctx.fillStyle = "#e2e8f0";
             ctx.font = "600 30px system-ui, -apple-system, sans-serif";
-            ctx.fillText(extraRegels.join("  •  "), 540, 1016, 820);
+            ctx.fillText(extraRegels.join("  •  "), 540, 1006, 820);
+            footerBaseY = 1145;
           }
 
           // Footer branding
           ctx.fillStyle = "#94a3b8";
           ctx.font = "600 28px system-ui, -apple-system, sans-serif";
-          ctx.fillText("Provinciaal voetbal Antwerpen", 540, 1185);
+          ctx.fillText("Provinciaal voetbal Antwerpen", 540, footerBaseY);
 
           ctx.fillStyle = "#4ade80";
           ctx.font = "800 34px system-ui, -apple-system, sans-serif";
-          ctx.fillText("voetbalscores.be", 540, 1235);
+          ctx.fillText("voetbalscores.be", 540, footerBaseY + 50);
 
           return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
         }
@@ -409,10 +423,15 @@ const totaalRood = speler.seizoenen.reduce((acc, s) => acc + s.rood, 0);
             const blob = await genereerKaartBlob();
             if (!blob) throw new Error("Geen afbeelding aangemaakt");
 
-            const bestandsnaam = `${kaartData.slug}-voetbalscores.png`;
+            const bestandsnaam = `${kaartData.slug || "speler"}-voetbalscores.png`;
             const file = new File([blob], bestandsnaam, { type: "image/png" });
 
-            if (navigator.canShare && navigator.canShare({ files: [file] })) {
+            const kanBestandDelen =
+              typeof navigator.share === "function" &&
+              typeof navigator.canShare === "function" &&
+              navigator.canShare({ files: [file] });
+
+            if (kanBestandDelen) {
               await navigator.share({
                 title: `${kaartData.naam} — Voetbalscores Antwerpen`,
                 text: `Bekijk de statistieken van ${kaartData.naam} (${kaartData.ploeg}) op voetbalscores.be`,
@@ -454,7 +473,7 @@ const totaalRood = speler.seizoenen.reduce((acc, s) => acc + s.rood, 0);
 <style>
   .speler-page {
     padding-top: 1rem;
-    padding-bottom: 2rem;
+    padding-bottom: 4.5rem;
     display: flex;
     flex-direction: column;
     gap: 1rem;
@@ -845,6 +864,10 @@ const totaalRood = speler.seizoenen.reduce((acc, s) => acc + s.rood, 0);
   }
 
   @media (max-width: 640px) {
+    .speler-page {
+      padding-bottom: 5rem;
+    }
+
     .speler-card {
       padding: 1rem;
     }
