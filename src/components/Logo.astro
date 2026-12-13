@@ -9,14 +9,19 @@ const veiligeSize =
   typeof size === "number" && Number.isFinite(size) && size > 0
     ? Math.min(Math.max(Math.round(size), 18), 96)
     : 34;
+const altTekst = withText
+  ? "Voetbalscores — Provinciaal Antwerpen"
+  : "Voetbalscores Antwerpen";
 ---
 
 <span class="brand-logo">
   <img
     src="/logo-embleem.png"
-    alt="Voetbalscores Antwerpen logo"
+    alt={altTekst}
     width={veiligeSize}
     height={veiligeSize}
+    loading="eager"
+    decoding="sync"
     class="brand-logo-img"
     style={`width: ${veiligeSize}px; height: ${veiligeSize}px;`}
   />
