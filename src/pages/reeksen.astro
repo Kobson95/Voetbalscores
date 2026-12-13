@@ -22,6 +22,7 @@ import {
   type VerrijkteWedstrijd,
 } from "../lib/sheets";
 import { berekenPeriodetitels, type PeriodeKlassement } from "../lib/stats";
+import { maakSpelerUrl } from "../lib/spelers";
 
 Astro.response.headers.set("Cache-Control", "no-store, must-revalidate");
 
@@ -894,6 +895,19 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
       color: #f8fafc;
     }
 
+    .speler-link {
+      color: var(--text, #f8fafc);
+      font-weight: 700;
+      text-decoration: none;
+      transition: color 0.14s ease;
+    }
+
+    .speler-link:hover {
+      color: #4ade80;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+
     .empty-state {
       color: var(--text-muted);
       font-size: 0.88rem;
@@ -1113,7 +1127,11 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
                         <tbody>
                           {groep.spelers.map((s) => (
                             <tr>
-                              <td><strong>{s.speler}</strong></td>
+                              <td>
+                                <a href={maakSpelerUrl(s.speler, groep.ploeg)} class="speler-link">
+                                  {s.speler}
+                                </a>
+                              </td>
                               <td><span class="kaart-cel-geel">{s.geel}</span></td>
                               <td><span class="kaart-cel-rood">{s.rood}</span></td>
                               <td><span class="datum-neutraal">{s.laatsteGeel || "—"}</span></td>
@@ -1150,14 +1168,22 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
                 </thead>
                 <tbody data-topschutters-body>
                   {gekozenTopschutters.length > 0 ? (
-                    gekozenTopschutters.map((rij, idx) => (
-                      <tr class:list={["ts-row", { "ts-row-hidden": idx >= 10 }]}>
-                        <td>{idx + 1}</td>
-                        <td><strong>{pickField(rij, ["speler", "naam", "player"], "—")}</strong></td>
-                        <td>{pickField(rij, ["ploeg", "team", "club", "vereniging"], "—")}</td>
-                        <td><strong>{pickField(rij, ["goals", "doelpunten", "treffers", "aantal"], "0")}</strong></td>
-                      </tr>
-                    ))
+                    gekozenTopschutters.map((rij, idx) => {
+                      const spelerNaam = pickField(rij, ["speler", "naam", "player"], "—");
+                      const ploegNaam = pickField(rij, ["ploeg", "team", "club", "vereniging"], "—");
+                      return (
+                        <tr class:list={["ts-row", { "ts-row-hidden": idx >= 10 }]}>
+                          <td>{idx + 1}</td>
+                          <td>
+                            <a href={maakSpelerUrl(spelerNaam, ploegNaam)} class="speler-link">
+                              {spelerNaam}
+                            </a>
+                          </td>
+                          <td>{ploegNaam}</td>
+                          <td><strong>{pickField(rij, ["goals", "doelpunten", "treffers", "aantal"], "0")}</strong></td>
+                        </tr>
+                      );
+                    })
                   ) : (
                     <tr>
                       <td colspan="4" class="empty-state">
@@ -1211,6 +1237,8 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
                         );
                       })
                       .map((rij, idx) => {
+                        const spelerNaam = pickField(rij, ["speler", "naam", "player"], "—");
+                        const ploegNaam = pickField(rij, ["ploeg", "team", "club", "vereniging"], "—");
                         const laatsteGeel = pickField(
                           rij,
                           ["laatste gele kaart", "laatste geel", "datum laatste gele kaart", "datum geel"],
@@ -1219,8 +1247,12 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
                         return (
                           <tr>
                             <td>{idx + 1}</td>
-                            <td><strong>{pickField(rij, ["speler", "naam", "player"], "—")}</strong></td>
-                            <td>{pickField(rij, ["ploeg", "team", "club", "vereniging"], "—")}</td>
+                            <td>
+                              <a href={maakSpelerUrl(spelerNaam, ploegNaam)} class="speler-link">
+                                {spelerNaam}
+                              </a>
+                            </td>
+                            <td>{ploegNaam}</td>
                             <td><span class="kaart-cel-geel">{pickField(rij, ["geel", "gele kaarten", "yellow"], "0")}</span></td>
                             <td><span class="kaart-cel-rood">{pickField(rij, ["rood", "rode kaarten", "red"], "0")}</span></td>
                             <td><span class="datum-neutraal">{laatsteGeel || "—"}</span></td>
@@ -1573,6 +1605,26 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         return `<span class="sd-club-naam ${escapeHtml(extraClass)}" title="${escapeHtml(clean)}">${escapeHtml(clean)}</span>`;
       }
 
+      function normaliseerSpelerSleutelClient(tekst) {
+        return String(tekst || "")
+          .toLowerCase()
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-+|-+$/g, "");
+      }
+
+      function renderSpelerLinkHtml(spelerNaam, ploegNaam) {
+        const naam = String(spelerNaam || "—").trim();
+        const naamSlug = normaliseerSpelerSleutelClient(naam);
+        const ploegSlug = normaliseerSpelerSleutelClient(ploegNaam);
+        const slug = ploegSlug ? `${naamSlug}-${ploegSlug}` : naamSlug;
+        if (slug && naam !== "—") {
+          return `<a href="/spelers/${encodeURIComponent(slug)}" class="speler-link">${escapeHtml(naam)}</a>`;
+        }
+        return `<strong>${escapeHtml(naam)}</strong>`;
+      }
+
       function renderWedstrijdRijHtml(w) {
         const isPlayed = w.gespeeld && w.goalsThuis !== null && w.goalsUit !== null;
         const scoreLabel = isPlayed ? `${w.goalsThuis} - ${w.goalsUit}` : "Nog te spelen";
@@ -1888,7 +1940,7 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
                         ${g.spelers
                           .map(
                             (s) => `<tr>
-                              <td><strong>${escapeHtml(s.speler)}</strong></td>
+                              <td>${renderSpelerLinkHtml(s.speler, g.ploeg)}</td>
                               <td>${renderGeelBadgeHtml(s.geel)}</td>
                               <td>${renderRoodBadgeHtml(s.rood)}</td>
                               <td>${renderLaatsteGeelHtml(s.laatsteGeel)}</td>
@@ -2593,6 +2645,8 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
             gesorteerd.length > 0
               ? gesorteerd
                   .map((rij, idx) => {
+                    const spelerNaam = pickFieldClient(rij, ["speler", "naam", "player"], "—");
+                    const ploegNaam = pickFieldClient(rij, ["ploeg", "team", "club", "vereniging"], "—");
                     const geelVal = pickFieldClient(rij, ["geel", "gele kaarten", "yellow"], "0");
                     const roodVal = pickFieldClient(rij, ["rood", "rode kaarten", "red"], "0");
                     const laatsteGeel = pickFieldClient(
@@ -2602,8 +2656,8 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
                     ).trim();
                     return `<tr>
                       <td>${idx + 1}</td>
-                      <td><strong>${escapeHtml(pickFieldClient(rij, ["speler", "naam", "player"], "—"))}</strong></td>
-                      <td>${escapeHtml(pickFieldClient(rij, ["ploeg", "team", "club", "vereniging"], "—"))}</td>
+                      <td>${renderSpelerLinkHtml(spelerNaam, ploegNaam)}</td>
+                      <td>${escapeHtml(ploegNaam)}</td>
                       <td>${renderGeelBadgeHtml(escapeHtml(geelVal))}</td>
                       <td>${renderRoodBadgeHtml(escapeHtml(roodVal))}</td>
                       <td>${renderLaatsteGeelHtml(laatsteGeel)}</td>
@@ -2624,14 +2678,16 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
           topschuttersBody.innerHTML =
             topschuttersRows.length > 0
               ? topschuttersRows
-                  .map(
-                    (rij, idx) => `<tr class="ts-row">
+                  .map((rij, idx) => {
+                    const spelerNaam = pickFieldClient(rij, ["speler", "naam", "player"], "—");
+                    const ploegNaam = pickFieldClient(rij, ["ploeg", "team", "club", "vereniging"], "—");
+                    return `<tr class="ts-row">
                       <td>${idx + 1}</td>
-                      <td><strong>${escapeHtml(pickFieldClient(rij, ["speler", "naam", "player"], "—"))}</strong></td>
-                      <td>${escapeHtml(pickFieldClient(rij, ["ploeg", "team", "club", "vereniging"], "—"))}</td>
+                      <td>${renderSpelerLinkHtml(spelerNaam, ploegNaam)}</td>
+                      <td>${escapeHtml(ploegNaam)}</td>
                       <td><strong>${escapeHtml(pickFieldClient(rij, ["goals", "doelpunten", "treffers", "aantal"], "0"))}</strong></td>
-                    </tr>`
-                  )
+                    </tr>`;
+                  })
                   .join("")
               : `<tr><td colspan="4" class="empty-state">Nog geen topschutters beschikbaar voor deze reeks.</td></tr>`;
         }
