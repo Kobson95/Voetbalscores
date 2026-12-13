@@ -1,6 +1,7 @@
 ---
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import { ALLE_13_REEKSEN, reeksenKomenOvereen, slugifyReeks } from "../../lib/reeks-routing";
+import { maakSpelerUrl } from "../../lib/spelers";
 import {
   REEKSEN,
   loadVoetbalscoresData,
@@ -763,7 +764,11 @@ const heeftLocatieData =
               <tbody>
                 {clubTopschutters.map((s) => (
                   <tr>
-                    <td><strong>{s.speler}</strong></td>
+                    <td>
+                      <a href={maakSpelerUrl(s.speler, clubNaam)} class="club-team-link">
+                        {s.speler}
+                      </a>
+                    </td>
                     <td style="text-align: right;">
                       <span class="goal-pill">{s.goals}</span>
                     </td>
@@ -796,7 +801,11 @@ const heeftLocatieData =
                 <tbody>
                   {clubKaarten.map((k) => (
                     <tr>
-                      <td><strong>{k.speler}</strong></td>
+                      <td>
+                        <a href={maakSpelerUrl(k.speler, clubNaam)} class="club-team-link">
+                          {k.speler}
+                        </a>
+                      </td>
                       <td>
                         <span class="club-kaart-geel">{k.geel}</span>
                       </td>
