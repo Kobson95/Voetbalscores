@@ -86,21 +86,6 @@ const alleReeksenLijst = Array.from(
     >
       (function () {
         const STORAGE_KEY = "voetbalscores_last_reeks";
-        const FALLBACK_REEKSEN = [
-          "1e Provinciale Antwerpen",
-          "2e Provinciale A Antwerpen",
-          "2e Provinciale B Antwerpen",
-          "3e Provinciale A Antwerpen",
-          "3e Provinciale B Antwerpen",
-          "3e Provinciale C Antwerpen",
-          "4e Provinciale A Antwerpen",
-          "4e Provinciale B Antwerpen",
-          "4e Provinciale C Antwerpen",
-          "4e Provinciale D Antwerpen",
-          "4e Provinciale E Antwerpen",
-          "4e Provinciale F Antwerpen",
-          "4e Provinciale G Antwerpen",
-        ];
 
         function slugifyReeksClient(naam) {
           return String(naam || "")
@@ -120,6 +105,17 @@ const alleReeksenLijst = Array.from(
             .join(" ");
         }
 
+        function leesOpgeslagenReeks() {
+          try {
+            const raw = localStorage.getItem(STORAGE_KEY);
+            if (!raw) return "";
+            const parsed = JSON.parse(raw);
+            return parsed && typeof parsed.label === "string" ? parsed.label.trim() : "";
+          } catch {
+            return "";
+          }
+        }
+
         try {
           const params = new URLSearchParams(window.location.search);
           const rawParam = (
@@ -131,10 +127,7 @@ const alleReeksenLijst = Array.from(
 
           const lijst = Array.from(
             new Set(
-              [
-                ...(Array.isArray(bekendeReeksen) ? bekendeReeksen : []),
-                ...FALLBACK_REEKSEN,
-              ]
+              (Array.isArray(bekendeReeksen) ? bekendeReeksen : [])
                 .map((r) => String(r || "").trim())
                 .filter(Boolean)
             )
@@ -149,10 +142,7 @@ const alleReeksenLijst = Array.from(
               lijst.find((r) => slugifyReeksClient(r) === paramSlug);
             doelReeks = match || formatSlugNaarTitel(rawParam);
           } else if (window.location.pathname.startsWith("/reeksen")) {
-            const opgeslagen = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
-            if (opgeslagen && opgeslagen.label) {
-              doelReeks = String(opgeslagen.label).trim();
-            }
+            doelReeks = leesOpgeslagenReeks() || String(standaardReeks || "").trim();
           }
 
           if (!doelReeks) return;
@@ -162,10 +152,12 @@ const alleReeksenLijst = Array.from(
           window.__VOETBALSCORES_DOEL_REEKS_SLUG__ = doelSlug;
 
           if (doelSlug) {
-            localStorage.setItem(
-              STORAGE_KEY,
-              JSON.stringify({ slug: doelSlug, label: doelReeks })
-            );
+            try {
+              localStorage.setItem(
+                STORAGE_KEY,
+                JSON.stringify({ slug: doelSlug, label: doelReeks })
+              );
+            } catch {}
           }
 
           if (document.title) {
@@ -334,6 +326,12 @@ const alleReeksenLijst = Array.from(
         align-items: center;
         gap: 0.55rem;
         min-width: 0;
+      }
+
+      .header-actions-inline {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.38rem;
       }
 
       .brand-link {
@@ -599,7 +597,7 @@ const alleReeksenLijst = Array.from(
             <Logo withText={true} size={32} />
           </a>
 
-          <div style="display: inline-flex; align-items: center; gap: 0.38rem;">
+          <div class="header-actions-inline">
             <button
               type="button"
               class="nav-back-btn"
@@ -631,7 +629,7 @@ const alleReeksenLijst = Array.from(
                 <option
                   value={reeksNaam}
                   selected={
-                    initialReeks &&
+                    Boolean(initialReeks) &&
                     reeksNaam.toLowerCase() === initialReeks.toLowerCase()
                   }
                 >
@@ -712,6 +710,10 @@ const alleReeksenLijst = Array.from(
         toggle.addEventListener("click", (event) => {
           event.stopPropagation();
           setOpen(!dropdown.classList.contains("open"));
+        });
+
+        dropdown.querySelectorAll("a").forEach((link) => {
+          link.addEventListener("click", () => setOpen(false));
         });
 
         document.addEventListener("click", (event) => {
