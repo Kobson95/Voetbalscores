@@ -125,11 +125,8 @@ function bouwFavorietePloegenData(
     perReeks.set(reeks, list);
   }
 
-  const vandaagMs = Date.UTC(
-    new Date().getFullYear(),
-    new Date().getMonth(),
-    new Date().getDate()
-  );
+  const now = new Date();
+  const vandaagMs = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
 
   const verrijkt = verrijkWedstrijdenMetSpeeldag(wedstrijdenRaw).map((w, idx) => {
     const datumObj = parseWedstrijdDatum(w.datum);
@@ -795,6 +792,7 @@ const wedstrijdenSheetUrl = SHEET_URLS?.wedstrijden || "";
 
       let clubs = Array.isArray(clubItems) ? [...clubItems] : [];
       let actieveMatches = [];
+      let actieveIndex = -1;
 
       function parsePloegenCsv(csvText) {
         if (!csvText) return [];
@@ -867,6 +865,7 @@ const wedstrijdenSheetUrl = SHEET_URLS?.wedstrijden || "";
 
       function sluitSuggesties() {
         actieveMatches = [];
+        actieveIndex = -1;
         if (suggestionsBox) {
           suggestionsBox.innerHTML = "";
           suggestionsBox.hidden = true;
@@ -875,7 +874,7 @@ const wedstrijdenSheetUrl = SHEET_URLS?.wedstrijden || "";
 
       function navigeerNaarUrl(url, naamInVeld) {
         if (!url) return;
-        if (naamInVeld) clubInput.value = naamInVeld;
+        if (naamInVeld && clubInput) clubInput.value = naamInVeld;
         sluitSuggesties();
         window.location.href = url;
       }
@@ -892,9 +891,18 @@ const wedstrijdenSheetUrl = SHEET_URLS?.wedstrijden || "";
           .slice(0, 8);
       }
 
+      function updateActieveSuggestie() {
+        if (!suggestionsBox) return;
+        const buttons = suggestionsBox.querySelectorAll("[data-club-index]");
+        buttons.forEach((btn, idx) => {
+          btn.classList.toggle("is-active", idx === actieveIndex);
+        });
+      }
+
       function renderSuggesties(matches) {
         if (!suggestionsBox) return;
         actieveMatches = matches;
+        actieveIndex = -1;
 
         if (matches.length === 0) {
           suggestionsBox.innerHTML = "";
@@ -926,6 +934,22 @@ const wedstrijdenSheetUrl = SHEET_URLS?.wedstrijden || "";
         clubInput.addEventListener("focus", () => {
           if (String(clubInput.value || "").trim()) {
             renderSuggesties(vindMatches(clubInput.value));
+          }
+        });
+
+        clubInput.addEventListener("keydown", (event) => {
+          if (suggestionsBox.hidden || actieveMatches.length === 0) return;
+
+          if (event.key === "ArrowDown") {
+            event.preventDefault();
+            actieveIndex = (actieveIndex + 1) % actieveMatches.length;
+            updateActieveSuggestie();
+          } else if (event.key === "ArrowUp") {
+            event.preventDefault();
+            actieveIndex = (actieveIndex - 1 + actieveMatches.length) % actieveMatches.length;
+            updateActieveSuggestie();
+          } else if (event.key === "Escape") {
+            sluitSuggesties();
           }
         });
 
@@ -961,6 +985,12 @@ const wedstrijdenSheetUrl = SHEET_URLS?.wedstrijden || "";
           const raw = String(clubInput.value || "").trim();
           if (!raw) {
             clubInput.focus();
+            return;
+          }
+
+          if (actieveIndex >= 0 && actieveMatches[actieveIndex]) {
+            const gekozen = actieveMatches[actieveIndex];
+            navigeerNaarUrl(gekozen.url, gekozen.naam);
             return;
           }
 
