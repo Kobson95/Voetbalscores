@@ -19,7 +19,7 @@ export function slugifyReeks(naam: string): string {
     .toLowerCase()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
-    .replace(/\b(\d+)(de|ste|e)\b/g, "$1e")
+    .replace(/\b(\d+)(?:de|ste|e)(?=\b|-|_|\s|$)/g, "$1e")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
 }
@@ -67,12 +67,13 @@ export function vindJuisteReeks(
   beschikbareReeksen: readonly string[] = ALLE_13_REEKSEN
 ): string {
   const lijst =
-    beschikbareReeksen && beschikbareReeksen.length > 0
+    Array.isArray(beschikbareReeksen) && beschikbareReeksen.length > 0
       ? [...beschikbareReeksen]
       : [...ALLE_13_REEKSEN];
+  const standaardReeks = lijst[0] ?? ALLE_13_REEKSEN[0];
 
   const schoon = String(invoer || "").trim();
-  if (!schoon) return lijst[0];
+  if (!schoon) return standaardReeks;
 
   const exact = lijst.find(
     (r) => r.trim().toLowerCase() === schoon.toLowerCase()
