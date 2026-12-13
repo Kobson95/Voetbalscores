@@ -118,12 +118,13 @@ const startTijd = nu.toLocaleTimeString("nl-BE", {
     buttons.forEach((btn) => {
       btn.addEventListener("click", () => {
         zetBezig(true);
+        zetTijd(formatNu());
         window.dispatchEvent(new CustomEvent("voetbalscores:refresh-sheets"));
 
         window.setTimeout(() => {
           zetTijd(formatNu());
           zetBezig(false);
-        }, 400);
+        }, 500);
       });
     });
 
