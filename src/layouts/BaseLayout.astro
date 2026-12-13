@@ -512,7 +512,7 @@ const alleReeksenLijst = Array.from(
         </a>
 
         <nav class="nav-group" aria-label="Hoofdnavigatie">
-          <RefreshStatus />
+          <RefreshStatus data-header-refresh />
           <a href="/" class={`nav-link ${activePage === "home" ? "is-active" : ""}`}>
             Home
           </a>
@@ -613,6 +613,22 @@ const alleReeksenLijst = Array.from(
             setOpen(false);
             toggle.focus();
           }
+        });
+      })();
+
+      (function () {
+        const navGroup = document.querySelector(".nav-group");
+        if (!navGroup) return;
+
+        const refreshHost =
+          navGroup.querySelector("[data-header-refresh]") ||
+          navGroup.firstElementChild;
+        if (!refreshHost) return;
+
+        refreshHost.setAttribute("data-header-refresh", "");
+
+        refreshHost.addEventListener("click", () => {
+          window.dispatchEvent(new CustomEvent("voetbalscores:refresh-sheets"));
         });
       })();
     </script>
