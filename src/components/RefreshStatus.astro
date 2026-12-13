@@ -87,16 +87,20 @@ const startTijd = nu.toLocaleTimeString("nl-BE", {
 
 <script is:inline>
   (function () {
-    const buttons = Array.from(document.querySelectorAll("[data-refresh-status]"));
-    if (!buttons.length) return;
+    if (window.__voetbalscoresRefreshStatusInit) return;
+    window.__voetbalscoresRefreshStatusInit = true;
 
     const MIN_INTERVAL_MS = 2 * 60 * 1000;
     let laatsteRefreshMs = Date.now();
     let timeoutId = null;
     let isBezig = false;
 
-    function formatNu() {
-      return new Date().toLocaleTimeString("nl-BE", {
+    function getButtons() {
+      return Array.from(document.querySelectorAll("[data-refresh-status]"));
+    }
+
+    function formatBelgischeTijd(datum = new Date()) {
+      return datum.toLocaleTimeString("nl-BE", {
         hour: "2-digit",
         minute: "2-digit",
         timeZone: "Europe/Brussels",
@@ -113,12 +117,15 @@ const startTijd = nu.toLocaleTimeString("nl-BE", {
 
     function zetBezig(bezig) {
       isBezig = bezig;
-      buttons.forEach((btn) => {
+      getButtons().forEach((btn) => {
         btn.classList.toggle("is-refreshing", bezig);
+        btn.disabled = bezig;
         if (bezig) {
           btn.setAttribute("data-refreshing", "true");
+          btn.setAttribute("aria-busy", "true");
         } else {
           btn.removeAttribute("data-refreshing");
+          btn.removeAttribute("aria-busy");
         }
       });
     }
@@ -131,7 +138,7 @@ const startTijd = nu.toLocaleTimeString("nl-BE", {
 
       laatsteRefreshMs = nuMs;
       zetBezig(true);
-      zetTijd(formatNu());
+      zetTijd(formatBelgischeTijd());
       window.dispatchEvent(
         new CustomEvent("voetbalscores:refresh-sheets", {
           detail: { automatic: automatisch },
@@ -143,14 +150,14 @@ const startTijd = nu.toLocaleTimeString("nl-BE", {
       }
 
       timeoutId = window.setTimeout(() => {
-        zetTijd(formatNu());
+        zetTijd(formatBelgischeTijd());
         zetBezig(false);
       }, 500);
     }
 
-    zetTijd(formatNu());
+    zetTijd(formatBelgischeTijd());
 
-    buttons.forEach((btn) => {
+    getButtons().forEach((btn) => {
       btn.addEventListener("click", () => {
         voerRefreshUit(false);
       });
@@ -162,7 +169,7 @@ const startTijd = nu.toLocaleTimeString("nl-BE", {
         timeoutId = null;
       }
       laatsteRefreshMs = Date.now();
-      zetTijd(formatNu());
+      zetTijd(formatBelgischeTijd());
       zetBezig(false);
     });
 
