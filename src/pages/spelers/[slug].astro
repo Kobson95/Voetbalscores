@@ -1,8 +1,13 @@
 ---
 import BaseLayout from "../../layouts/BaseLayout.astro";
-import { loadVoetbalscoresData } from "../../lib/sheets";
+import { loadVoetbalscoresData, type ReeksNaam } from "../../lib/sheets";
 import { maakReeksUrl } from "../../lib/reeks-routing";
-import { bouwAlleSpelersProfielen, vindSpelerOpSlug } from "../../lib/spelers";
+import { bouwAlleSpelersProfielen, type SpelerProfiel } from "../../lib/spelers";
+
+interface Props {
+  speler: SpelerProfiel;
+  reeksen: readonly ReeksNaam[];
+}
 
 export async function getStaticPaths() {
   const data = await loadVoetbalscoresData();
@@ -10,443 +15,439 @@ export async function getStaticPaths() {
 
   return profielen.map((speler) => ({
     params: { slug: speler.slug },
+    props: {
+      speler,
+      reeksen: data.reeksen,
+    },
   }));
 }
 
-const { slug = "" } = Astro.params;
-const data = await loadVoetbalscoresData();
-const profielen = bouwAlleSpelersProfielen(data);
-const speler = vindSpelerOpSlug(profielen, slug);
+const { speler, reeksen } = Astro.props;
 
-if (!speler) {
-  Astro.response.status = 404;
+function maakClubSlug(naam: string): string {
+  return String(naam || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
 }
 
-const pageTitle = speler
-  ? `${speler.naam} (${speler.ploeg}) — Voetbalscores Antwerpen`
-  : "Speler niet gevonden — Voetbalscores Antwerpen";
+// Pas '/clubs/' aan als jouw clubfiches onder een ander pad staan (bv. '/ploegen/')
+const clubUrl = `/clubs/${maakClubSlug(speler.ploeg)}`;
+const reeksUrl = speler.reeks ? maakReeksUrl(speler.reeks) : "/alle-reeksen";
 
-const pageDescription = speler
-  ? `Statistieken van ${speler.naam} bij ${speler.ploeg} (${speler.reeks}): ${speler.goals} goals, ${speler.geel} geel, ${speler.rood} rood.`
-  : "Deze spelersfiche kon niet gevonden worden op Voetbalscores Antwerpen.";
+const pageTitle = `${speler.naam} (${speler.ploeg}) — Voetbalscores Antwerpen`;
+const pageDescription = `Statistieken van ${speler.naam} bij ${speler.ploeg} (${speler.reeks}): ${speler.goals} goals, ${speler.geel} geel, ${speler.rood} rood.`;
 
-const reeksUrl = speler?.reeks ? maakReeksUrl(speler.reeks) : "/alle-reeksen";
-
-const totaalGoals = speler
-  ? speler.seizoenen.reduce((acc, s) => acc + s.goals, 0)
-  : 0;
-const totaalGeel = speler
-  ? speler.seizoenen.reduce((acc, s) => acc + s.geel, 0)
-  : 0;
-const totaalRood = speler
-  ? speler.seizoenen.reduce((acc, s) => acc + s.rood, 0)
-  : 0;
+const totaalGoals = speler.seizoenen.reduce((acc, s) => acc + s.goals, 0);
+const totaalGeel = speler.seizoenen.reduce((acc, s) => acc + s.geel, 0);
+const totaalRood = speler.seizoenen.reduce((acc, s) => acc + s.rood, 0);
 ---
 
 <BaseLayout
   title={pageTitle}
   description={pageDescription}
-  reeksen={data.reeksen}
+  reeksen={reeksen}
   activePage="reeksen"
 >
   <div class="container speler-page">
-    {!speler ? (
-      <section class="speler-card speler-empty">
-        <h1>Speler niet gevonden</h1>
-        <p>
-          Deze spelersfiche bestaat niet (meer) of de naam is gewijzigd in de competitiegegevens.
-        </p>
-        <a href="/alle-reeksen" class="speler-btn speler-btn--primary">
-          Terug naar alle reeksen
-        </a>
-      </section>
-    ) : (
-      <>
-        <nav class="speler-breadcrumb" aria-label="Kruimelpad">
-          <a href={reeksUrl} class="breadcrumb-link">← {speler.reeks || "Alle reeksen"}</a>
-        </nav>
+    <nav class="speler-breadcrumb" aria-label="Kruimelpad">
+      <a href={reeksUrl} class="breadcrumb-link">← {speler.reeks || "Alle reeksen"}</a>
+    </nav>
 
-        <!-- Hero kaart -->
-        <section class="speler-card speler-hero">
-          <div class="speler-hero-main">
-            <div class="speler-avatar" aria-hidden="true">
-              {speler.initialen}
-            </div>
-            <div class="speler-identity">
-              <div class="speler-badges">
-                {speler.reeks && (
-                  <a href={reeksUrl} class="speler-pill speler-pill--reeks">
-                    {speler.reeks}
-                  </a>
-                )}
-                <span class="speler-pill speler-pill--seizoen">
-                  Seizoen {speler.seizoen}
-                </span>
-              </div>
-              <h1 class="speler-naam">{speler.naam}</h1>
-              <p class="speler-ploeg">{speler.ploeg}</p>
-            </div>
-          </div>
-
-          <div class="speler-hero-actions">
-            <button
-              type="button"
-              class="speler-btn speler-btn--primary"
-              id="deel-spelerskaart-btn"
-            >
-              <span aria-hidden="true">↗</span>
-              <span>Deel spelerskaart</span>
-            </button>
-          </div>
-        </section>
-
-        <!-- Hoofdstatistieken huidig seizoen -->
-        <section class="speler-stats-grid" aria-label="Statistieken huidig seizoen">
-          <div class="speler-card stat-box stat-box--goals">
-            <span class="stat-label">Doelpunten</span>
-            <strong class="stat-value">{speler.goals}</strong>
-            <span class="stat-sub">Seizoen {speler.seizoen}</span>
-          </div>
-
-          <div class="speler-card stat-box stat-box--geel">
-            <span class="stat-label">Gele kaarten</span>
-            <strong class="stat-value">
-              <span class="kaart-icoon kaart-icoon--geel" aria-hidden="true"></span>
-              {speler.geel}
-            </strong>
-            <span class="stat-sub">Seizoen {speler.seizoen}</span>
-          </div>
-
-          <div class="speler-card stat-box stat-box--rood">
-            <span class="stat-label">Rode kaarten</span>
-            <strong class="stat-value">
-              <span class="kaart-icoon kaart-icoon--rood" aria-hidden="true"></span>
-              {speler.rood}
-            </strong>
-            <span class="stat-sub">Seizoen {speler.seizoen}</span>
-          </div>
-        </section>
-
-        <!-- Slimme context -->
-        {(speler.aandeelPloegGoalsPct !== null || speler.topschuttersRangReeks !== null) && (
-          <section class="speler-card speler-context">
-            <h2 class="section-title">In cijfers dit seizoen</h2>
-            <div class="context-grid">
-              {speler.aandeelPloegGoalsPct !== null && (
-                <div class="context-item">
-                  <div class="context-item-top">
-                    <span class="context-label">Aandeel in ploegdoelpunten</span>
-                    <strong class="context-highlight">{speler.aandeelPloegGoalsPct}%</strong>
-                  </div>
-                  <div class="progress-track" aria-hidden="true">
-                    <div
-                      class="progress-fill"
-                      style={`width: ${speler.aandeelPloegGoalsPct}%`}
-                    ></div>
-                  </div>
-                  <p class="context-sub">
-                    Scoorde {speler.goals} van de {speler.ploegGoalsVoor} doelpunten van {speler.ploeg}.
-                  </p>
-                </div>
-              )}
-
-              {speler.topschuttersRangReeks !== null && (
-                <div class="context-item">
-                  <div class="context-item-top">
-                    <span class="context-label">Stand topschutters</span>
-                    <strong class="context-highlight">#{speler.topschuttersRangReeks}</strong>
-                  </div>
-                  <p class="context-sub">
-                    {speler.topschuttersRangReeks}e topschutter in {speler.reeks}.
-                  </p>
-                </div>
-              )}
-            </div>
-          </section>
-        )}
-
-        <!-- Carrièrelijn per seizoen -->
-        <section class="speler-card speler-historiek">
-          <div class="section-header">
-            <h2 class="section-title">Carrièrelijn per seizoen</h2>
-            <span class="section-meta">
-              {speler.seizoenen.length === 1
-                ? "1 seizoen geregistreerd"
-                : `${speler.seizoenen.length} seizoenen`}
+    <!-- Hero kaart -->
+    <section class="speler-card speler-hero">
+      <div class="speler-hero-main">
+        <div class="speler-avatar" aria-hidden="true">
+          {speler.initialen}
+        </div>
+        <div class="speler-identity">
+          <div class="speler-badges">
+            {speler.reeks && (
+              <a href={reeksUrl} class="speler-pill speler-pill--reeks">
+                {speler.reeks}
+              </a>
+            )}
+            <span class="speler-pill speler-pill--seizoen">
+              Seizoen {speler.seizoen}
             </span>
           </div>
+          <h1 class="speler-naam">{speler.naam}</h1>
+          <a href={clubUrl} class="speler-ploeg-link">
+            {speler.ploeg} <span aria-hidden="true">→</span>
+          </a>
+        </div>
+      </div>
 
-          <div class="table-wrap">
-            <table class="historiek-table">
-              <thead>
-                <tr>
-                  <th>Seizoen</th>
-                  <th>Ploeg</th>
-                  <th>Reeks</th>
-                  <th class="num">Goals</th>
-                  <th class="num">Geel</th>
-                  <th class="num">Rood</th>
-                </tr>
-              </thead>
-              <tbody>
-                {speler.seizoenen.map((rij) => (
-                  <tr>
-                    <td class="seizoen-cell">{rij.seizoen}</td>
-                    <td class="ploeg-cell">{rij.ploeg}</td>
-                    <td class="reeks-cell">{rij.reeks || "—"}</td>
-                    <td class="num goals-cell">{rij.goals}</td>
-                    <td class="num">{rij.geel}</td>
-                    <td class="num">{rij.rood}</td>
-                  </tr>
-                ))}
-              </tbody>
-              {speler.seizoenen.length > 1 && (
-                <tfoot>
-                  <tr>
-                    <td colspan="3">Totaal</td>
-                    <td class="num goals-cell">{totaalGoals}</td>
-                    <td class="num">{totaalGeel}</td>
-                    <td class="num">{totaalRood}</td>
-                  </tr>
-                </tfoot>
-              )}
-            </table>
-          </div>
-        </section>
-
-        <!-- Ook bij deze ploeg -->
-        {speler.ploegmaats.length > 0 && (
-          <section class="speler-card speler-ploegmaats">
-            <div class="section-header">
-              <h2 class="section-title">Ook bij {speler.ploeg}</h2>
-              <span class="section-meta">Ploegmaats in de statistieken</span>
-            </div>
-
-            <div class="ploegmaats-grid">
-              {speler.ploegmaats.map((maat) => (
-                <a href={`/spelers/${maat.slug}`} class="ploegmaat-chip">
-                  <span class="ploegmaat-naam">{maat.naam}</span>
-                  <span class="ploegmaat-cijfers">
-                    {maat.goals > 0 && (
-                      <span class="chip-stat chip-stat--goals">⚽ {maat.goals}</span>
-                    )}
-                    {maat.geel > 0 && (
-                      <span class="chip-stat chip-stat--geel">🟨 {maat.geel}</span>
-                    )}
-                    {maat.rood > 0 && (
-                      <span class="chip-stat chip-stat--rood">🟥 {maat.rood}</span>
-                    )}
-                  </span>
-                </a>
-              ))}
-            </div>
-          </section>
-        )}
-
-        <script
-          is:inline
-          define:vars={{
-            kaartData: {
-              naam: speler.naam,
-              initialen: speler.initialen,
-              ploeg: speler.ploeg,
-              reeks: speler.reeks,
-              seizoen: speler.seizoen,
-              goals: speler.goals,
-              geel: speler.geel,
-              rood: speler.rood,
-              aandeelPct: speler.aandeelPloegGoalsPct,
-              rang: speler.topschuttersRangReeks,
-              slug: speler.slug,
-            },
-          }}
+      <div class="speler-hero-actions">
+        <button
+          type="button"
+          class="speler-btn speler-btn--primary"
+          id="deel-spelerskaart-btn"
         >
-          (function () {
-            const btn = document.getElementById("deel-spelerskaart-btn");
-            if (!btn) return;
+          <span aria-hidden="true">↗</span>
+          <span>Deel spelerskaart</span>
+        </button>
+      </div>
+    </section>
 
-            function roundRect(ctx, x, y, w, h, r) {
-              ctx.beginPath();
-              ctx.moveTo(x + r, y);
-              ctx.arcTo(x + w, y, x + w, y + h, r);
-              ctx.arcTo(x + w, y + h, x, y + h, r);
-              ctx.arcTo(x, y + h, x, y, r);
-              ctx.arcTo(x, y, x + w, y, r);
-              ctx.closePath();
-            }
+    <!-- Hoofdstatistieken huidig seizoen -->
+    <section class="speler-stats-grid" aria-label="Statistieken huidig seizoen">
+      <div class="speler-card stat-box stat-box--goals">
+        <span class="stat-label">Doelpunten</span>
+        <strong class="stat-value">{speler.goals}</strong>
+        <span class="stat-sub">Seizoen {speler.seizoen}</span>
+      </div>
 
-            async function genereerKaartBlob() {
-              const canvas = document.createElement("canvas");
-              canvas.width = 1080;
-              canvas.height = 1350;
-              const ctx = canvas.getContext("2d");
+      <div class="speler-card stat-box stat-box--geel">
+        <span class="stat-label">Gele kaarten</span>
+        <strong class="stat-value">
+          <span class="kaart-icoon kaart-icoon--geel" aria-hidden="true"></span>
+          {speler.geel}
+        </strong>
+        <span class="stat-sub">Seizoen {speler.seizoen}</span>
+      </div>
 
-              // Achtergrond
-              const bgGrad = ctx.createLinearGradient(0, 0, 1080, 1350);
-              bgGrad.addColorStop(0, "#070b14");
-              bgGrad.addColorStop(1, "#0f172a");
-              ctx.fillStyle = bgGrad;
-              ctx.fillRect(0, 0, 1080, 1350);
+      <div class="speler-card stat-box stat-box--rood">
+        <span class="stat-label">Rode kaarten</span>
+        <strong class="stat-value">
+          <span class="kaart-icoon kaart-icoon--rood" aria-hidden="true"></span>
+          {speler.rood}
+        </strong>
+        <span class="stat-sub">Seizoen {speler.seizoen}</span>
+      </div>
+    </section>
 
-              // Subtiele groene gloed bovenaan
-              const glow = ctx.createRadialGradient(540, 180, 40, 540, 180, 520);
-              glow.addColorStop(0, "rgba(34, 197, 94, 0.22)");
-              glow.addColorStop(1, "rgba(34, 197, 94, 0)");
-              ctx.fillStyle = glow;
-              ctx.fillRect(0, 0, 1080, 750);
+    <!-- Slimme context -->
+    {(speler.aandeelPloegGoalsPct !== null || speler.topschuttersRangReeks !== null) && (
+      <section class="speler-card speler-context">
+        <h2 class="section-title">In cijfers dit seizoen</h2>
+        <div class="context-grid">
+          {speler.aandeelPloegGoalsPct !== null && (
+            <div class="context-item">
+              <div class="context-item-top">
+                <span class="context-label">Aandeel in ploegdoelpunten</span>
+                <strong class="context-highlight">{speler.aandeelPloegGoalsPct}%</strong>
+              </div>
+              <div class="progress-track" aria-hidden="true">
+                <div
+                  class="progress-fill"
+                  style={`width: ${speler.aandeelPloegGoalsPct}%`}
+                ></div>
+              </div>
+              <p class="context-sub">
+                Scoorde {speler.goals} van de {speler.ploegGoalsVoor} doelpunten van {speler.ploeg}.
+              </p>
+            </div>
+          )}
 
-              // Hoofdkader
-              roundRect(ctx, 56, 56, 968, 1238, 36);
-              ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
-              ctx.fill();
-              ctx.lineWidth = 3;
-              ctx.strokeStyle = "rgba(34, 197, 94, 0.35)";
-              ctx.stroke();
+          {speler.topschuttersRangReeks !== null && (
+            <div class="context-item">
+              <div class="context-item-top">
+                <span class="context-label">Stand topschutters</span>
+                <strong class="context-highlight">#{speler.topschuttersRangReeks}</strong>
+              </div>
+              <p class="context-sub">
+                {speler.topschuttersRangReeks}e topschutter in {speler.reeks}.
+              </p>
+            </div>
+          )}
+        </div>
+      </section>
+    )}
 
-              // Bovenste label
-              ctx.fillStyle = "#86efac";
-              ctx.font = "700 28px system-ui, -apple-system, sans-serif";
-              ctx.textAlign = "center";
-              ctx.fillText(`SEIZOEN ${kaartData.seizoen.toUpperCase()}`, 540, 145);
+    <!-- Carrièrelijn per seizoen -->
+    <section class="speler-card speler-historiek">
+      <div class="section-header">
+        <h2 class="section-title">Carrièrelijn per seizoen</h2>
+        <span class="section-meta">
+          {speler.seizoenen.length === 1
+            ? "1 seizoen geregistreerd"
+            : `${speler.seizoenen.length} seizoenen`}
+        </span>
+      </div>
 
-              // Avatar cirkel met initialen
-              ctx.beginPath();
-              ctx.arc(540, 290, 92, 0, Math.PI * 2);
-              ctx.fillStyle = "rgba(34, 197, 94, 0.16)";
-              ctx.fill();
-              ctx.lineWidth = 4;
-              ctx.strokeStyle = "#22c55e";
-              ctx.stroke();
+      <div class="table-wrap">
+        <table class="historiek-table">
+          <thead>
+            <tr>
+              <th>Seizoen</th>
+              <th>Ploeg</th>
+              <th>Reeks</th>
+              <th class="num">Goals</th>
+              <th class="num">Geel</th>
+              <th class="num">Rood</th>
+            </tr>
+          </thead>
+          <tbody>
+            {speler.seizoenen.map((rij) => (
+              <tr>
+                <td class="seizoen-cell">{rij.seizoen}</td>
+                <td class="ploeg-cell">{rij.ploeg}</td>
+                <td class="reeks-cell">{rij.reeks || "—"}</td>
+                <td class="num goals-cell">{rij.goals}</td>
+                <td class="num">{rij.geel}</td>
+                <td class="num">{rij.rood}</td>
+              </tr>
+            ))}
+          </tbody>
+          {speler.seizoenen.length > 1 && (
+            <tfoot>
+              <tr>
+                <td colspan="3">Totaal</td>
+                <td class="num goals-cell">{totaalGoals}</td>
+                <td class="num">{totaalGeel}</td>
+                <td class="num">{totaalRood}</td>
+              </tr>
+            </tfoot>
+          )}
+        </table>
+      </div>
+    </section>
 
-              ctx.fillStyle = "#f8fafc";
-              ctx.font = "800 64px system-ui, -apple-system, sans-serif";
-              ctx.textAlign = "center";
-              ctx.textBaseline = "middle";
-              ctx.fillText(kaartData.initialen, 540, 294);
-              ctx.textBaseline = "alphabetic";
+    <!-- Ook bij deze ploeg -->
+    {speler.ploegmaats.length > 0 && (
+      <section class="speler-card speler-ploegmaats">
+        <div class="section-header">
+          <h2 class="section-title">Ook bij {speler.ploeg}</h2>
+          <span class="section-meta">Ploegmaats in de statistieken</span>
+        </div>
 
-              // Spelersnaam
-              ctx.fillStyle = "#f8fafc";
-              ctx.font = "800 62px system-ui, -apple-system, sans-serif";
-              ctx.fillText(kaartData.naam, 540, 470, 880);
+        <div class="ploegmaats-grid">
+          {speler.ploegmaats.map((maat) => (
+            <a href={`/spelers/${maat.slug}`} class="ploegmaat-chip">
+              <span class="ploegmaat-naam">{maat.naam}</span>
+              <span class="ploegmaat-cijfers">
+                {maat.goals > 0 && (
+                  <span class="chip-stat chip-stat--goals">⚽ {maat.goals}</span>
+                )}
+                {maat.geel > 0 && (
+                  <span class="chip-stat chip-stat--geel">🟨 {maat.geel}</span>
+                )}
+                {maat.rood > 0 && (
+                  <span class="chip-stat chip-stat--rood">🟥 {maat.rood}</span>
+                )}
+              </span>
+            </a>
+          ))}
+        </div>
+      </section>
+    )}
 
-              // Ploeg & Reeks
-              ctx.fillStyle = "#4ade80";
-              ctx.font = "700 38px system-ui, -apple-system, sans-serif";
-              ctx.fillText(kaartData.ploeg, 540, 535, 880);
+    <script
+      is:inline
+      define:vars={{
+        kaartData: {
+          naam: speler.naam,
+          initialen: speler.initialen,
+          ploeg: speler.ploeg,
+          reeks: speler.reeks,
+          seizoen: speler.seizoen,
+          goals: speler.goals,
+          geel: speler.geel,
+          rood: speler.rood,
+          aandeelPct: speler.aandeelPloegGoalsPct,
+          rang: speler.topschuttersRangReeks,
+          slug: speler.slug,
+        },
+      }}
+    >
+      (function () {
+        const btn = document.getElementById("deel-spelerskaart-btn");
+        if (!btn) return;
 
-              if (kaartData.reeks) {
-                ctx.fillStyle = "#94a3b8";
-                ctx.font = "600 30px system-ui, -apple-system, sans-serif";
-                ctx.fillText(kaartData.reeks, 540, 588, 880);
-              }
+        function roundRect(ctx, x, y, w, h, r) {
+          ctx.beginPath();
+          ctx.moveTo(x + r, y);
+          ctx.arcTo(x + w, y, x + w, y + h, r);
+          ctx.arcTo(x + w, y + h, x, y + h, r);
+          ctx.arcTo(x, y + h, x, y, r);
+          ctx.arcTo(x, y, x + w, y, r);
+          ctx.closePath();
+        }
 
-              // 3 Stat-kaarten
-              const stats = [
-                { label: "GOALS", waarde: String(kaartData.goals), kleur: "#4ade80" },
-                { label: "GEEL", waarde: String(kaartData.geel), kleur: "#facc15" },
-                { label: "ROOD", waarde: String(kaartData.rood), kleur: "#f87171" },
-              ];
+        async function genereerKaartBlob() {
+          const canvas = document.createElement("canvas");
+          canvas.width = 1080;
+          canvas.height = 1350;
+          const ctx = canvas.getContext("2d");
 
-              const boxW = 264;
-              const boxH = 220;
-              const gap = 28;
-              const startX = (1080 - (boxW * 3 + gap * 2)) / 2;
-              const boxY = 670;
+          // Achtergrond
+          const bgGrad = ctx.createLinearGradient(0, 0, 1080, 1350);
+          bgGrad.addColorStop(0, "#070b14");
+          bgGrad.addColorStop(1, "#0f172a");
+          ctx.fillStyle = bgGrad;
+          ctx.fillRect(0, 0, 1080, 1350);
 
-              stats.forEach((st, i) => {
-                const x = startX + i * (boxW + gap);
-                roundRect(ctx, x, boxY, boxW, boxH, 24);
-                ctx.fillStyle = "#070b14";
-                ctx.fill();
-                ctx.lineWidth = 2;
-                ctx.strokeStyle = "#1e293b";
-                ctx.stroke();
+          // Subtiele groene gloed bovenaan
+          const glow = ctx.createRadialGradient(540, 180, 40, 540, 180, 520);
+          glow.addColorStop(0, "rgba(34, 197, 94, 0.22)");
+          glow.addColorStop(1, "rgba(34, 197, 94, 0)");
+          ctx.fillStyle = glow;
+          ctx.fillRect(0, 0, 1080, 750);
 
-                ctx.fillStyle = "#94a3b8";
-                ctx.font = "700 24px system-ui, -apple-system, sans-serif";
-                ctx.fillText(st.label, x + boxW / 2, boxY + 62);
+          // Hoofdkader
+          roundRect(ctx, 56, 56, 968, 1238, 36);
+          ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
+          ctx.fill();
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = "rgba(34, 197, 94, 0.35)";
+          ctx.stroke();
 
-                ctx.fillStyle = st.kleur;
-                ctx.font = "800 84px system-ui, -apple-system, sans-serif";
-                ctx.fillText(st.waarde, x + boxW / 2, boxY + 165);
+          // Bovenste label
+          ctx.fillStyle = "#86efac";
+          ctx.font = "700 28px system-ui, -apple-system, sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText(`SEIZOEN ${kaartData.seizoen.toUpperCase()}`, 540, 145);
+
+          // Avatar cirkel met initialen
+          ctx.beginPath();
+          ctx.arc(540, 290, 92, 0, Math.PI * 2);
+          ctx.fillStyle = "rgba(34, 197, 94, 0.16)";
+          ctx.fill();
+          ctx.lineWidth = 4;
+          ctx.strokeStyle = "#22c55e";
+          ctx.stroke();
+
+          ctx.fillStyle = "#f8fafc";
+          ctx.font = "800 64px system-ui, -apple-system, sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(kaartData.initialen, 540, 294);
+          ctx.textBaseline = "alphabetic";
+
+          // Spelersnaam
+          ctx.fillStyle = "#f8fafc";
+          ctx.font = "800 62px system-ui, -apple-system, sans-serif";
+          ctx.fillText(kaartData.naam, 540, 470, 880);
+
+          // Ploeg & Reeks
+          ctx.fillStyle = "#4ade80";
+          ctx.font = "700 38px system-ui, -apple-system, sans-serif";
+          ctx.fillText(kaartData.ploeg, 540, 535, 880);
+
+          if (kaartData.reeks) {
+            ctx.fillStyle = "#94a3b8";
+            ctx.font = "600 30px system-ui, -apple-system, sans-serif";
+            ctx.fillText(kaartData.reeks, 540, 588, 880);
+          }
+
+          // 3 Stat-kaarten
+          const stats = [
+            { label: "GOALS", waarde: String(kaartData.goals), kleur: "#4ade80" },
+            { label: "GEEL", waarde: String(kaartData.geel), kleur: "#facc15" },
+            { label: "ROOD", waarde: String(kaartData.rood), kleur: "#f87171" },
+          ];
+
+          const boxW = 264;
+          const boxH = 220;
+          const gap = 28;
+          const startX = (1080 - (boxW * 3 + gap * 2)) / 2;
+          const boxY = 670;
+
+          stats.forEach((st, i) => {
+            const x = startX + i * (boxW + gap);
+            roundRect(ctx, x, boxY, boxW, boxH, 24);
+            ctx.fillStyle = "#070b14";
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = "#1e293b";
+            ctx.stroke();
+
+            ctx.fillStyle = "#94a3b8";
+            ctx.font = "700 24px system-ui, -apple-system, sans-serif";
+            ctx.fillText(st.label, x + boxW / 2, boxY + 62);
+
+            ctx.fillStyle = st.kleur;
+            ctx.font = "800 84px system-ui, -apple-system, sans-serif";
+            ctx.fillText(st.waarde, x + boxW / 2, boxY + 165);
+          });
+
+          // Extra contextregel indien beschikbaar
+          const extraRegels = [];
+          if (kaartData.rang) {
+            extraRegels.push(`#${kaartData.rang} topschutter in de reeks`);
+          }
+          if (kaartData.aandeelPct) {
+            extraRegels.push(`${kaartData.aandeelPct}% van de ploegdoelpunten`);
+          }
+
+          if (extraRegels.length) {
+            roundRect(ctx, 110, 950, 860, 110, 22);
+            ctx.fillStyle = "rgba(34, 197, 94, 0.1)";
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = "rgba(34, 197, 94, 0.28)";
+            ctx.stroke();
+
+            ctx.fillStyle = "#e2e8f0";
+            ctx.font = "600 30px system-ui, -apple-system, sans-serif";
+            ctx.fillText(extraRegels.join("  •  "), 540, 1016, 820);
+          }
+
+          // Footer branding
+          ctx.fillStyle = "#94a3b8";
+          ctx.font = "600 28px system-ui, -apple-system, sans-serif";
+          ctx.fillText("Provinciaal voetbal Antwerpen", 540, 1185);
+
+          ctx.fillStyle = "#4ade80";
+          ctx.font = "800 34px system-ui, -apple-system, sans-serif";
+          ctx.fillText("voetbalscores.be", 540, 1235);
+
+          return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+        }
+
+        btn.addEventListener("click", async () => {
+          const origineleTekst = btn.innerHTML;
+          let toonBevestiging = false;
+
+          btn.disabled = true;
+          btn.innerHTML = "<span>Kaart maken…</span>";
+
+          try {
+            const blob = await genereerKaartBlob();
+            if (!blob) throw new Error("Geen afbeelding aangemaakt");
+
+            const bestandsnaam = `${kaartData.slug}-voetbalscores.png`;
+            const file = new File([blob], bestandsnaam, { type: "image/png" });
+
+            if (navigator.canShare && navigator.canShare({ files: [file] })) {
+              await navigator.share({
+                title: `${kaartData.naam} — Voetbalscores Antwerpen`,
+                text: `Bekijk de statistieken van ${kaartData.naam} (${kaartData.ploeg}) op voetbalscores.be`,
+                files: [file],
               });
-
-              // Extra contextregel indien beschikbaar
-              const extraRegels = [];
-              if (kaartData.rang) {
-                extraRegels.push(`#${kaartData.rang} topschutter in de reeks`);
-              }
-              if (kaartData.aandeelPct) {
-                extraRegels.push(`${kaartData.aandeelPct}% van de ploegdoelpunten`);
-              }
-
-              if (extraRegels.length) {
-                roundRect(ctx, 110, 950, 860, 110, 22);
-                ctx.fillStyle = "rgba(34, 197, 94, 0.1)";
-                ctx.fill();
-                ctx.lineWidth = 2;
-                ctx.strokeStyle = "rgba(34, 197, 94, 0.28)";
-                ctx.stroke();
-
-                ctx.fillStyle = "#e2e8f0";
-                ctx.font = "600 30px system-ui, -apple-system, sans-serif";
-                ctx.fillText(extraRegels.join("  •  "), 540, 1016, 820);
-              }
-
-              // Footer branding
-              ctx.fillStyle = "#94a3b8";
-              ctx.font = "600 28px system-ui, -apple-system, sans-serif";
-              ctx.fillText("Provinciaal voetbal Antwerpen", 540, 1185);
-
-              ctx.fillStyle = "#4ade80";
-              ctx.font = "800 34px system-ui, -apple-system, sans-serif";
-              ctx.fillText("voetbalscores.be", 540, 1235);
-
-              return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+            } else {
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement("a");
+              a.href = url;
+              a.download = bestandsnaam;
+              document.body.appendChild(a);
+              a.click();
+              a.remove();
+              setTimeout(() => URL.revokeObjectURL(url), 1000);
+              toonBevestiging = true;
             }
-
-            btn.addEventListener("click", async () => {
-              const origineleTekst = btn.innerHTML;
-              btn.disabled = true;
-              btn.innerHTML = "<span>Kaart maken…</span>";
-
-              try {
-                const blob = await genereerKaartBlob();
-                if (!blob) throw new Error("Geen afbeelding aangemaakt");
-
-                const bestandsnaam = `${kaartData.slug}-voetbalscores.png`;
-                const file = new File([blob], bestandsnaam, { type: "image/png" });
-
-                if (navigator.canShare && navigator.canShare({ files: [file] })) {
-                  await navigator.share({
-                    title: `${kaartData.naam} — Voetbalscores Antwerpen`,
-                    text: `Bekijk de statistieken van ${kaartData.naam} (${kaartData.ploeg}) op voetbalscores.be`,
-                    files: [file],
-                  });
-                } else {
-                  const url = URL.createObjectURL(blob);
-                  const a = document.createElement("a");
-                  a.href = url;
-                  a.download = bestandsnaam;
-                  document.body.appendChild(a);
-                  a.click();
-                  a.remove();
-                  setTimeout(() => URL.revokeObjectURL(url), 1000);
-                }
-              } catch (err) {
-                if (err && err.name !== "AbortError") {
-                  console.error(err);
-                }
-              } finally {
+          } catch (err) {
+            if (err && err.name !== "AbortError") {
+              console.error(err);
+            }
+          } finally {
+            if (toonBevestiging) {
+              btn.innerHTML = "<span>Kaart opgeslagen ✓</span>";
+              setTimeout(() => {
                 btn.disabled = false;
                 btn.innerHTML = origineleTekst;
-              }
-            });
-          })();
-        </script>
-      </>
-    )}
+              }, 2000);
+            } else {
+              btn.disabled = false;
+              btn.innerHTML = origineleTekst;
+            }
+          }
+        });
+      })();
+    </script>
   </div>
 </BaseLayout>
 
@@ -488,21 +489,6 @@ const totaalRood = speler
     border: 1px solid var(--border);
     border-radius: var(--radius);
     padding: 1.2rem;
-  }
-
-  .speler-empty {
-    text-align: center;
-    padding: 2.5rem 1.25rem;
-  }
-
-  .speler-empty h1 {
-    margin: 0 0 0.5rem;
-    font-size: 1.35rem;
-  }
-
-  .speler-empty p {
-    margin: 0 0 1.25rem;
-    color: var(--text-muted);
   }
 
   .speler-hero {
@@ -578,11 +564,19 @@ const totaalRood = speler
     letter-spacing: -0.02em;
   }
 
-  .speler-ploeg {
-    margin: 0.2rem 0 0;
+  .speler-ploeg-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    margin-top: 0.25rem;
     color: var(--text-muted);
     font-size: 0.96rem;
     font-weight: 600;
+    transition: color 0.15s ease;
+  }
+
+  .speler-ploeg-link:hover {
+    color: #86efac;
   }
 
   .speler-btn {
@@ -611,8 +605,8 @@ const totaalRood = speler
   }
 
   .speler-btn:disabled {
-    opacity: 0.7;
-    cursor: wait;
+    opacity: 0.8;
+    cursor: default;
   }
 
   .speler-stats-grid {
