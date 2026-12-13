@@ -80,7 +80,11 @@ export function berekenAfstandKm(
     a.lat === null ||
     a.lng === null ||
     b.lat === null ||
-    b.lng === null
+    b.lng === null ||
+    !Number.isFinite(a.lat) ||
+    !Number.isFinite(a.lng) ||
+    !Number.isFinite(b.lat) ||
+    !Number.isFinite(b.lng)
   ) {
     return null;
   }
@@ -206,7 +210,12 @@ export function berekenReeksKilometervreters(
 ): KilometervreterStat[] {
   return ploegNamen
     .map((naam) => berekenKilometervreter(naam, ploegenMap, wedstrijden))
-    .sort((a, b) => b.totaalHeenEnTerugKm - a.totaalHeenEnTerugKm);
+    .sort(
+      (a, b) =>
+        b.totaalHeenEnTerugKm - a.totaalHeenEnTerugKm ||
+        b.aantalUitmatchen - a.aantalUitmatchen ||
+        a.ploeg.localeCompare(b.ploeg, "nl")
+    );
 }
 
 // 3. PERIODEKLASSEMENTEN & PERIODETITELS (VOLGENS RBFA-SORTERING)
@@ -216,6 +225,7 @@ export function berekenKlassementVoorPeriode(
   maxSpeeldag = 999
 ): KlassementRij[] {
   const tabel = new Map<string, KlassementRij>();
+  const verwerkteWedstrijden = new Set<string>();
 
   const getOfMaak = (naam: string): KlassementRij => {
     const schoonNaam = String(naam || "").replace(/\s+/g, " ").trim();
@@ -240,6 +250,10 @@ export function berekenKlassementVoorPeriode(
   for (const w of wedstrijden) {
     if (!w.gespeeld || w.goalsThuis === null || w.goalsUit === null) continue;
     if (w.speeldag < minSpeeldag || w.speeldag > maxSpeeldag) continue;
+
+    const uniekKey = `${w.speeldag}|${sleutelNaam(w.thuis)}|${sleutelNaam(w.uit)}|${w.goalsThuis}-${w.goalsUit}`;
+    if (verwerkteWedstrijden.has(uniekKey)) continue;
+    verwerkteWedstrijden.add(uniekKey);
 
     const thuis = getOfMaak(w.thuis);
     const uit = getOfMaak(w.uit);
@@ -334,7 +348,6 @@ export function berekenPeriodetitels(
     const gespeeldeInVenster = matchenInVenster.filter((w) => w.gespeeld);
     const speeldagenInVenster = v.max - v.min + 1;
 
-    // Een periode is pas gewonnen als het volledige periodevenster effectief gespeeld is
     const alleGeplandeInVensterGespeeld =
       matchenInVenster.length > 0 &&
       gespeeldeInVenster.length === matchenInVenster.length;
