@@ -264,6 +264,10 @@ const totalen = gesorteerdeSeizoenen.reduce(
 
         function roundRect(ctx, x, y, w, h, r) {
           ctx.beginPath();
+          if (typeof ctx.roundRect === "function") {
+            ctx.roundRect(x, y, w, h, r);
+            return;
+          }
           ctx.moveTo(x + r, y);
           ctx.arcTo(x + w, y, x + w, y + h, r);
           ctx.arcTo(x + w, y + h, x, y + h, r);
@@ -289,7 +293,9 @@ const totalen = gesorteerdeSeizoenen.reduce(
             btn.dataset.origineleHtml = origineleTekst;
           }
           btn.innerHTML = `<span>${tekst}</span>`;
-          window.clearTimeout(btn._feedbackTimer);
+          if (btn._feedbackTimer) {
+            window.clearTimeout(btn._feedbackTimer);
+          }
           btn._feedbackTimer = window.setTimeout(() => {
             btn.disabled = false;
             btn.innerHTML = btn.dataset.origineleHtml;
@@ -304,7 +310,7 @@ const totalen = gesorteerdeSeizoenen.reduce(
           if (
             kaartData.aandeelPct !== null &&
             kaartData.aandeelPct !== undefined &&
-            kaartData.aandeelPct > 0
+            kaartData.aandeelPct !== 0
           ) {
             extraRegels.push(`${kaartData.aandeelPct}% van de ploegdoelpunten`);
           }
@@ -444,6 +450,9 @@ const totalen = gesorteerdeSeizoenen.reduce(
           if (!btn.dataset.origineleHtml) {
             btn.dataset.origineleHtml = btn.innerHTML;
           }
+          if (btn._feedbackTimer) {
+            window.clearTimeout(btn._feedbackTimer);
+          }
 
           btn.disabled = true;
           btn.innerHTML = "<span>Kaart maken…</span>";
@@ -475,7 +484,7 @@ const totalen = gesorteerdeSeizoenen.reduce(
               document.body.appendChild(a);
               a.click();
               a.remove();
-              setTimeout(() => URL.revokeObjectURL(url), 1000);
+              URL.revokeObjectURL(url);
               zetKnopFeedback("Kaart opgeslagen ✓");
             }
           } catch (err) {
