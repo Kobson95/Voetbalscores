@@ -257,7 +257,8 @@ const {
     cursor: pointer;
   }
 
-  .fav-suggestion-btn:hover {
+  .fav-suggestion-btn:hover,
+  .fav-suggestion-btn.is-active {
     background: rgba(34, 197, 94, 0.16);
     color: #86efac;
   }
@@ -485,6 +486,7 @@ const {
     let lijst = Array.isArray(ploegen) ? [...ploegen] : [];
     let huidigeFavoriet = null;
     let actieveMatches = [];
+    let actieveIndex = -1;
 
     const NL_MAANDEN = {
       januari: 0, jan: 0, februari: 1, feb: 1, maart: 2, mrt: 2,
@@ -506,7 +508,7 @@ const {
         .toLowerCase()
         .normalize("NFD")
         .replace(/[\u0300-\u036f]/g, "")
-        .replace(/\b(\d+)(de|ste|e)\b/g, "$1e")
+        .replace(/\b(\d+)(?:de|ste|e)(?=\b|-|_|\s|$)/g, "$1e")
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/^-+|-+$/g, "");
     }
@@ -593,7 +595,7 @@ const {
 
     function inferSeizoenJaar(maandIdx) {
       const nu = new Date();
-      const startJaar = nu.getMonth() >= 6 ? nu.getFullYear() : nu.getFullYear() - 1;
+      const startJaar = nu.getUTCMonth() >= 6 ? nu.getUTCFullYear() : nu.getUTCFullYear() - 1;
       return maandIdx >= 7 ? startJaar : startJaar + 1;
     }
 
@@ -659,7 +661,8 @@ const {
         perReeks.set(reeks, arr);
       }
 
-      const vandaagMs = Date.UTC(new Date().getFullYear(), new Date().getMonth(), new Date().getDate());
+      const nu = new Date();
+      const vandaagMs = Date.UTC(nu.getUTCFullYear(), nu.getUTCMonth(), nu.getUTCDate());
       const wedstrijden = wedstrijdenRows
         .map((w, idx) => {
           const thuis = leesTekst(w, ["thuis", "thuisploeg", "home"]);
@@ -806,6 +809,7 @@ const {
 
     function sluitSuggesties() {
       actieveMatches = [];
+      actieveIndex = -1;
       if (suggestionsBox) {
         suggestionsBox.innerHTML = "";
         suggestionsBox.hidden = true;
@@ -892,8 +896,19 @@ const {
         .slice(0, 8);
     }
 
+    function werkActieveSuggestieBij() {
+      if (!suggestionsBox) return;
+      const knoppen = suggestionsBox.querySelectorAll("[data-fav-index]");
+      knoppen.forEach((btn, idx) => {
+        const isActief = idx === actieveIndex;
+        btn.classList.toggle("is-active", isActief);
+        btn.setAttribute("aria-selected", isActief ? "true" : "false");
+      });
+    }
+
     function renderSuggesties(matches) {
       actieveMatches = matches;
+      actieveIndex = matches.length > 0 ? 0 : -1;
       if (!matches.length) {
         suggestionsBox.innerHTML = "";
         suggestionsBox.hidden = true;
@@ -905,7 +920,8 @@ const {
           (item, idx) => `<button
             type="button"
             role="option"
-            class="fav-suggestion-btn"
+            aria-selected="${idx === 0 ? "true" : "false"}"
+            class="fav-suggestion-btn${idx === 0 ? " is-active" : ""}"
             data-fav-index="${idx}"
           >
             <span>${escapeHtml(item.naam)}</span>
@@ -942,16 +958,32 @@ const {
         }
       });
 
-      const kiesUitLijst = (event) => {
+      input.addEventListener("keydown", (event) => {
+        if (suggestionsBox.hidden || actieveMatches.length === 0) return;
+        if (event.key === "ArrowDown") {
+          event.preventDefault();
+          actieveIndex = (actieveIndex + 1) % actieveMatches.length;
+          werkActieveSuggestieBij();
+        } else if (event.key === "ArrowUp") {
+          event.preventDefault();
+          actieveIndex = (actieveIndex - 1 + actieveMatches.length) % actieveMatches.length;
+          werkActieveSuggestieBij();
+        } else if (event.key === "Enter") {
+          event.preventDefault();
+          const gekozen = actieveMatches[actieveIndex >= 0 ? actieveIndex : 0];
+          if (gekozen) slaFavorietOp(gekozen);
+        } else if (event.key === "Escape") {
+          sluitSuggesties();
+        }
+      });
+
+      suggestionsBox.addEventListener("click", (event) => {
         const btn = event.target.closest("[data-fav-index]");
         if (!btn) return;
         event.preventDefault();
         const gekozen = actieveMatches[Number(btn.getAttribute("data-fav-index"))];
         if (gekozen) slaFavorietOp(gekozen);
-      };
-
-      suggestionsBox.addEventListener("mousedown", kiesUitLijst);
-      suggestionsBox.addEventListener("click", kiesUitLijst);
+      });
 
       document.addEventListener("click", (event) => {
         if (!card.contains(event.target)) {
