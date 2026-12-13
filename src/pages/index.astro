@@ -95,9 +95,17 @@ function leesSleutelWaardeUitRecords(records: unknown): Record<string, string> {
   return map;
 }
 
+function toLowerKeyMap(obj: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    out[k.toLowerCase().trim()] = v;
+  }
+  return out;
+}
+
 function leesGetal(obj: Record<string, unknown>, keys: string[]): number | null {
   for (const k of keys) {
-    const val = obj[k];
+    const val = obj[k.toLowerCase()];
     if (val === undefined || val === null || val === "") continue;
     const num = Number(String(val).replace(",", ".").trim());
     if (Number.isFinite(num)) return num;
@@ -107,7 +115,7 @@ function leesGetal(obj: Record<string, unknown>, keys: string[]): number | null 
 
 function leesTekst(obj: Record<string, unknown>, keys: string[]): string {
   for (const k of keys) {
-    const val = obj[k];
+    const val = obj[k.toLowerCase()];
     if (val !== undefined && val !== null && String(val).trim() !== "") {
       return String(val).trim();
     }
@@ -136,25 +144,35 @@ function parseDatumNaarMs(datumStr: string): number | null {
 
 function leesScore(w: Record<string, unknown>): { thuis: number; uit: number } | null {
   const t = leesGetal(w, [
-    "thuisScore",
-    "scoreThuis",
-    "doelpuntenThuis",
+    "thuisscore",
+    "scorethuis",
+    "score_thuis",
     "thuis_score",
-    "goalsThuis",
+    "doelpuntenthuis",
+    "doelpunten_thuis",
+    "goalsthuis",
+    "goals_thuis",
+    "thuisgoals",
+    "thuis_goals",
   ]);
   const u = leesGetal(w, [
-    "uitScore",
-    "scoreUit",
-    "doelpuntenUit",
+    "uitscore",
+    "scoreuit",
+    "score_uit",
     "uit_score",
-    "goalsUit",
+    "doelpuntenuit",
+    "doelpunten_uit",
+    "goalsuit",
+    "goals_uit",
+    "uitgoals",
+    "uit_goals",
   ]);
   if (t !== null && u !== null && t >= 0 && u >= 0) {
     return { thuis: t, uit: u };
   }
 
-  const raw = leesTekst(w, ["uitslag", "score"]);
-  const m = raw.match(/^\s*(\d+)\s*[-–:]\s*(\d+)\s*$/);
+  const raw = leesTekst(w, ["uitslag", "score", "resultaat"]);
+  const m = raw.match(/(\d+)\s*[-–:]\s*(\d+)/);
   if (m) {
     return { thuis: Number(m[1]), uit: Number(m[2]) };
   }
@@ -179,7 +197,7 @@ function bouwFavorietePloegenData(
 
   for (const item of ploegenRaw) {
     if (!item || typeof item !== "object") continue;
-    const rec = item as Record<string, unknown>;
+    const rec = toLowerKeyMap(item as Record<string, unknown>);
     const naam = leesTekst(rec, ["ploeg", "team", "naam"]);
     if (!naam) continue;
     const reeks = leesTekst(rec, ["reeks", "competitie", "divisie"]) || STANDAARD_REEKS;
@@ -196,9 +214,10 @@ function bouwFavorietePloegenData(
 
   const wedstrijden = wedstrijdenRaw
     .filter((w): w is Record<string, unknown> => Boolean(w && typeof w === "object"))
-    .map((w, idx) => {
-      const thuis = leesTekst(w, ["thuis", "thuisploeg", "home", "thuisPloeg"]);
-      const uit = leesTekst(w, ["uit", "uitploeg", "away", "uitPloeg"]);
+    .map((raw, idx) => {
+      const w = toLowerKeyMap(raw);
+      const thuis = leesTekst(w, ["thuis", "thuisploeg", "thuis_ploeg", "home", "hometeam"]);
+      const uit = leesTekst(w, ["uit", "uitploeg", "uit_ploeg", "away", "awayteam"]);
       const reeks = leesTekst(w, ["reeks", "competitie", "divisie"]);
       const datum = leesTekst(w, ["datum", "date"]);
       const uur = leesTekst(w, ["uur", "tijd", "time"]);
@@ -236,8 +255,8 @@ function bouwFavorietePloegenData(
       const dsB = leesGetal(b, ["doelsaldo", "ds", "saldo"]) ?? 0;
       if (dsB !== dsA) return dsB - dsA;
 
-      const dvA = leesGetal(a, ["doelpuntenVoor", "dv", "voor"]) ?? 0;
-      const dvB = leesGetal(b, ["doelpuntenVoor", "dv", "voor"]) ?? 0;
+      const dvA = leesGetal(a, ["doelpuntenvoor", "dv", "voor"]) ?? 0;
+      const dvB = leesGetal(b, ["doelpuntenvoor", "dv", "voor"]) ?? 0;
       if (dvB !== dvA) return dvB - dvA;
 
       return leesTekst(a, ["ploeg", "team", "naam"]).localeCompare(
@@ -253,15 +272,15 @@ function bouwFavorietePloegenData(
       const naamNorm = normaliseerNaam(naam);
       const explicietePos = leesGetal(p, ["positie", "rang", "plaats"]);
       const positie = explicietePos && explicietePos > 0 ? explicietePos : idx + 1;
-      const gespeeld = leesGetal(p, ["gespeeld", "m", "wedstrijden", "g"]);
       const punten = leesGetal(p, ["punten", "ptn", "pts"]);
-      const doelsaldo = leesGetal(p, ["doelsaldo", "ds", "saldo"]);
 
-      const clubMatchen = wedstrijden.filter(
-        (w) =>
-          (w.thuisNorm === naamNorm || w.uitNorm === naamNorm) &&
-          (!w.reeksNorm || w.reeksNorm === reeksNorm)
+      const alleClubMatchen = wedstrijden.filter(
+        (w) => w.thuisNorm === naamNorm || w.uitNorm === naamNorm
       );
+      const reeksMatchen = alleClubMatchen.filter(
+        (w) => !w.reeksNorm || w.reeksNorm === reeksNorm
+      );
+      const clubMatchen = reeksMatchen.length > 0 ? reeksMatchen : alleClubMatchen;
 
       const gespeeldeMatchen = clubMatchen
         .filter((w) => w.score !== null)
@@ -323,9 +342,7 @@ function bouwFavorietePloegenData(
         clubUrl: maakClubUrl(naam),
         reeksUrl: maakReeksUrl(reeks),
         positie,
-        gespeeld,
         punten,
-        doelsaldo,
         laatsteMatch,
         volgendeMatch,
       });
