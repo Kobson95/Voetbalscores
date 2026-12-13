@@ -14,9 +14,7 @@ export interface FavorietePloegItem {
   clubUrl: string;
   reeksUrl: string;
   positie: number | null;
-  gespeeld: number | null;
   punten: number | null;
-  doelsaldo: number | null;
   laatsteMatch: FavorietePloegMatch | null;
   volgendeMatch: FavorietePloegMatch | null;
 }
@@ -95,10 +93,6 @@ const {
       <div class="fav-stat-box">
         <span class="fav-stat-label">Punten</span>
         <strong class="fav-stat-value" data-fav-ptn>—</strong>
-      </div>
-      <div class="fav-stat-box">
-        <span class="fav-stat-label">Matchen • DS</span>
-        <strong class="fav-stat-value" data-fav-meta>—</strong>
       </div>
     </div>
 
@@ -316,15 +310,15 @@ const {
 
   .fav-stats-row {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0.5rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.55rem;
   }
 
   .fav-stat-box {
     background: rgba(8, 13, 25, 0.68);
     border: 1px solid rgba(148, 163, 184, 0.14);
     border-radius: 12px;
-    padding: 0.58rem 0.68rem;
+    padding: 0.62rem 0.78rem;
     display: flex;
     flex-direction: column;
     gap: 0.15rem;
@@ -339,7 +333,7 @@ const {
   }
 
   .fav-stat-value {
-    font-size: 0.98rem;
+    font-size: 1.05rem;
     font-weight: 800;
     color: #f8fafc;
     font-variant-numeric: tabular-nums;
@@ -458,7 +452,7 @@ const {
     }
 
     .fav-stat-value {
-      font-size: 0.9rem;
+      font-size: 0.96rem;
     }
   }
 </style>
@@ -483,7 +477,6 @@ const {
     const reeksEl = card.querySelector("[data-fav-reeks]");
     const posEl = card.querySelector("[data-fav-pos]");
     const ptnEl = card.querySelector("[data-fav-ptn]");
-    const metaEl = card.querySelector("[data-fav-meta]");
     const lastEl = card.querySelector("[data-fav-last]");
     const nextEl = card.querySelector("[data-fav-next]");
     const clubLinkEl = card.querySelector("[data-fav-club-link]");
@@ -606,11 +599,34 @@ const {
     }
 
     function leesScore(w) {
-      const t = leesGetal(w, ["thuisscore", "scorethuis", "doelpuntenthuis", "thuis_score", "goalsthuis"]);
-      const u = leesGetal(w, ["uitscore", "scoreuit", "doelpuntenuit", "uit_score", "goalsuit"]);
+      const t = leesGetal(w, [
+        "thuisscore",
+        "scorethuis",
+        "score_thuis",
+        "thuis_score",
+        "doelpuntenthuis",
+        "doelpunten_thuis",
+        "goalsthuis",
+        "goals_thuis",
+        "thuisgoals",
+        "thuis_goals",
+      ]);
+      const u = leesGetal(w, [
+        "uitscore",
+        "scoreuit",
+        "score_uit",
+        "uit_score",
+        "doelpuntenuit",
+        "doelpunten_uit",
+        "goalsuit",
+        "goals_uit",
+        "uitgoals",
+        "uit_goals",
+      ]);
       if (t !== null && u !== null && t >= 0 && u >= 0) return { thuis: t, uit: u };
-      const raw = leesTekst(w, ["uitslag", "score"]);
-      const m = raw.match(/^\s*(\d+)\s*[-–:]\s*(\d+)\s*$/);
+
+      const raw = leesTekst(w, ["uitslag", "score", "resultaat"]);
+      const m = raw.match(/(\d+)\s*[-–:]\s*(\d+)/);
       if (m) return { thuis: Number(m[1]), uit: Number(m[2]) };
       return null;
     }
@@ -629,8 +645,8 @@ const {
       const vandaagMs = Date.UTC(new Date().getFullYear(), new Date().getMonth(), new Date().getDate());
       const wedstrijden = wedstrijdenRows
         .map((w, idx) => {
-          const thuis = leesTekst(w, ["thuis", "thuisploeg", "home"]);
-          const uit = leesTekst(w, ["uit", "uitploeg", "away"]);
+          const thuis = leesTekst(w, ["thuis", "thuisploeg", "thuis_ploeg", "home", "hometeam"]);
+          const uit = leesTekst(w, ["uit", "uitploeg", "uit_ploeg", "away", "awayteam"]);
           const reeks = leesTekst(w, ["reeks", "competitie", "divisie"]);
           const datum = leesTekst(w, ["datum", "date"]);
           const uur = leesTekst(w, ["uur", "tijd", "time"]);
@@ -679,11 +695,13 @@ const {
           const explicietePos = leesGetal(p, ["positie", "rang", "plaats"]);
           const positie = explicietePos && explicietePos > 0 ? explicietePos : idx + 1;
 
-          const clubMatchen = wedstrijden.filter(
-            (w) =>
-              (w.thuisNorm === naamNorm || w.uitNorm === naamNorm) &&
-              (!w.reeksNorm || w.reeksNorm === reeksNorm)
+          const alleClubMatchen = wedstrijden.filter(
+            (w) => w.thuisNorm === naamNorm || w.uitNorm === naamNorm
           );
+          const reeksMatchen = alleClubMatchen.filter(
+            (w) => !w.reeksNorm || w.reeksNorm === reeksNorm
+          );
+          const clubMatchen = reeksMatchen.length > 0 ? reeksMatchen : alleClubMatchen;
 
           const gespeeldLijst = clubMatchen
             .filter((w) => w.score !== null)
@@ -742,9 +760,7 @@ const {
             clubUrl: `/clubs/${encodeURIComponent(clubSlug)}`,
             reeksUrl: `/reeksen?reeks=${encodeURIComponent(reeksSlug)}`,
             positie,
-            gespeeld: leesGetal(p, ["gespeeld", "m", "wedstrijden", "g"]),
             punten: leesGetal(p, ["punten", "ptn", "pts"]),
-            doelsaldo: leesGetal(p, ["doelsaldo", "ds", "saldo"]),
             laatsteMatch,
             volgendeMatch,
           });
@@ -803,13 +819,6 @@ const {
 
       posEl.textContent = club.positie ? `${club.positie}e` : "—";
       ptnEl.textContent = club.punten !== null && club.punten !== undefined ? `${club.punten} ptn` : "—";
-
-      const mTekst = club.gespeeld !== null && club.gespeeld !== undefined ? `${club.gespeeld} m` : "—";
-      const dsTekst =
-        club.doelsaldo !== null && club.doelsaldo !== undefined
-          ? `${club.doelsaldo > 0 ? "+" : ""}${club.doelsaldo}`
-          : "—";
-      metaEl.textContent = `${mTekst} • ${dsTekst}`;
 
       if (club.laatsteMatch) {
         const prefix = club.laatsteMatch.thuis ? "Thuis vs" : "Uit bij";
@@ -961,7 +970,6 @@ const {
       toonPicker(false);
     }
 
-    // Live fallback uit Google Sheets als serverlijst leeg is
     if (lijst.length === 0 && ploegenSheetUrl) {
       Promise.all([
         fetch(ploegenSheetUrl, { cache: "no-store" })
