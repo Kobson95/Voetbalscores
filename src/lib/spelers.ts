@@ -35,8 +35,8 @@ export interface SpelerProfiel {
 }
 
 export function bepaalHuidigSeizoen(nu = new Date()): string {
-  const jaar = nu.getFullYear();
-  const startJaar = nu.getMonth() >= 6 ? jaar : jaar - 1;
+  const jaar = nu.getUTCFullYear();
+  const startJaar = nu.getUTCMonth() >= 6 ? jaar : jaar - 1;
   return `${startJaar}-${startJaar + 1}`;
 }
 
@@ -81,7 +81,7 @@ function normaliseerReeksSleutel(reeks: string): string {
     .toLowerCase()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
-    .replace(/\b(\d+)(de|ste|e)\b/g, "$1e")
+    .replace(/\b(\d+)(?:de|ste|e)(?=\b|-|_|\s|$)/g, "$1e")
     .replace(/\bantwerpen\b/g, "")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
