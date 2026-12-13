@@ -10,6 +10,10 @@ import {
   STANDAARD_REEKS,
   SHEET_URLS,
   loadVoetbalscoresData,
+  pickField,
+  toNumber,
+  verrijkWedstrijdenMetSpeeldag,
+  parseWedstrijdDatum,
 } from "../lib/sheets";
 
 interface HomeTeksten {
@@ -95,91 +99,6 @@ function leesSleutelWaardeUitRecords(records: unknown): Record<string, string> {
   return map;
 }
 
-function toLowerKeyMap(obj: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(obj)) {
-    out[k.toLowerCase().trim()] = v;
-  }
-  return out;
-}
-
-function leesGetal(obj: Record<string, unknown>, keys: string[]): number | null {
-  for (const k of keys) {
-    const val = obj[k.toLowerCase()];
-    if (val === undefined || val === null || val === "") continue;
-    const num = Number(String(val).replace(",", ".").trim());
-    if (Number.isFinite(num)) return num;
-  }
-  return null;
-}
-
-function leesTekst(obj: Record<string, unknown>, keys: string[]): string {
-  for (const k of keys) {
-    const val = obj[k.toLowerCase()];
-    if (val !== undefined && val !== null && String(val).trim() !== "") {
-      return String(val).trim();
-    }
-  }
-  return "";
-}
-
-function parseDatumNaarMs(datumStr: string): number | null {
-  const s = String(datumStr || "").trim();
-  if (!s) return null;
-
-  const iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-  if (iso) {
-    return Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
-  }
-
-  const be = s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/);
-  if (be) {
-    const jaar = Number(be[3]) < 100 ? 2000 + Number(be[3]) : Number(be[3]);
-    return Date.UTC(jaar, Number(be[2]) - 1, Number(be[1]));
-  }
-
-  const parsed = Date.parse(s);
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
-function leesScore(w: Record<string, unknown>): { thuis: number; uit: number } | null {
-  const t = leesGetal(w, [
-    "thuisscore",
-    "scorethuis",
-    "score_thuis",
-    "thuis_score",
-    "doelpuntenthuis",
-    "doelpunten_thuis",
-    "goalsthuis",
-    "goals_thuis",
-    "thuisgoals",
-    "thuis_goals",
-  ]);
-  const u = leesGetal(w, [
-    "uitscore",
-    "scoreuit",
-    "score_uit",
-    "uit_score",
-    "doelpuntenuit",
-    "doelpunten_uit",
-    "goalsuit",
-    "goals_uit",
-    "uitgoals",
-    "uit_goals",
-  ]);
-  if (t !== null && u !== null && t >= 0 && u >= 0) {
-    return { thuis: t, uit: u };
-  }
-
-  const raw = leesTekst(w, ["uitslag", "score", "resultaat"]);
-  const m = raw.match(/(\d+)\s*[-–:]\s*(\d+)/);
-  if (m) {
-    return { thuis: Number(m[1]), uit: Number(m[2]) };
-  }
-
-  return null;
-}
-
 function normaliseerNaam(str: string): string {
   return String(str || "")
     .toLowerCase()
@@ -190,17 +109,17 @@ function normaliseerNaam(str: string): string {
 }
 
 function bouwFavorietePloegenData(
-  ploegenRaw: unknown[],
-  wedstrijdenRaw: unknown[]
+  ploegenRaw: Record<string, string>[],
+  wedstrijdenRaw: Record<string, string>[]
 ): FavorietePloegItem[] {
-  const perReeks = new Map<string, Record<string, unknown>[]>();
+  const perReeks = new Map<string, Record<string, string>[]>();
 
-  for (const item of ploegenRaw) {
-    if (!item || typeof item !== "object") continue;
-    const rec = toLowerKeyMap(item as Record<string, unknown>);
-    const naam = leesTekst(rec, ["ploeg", "team", "naam"]);
+  for (const rec of ploegenRaw) {
+    const naam = pickField(rec, ["ploeg", "team", "naam"], "").trim();
     if (!naam) continue;
-    const reeks = leesTekst(rec, ["reeks", "competitie", "divisie"]) || STANDAARD_REEKS;
+    const reeks =
+      pickField(rec, ["reeks", "divisie", "competitie"], "").trim() ||
+      STANDAARD_REEKS;
     const list = perReeks.get(reeks) ?? [];
     list.push(rec);
     perReeks.set(reeks, list);
@@ -212,55 +131,47 @@ function bouwFavorietePloegenData(
     new Date().getDate()
   );
 
-  const wedstrijden = wedstrijdenRaw
-    .filter((w): w is Record<string, unknown> => Boolean(w && typeof w === "object"))
-    .map((raw, idx) => {
-      const w = toLowerKeyMap(raw);
-      const thuis = leesTekst(w, ["thuis", "thuisploeg", "thuis_ploeg", "home", "hometeam"]);
-      const uit = leesTekst(w, ["uit", "uitploeg", "uit_ploeg", "away", "awayteam"]);
-      const reeks = leesTekst(w, ["reeks", "competitie", "divisie"]);
-      const datum = leesTekst(w, ["datum", "date"]);
-      const uur = leesTekst(w, ["uur", "tijd", "time"]);
-      const speeldag = leesGetal(w, ["speeldag", "ronde", "dag"]) ?? 0;
-      const score = leesScore(w);
-      return {
-        thuis,
-        thuisNorm: normaliseerNaam(thuis),
-        uit,
-        uitNorm: normaliseerNaam(uit),
-        reeksNorm: normaliseerNaam(reeks),
-        datum,
-        datumMs: parseDatumNaarMs(datum),
-        uur,
-        speeldag,
-        score,
-        idx,
-      };
-    })
-    .filter((w) => w.thuis && w.uit);
+  const verrijkt = verrijkWedstrijdenMetSpeeldag(wedstrijdenRaw).map((w, idx) => {
+    const datumObj = parseWedstrijdDatum(w.datum);
+    const rawRec = wedstrijdenRaw[idx];
+    const uur = rawRec ? pickField(rawRec, ["uur", "tijd", "time"], "").trim() : "";
+    return {
+      ...w,
+      thuisNorm: normaliseerNaam(w.thuis),
+      uitNorm: normaliseerNaam(w.uit),
+      reeksNorm: normaliseerNaam(w.reeks),
+      datumMs: datumObj ? datumObj.getTime() : null,
+      uur,
+      idx,
+    };
+  });
 
   const resultaat: FavorietePloegItem[] = [];
 
   for (const [reeks, rijen] of perReeks.entries()) {
     const gesorteerd = [...rijen].sort((a, b) => {
-      const ptnA = leesGetal(a, ["punten", "ptn", "pts"]) ?? 0;
-      const ptnB = leesGetal(b, ["punten", "ptn", "pts"]) ?? 0;
-      if (ptnB !== ptnA) return ptnB - ptnA;
+      const ptnDiff =
+        toNumber(pickField(b, ["punten", "ptn", "pts"], "0")) -
+        toNumber(pickField(a, ["punten", "ptn", "pts"], "0"));
+      if (ptnDiff !== 0) return ptnDiff;
 
-      const wA = leesGetal(a, ["gewonnen", "w"]) ?? 0;
-      const wB = leesGetal(b, ["gewonnen", "w"]) ?? 0;
-      if (wB !== wA) return wB - wA;
+      const wDiff =
+        toNumber(pickField(b, ["w", "gewonnen"], "0")) -
+        toNumber(pickField(a, ["w", "gewonnen"], "0"));
+      if (wDiff !== 0) return wDiff;
 
-      const dsA = leesGetal(a, ["doelsaldo", "ds", "saldo"]) ?? 0;
-      const dsB = leesGetal(b, ["doelsaldo", "ds", "saldo"]) ?? 0;
-      if (dsB !== dsA) return dsB - dsA;
+      const dsDiff =
+        toNumber(pickField(b, ["ds", "doelsaldo", "saldo"], "0")) -
+        toNumber(pickField(a, ["ds", "doelsaldo", "saldo"], "0"));
+      if (dsDiff !== 0) return dsDiff;
 
-      const dvA = leesGetal(a, ["doelpuntenvoor", "dv", "voor"]) ?? 0;
-      const dvB = leesGetal(b, ["doelpuntenvoor", "dv", "voor"]) ?? 0;
-      if (dvB !== dvA) return dvB - dvA;
+      const dvDiff =
+        toNumber(pickField(b, ["dv", "goals voor", "doelpunten voor"], "0")) -
+        toNumber(pickField(a, ["dv", "goals voor", "doelpunten voor"], "0"));
+      if (dvDiff !== 0) return dvDiff;
 
-      return leesTekst(a, ["ploeg", "team", "naam"]).localeCompare(
-        leesTekst(b, ["ploeg", "team", "naam"]),
+      return pickField(a, ["ploeg", "team", "naam"], "").localeCompare(
+        pickField(b, ["ploeg", "team", "naam"], ""),
         "nl"
       );
     });
@@ -268,13 +179,14 @@ function bouwFavorietePloegenData(
     const reeksNorm = normaliseerNaam(reeks);
 
     gesorteerd.forEach((p, idx) => {
-      const naam = leesTekst(p, ["ploeg", "team", "naam"]);
+      const naam = pickField(p, ["ploeg", "team", "naam"], "").trim();
       const naamNorm = normaliseerNaam(naam);
-      const explicietePos = leesGetal(p, ["positie", "rang", "plaats"]);
-      const positie = explicietePos && explicietePos > 0 ? explicietePos : idx + 1;
-      const punten = leesGetal(p, ["punten", "ptn", "pts"]);
+      const explicietePos = toNumber(pickField(p, ["positie", "rang", "plaats"], ""), 0);
+      const positie = explicietePos > 0 ? explicietePos : idx + 1;
+      const ptnRaw = pickField(p, ["punten", "ptn", "pts"], "");
+      const punten = ptnRaw !== "" ? toNumber(ptnRaw, 0) : null;
 
-      const alleClubMatchen = wedstrijden.filter(
+      const alleClubMatchen = verrijkt.filter(
         (w) => w.thuisNorm === naamNorm || w.uitNorm === naamNorm
       );
       const reeksMatchen = alleClubMatchen.filter(
@@ -283,7 +195,7 @@ function bouwFavorietePloegenData(
       const clubMatchen = reeksMatchen.length > 0 ? reeksMatchen : alleClubMatchen;
 
       const gespeeldeMatchen = clubMatchen
-        .filter((w) => w.score !== null)
+        .filter((w) => w.gespeeld && w.goalsThuis !== null && w.goalsUit !== null)
         .sort((a, b) => {
           if (a.datumMs !== null && b.datumMs !== null && b.datumMs !== a.datumMs) {
             return b.datumMs - a.datumMs;
@@ -293,7 +205,7 @@ function bouwFavorietePloegenData(
         });
 
       const komendeMatchen = clubMatchen
-        .filter((w) => w.score === null)
+        .filter((w) => !w.gespeeld)
         .sort((a, b) => {
           const aToekomst = a.datumMs !== null ? a.datumMs >= vandaagMs : true;
           const bToekomst = b.datumMs !== null ? b.datumMs >= vandaagMs : true;
@@ -309,17 +221,17 @@ function bouwFavorietePloegenData(
       const volgende = komendeMatchen[0];
 
       let laatsteMatch: FavorietePloegItem["laatsteMatch"] = null;
-      if (laatste && laatste.score) {
+      if (laatste && laatste.goalsThuis !== null && laatste.goalsUit !== null) {
         const isThuis = laatste.thuisNorm === naamNorm;
-        const eigenGoals = isThuis ? laatste.score.thuis : laatste.score.uit;
-        const tegenGoals = isThuis ? laatste.score.uit : laatste.score.thuis;
+        const eigenGoals = isThuis ? laatste.goalsThuis : laatste.goalsUit;
+        const tegenGoals = isThuis ? laatste.goalsUit : laatste.goalsThuis;
         const res =
           eigenGoals > tegenGoals ? "W" : eigenGoals < tegenGoals ? "V" : "G";
 
         laatsteMatch = {
           tegenstander: isThuis ? laatste.uit : laatste.thuis,
           thuis: isThuis,
-          score: `${laatste.score.thuis}-${laatste.score.uit}`,
+          score: `${laatste.goalsThuis}-${laatste.goalsUit}`,
           resultaat: res,
           datum: laatste.datum,
         };
@@ -393,7 +305,7 @@ try {
     if (Array.isArray(data.ploegen)) {
       const uniekeClubs = new Set<string>();
       for (const p of data.ploegen) {
-        const naam = String(p?.ploeg ?? "").trim();
+        const naam = pickField(p, ["ploeg", "team", "naam"], "").trim();
         if (naam) uniekeClubs.add(naam);
       }
       clubNamen = Array.from(uniekeClubs).sort((a, b) => a.localeCompare(b, "nl"));
