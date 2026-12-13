@@ -2739,6 +2739,7 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
               pasLabelsDirectToe(actueelDoel);
               renderDataVoorReeks(actueelDoel, parsed);
               werkHeaderBijwerktijdBij();
+              window.dispatchEvent(new CustomEvent("voetbalscores:sheets-refreshed"));
             }
             return parsed;
           } finally {
@@ -2802,6 +2803,10 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         verversSheetsInAchtergrond().catch(() => {});
       });
 
+      window.addEventListener("voetbalscores:refresh-sheets", () => {
+        verversSheetsInAchtergrond().catch(() => {});
+      });
+
       document.addEventListener("visibilitychange", () => {
         if (document.visibilityState === "visible") {
           verversSheetsInAchtergrond().catch(() => {});
@@ -2810,7 +2815,7 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
 
       document.addEventListener("click", (event) => {
         const headerRefresh = event.target?.closest?.(
-          "[data-header-refresh], [data-ververs-sheets], [data-refresh-sheets]"
+          "[data-header-refresh], [data-refresh-status], [data-refresh-sheets]"
         );
         if (headerRefresh) {
           verversSheetsInAchtergrond().catch(() => {});
