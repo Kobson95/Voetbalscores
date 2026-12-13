@@ -23,9 +23,15 @@ export interface FavorietePloegItem {
 
 interface Props {
   ploegen: FavorietePloegItem[];
+  ploegenSheetUrl?: string;
+  wedstrijdenSheetUrl?: string;
 }
 
-const { ploegen = [] } = Astro.props;
+const {
+  ploegen = [],
+  ploegenSheetUrl = "",
+  wedstrijdenSheetUrl = "",
+} = Astro.props;
 ---
 
 <article class="fav-card" data-fav-card>
@@ -41,7 +47,7 @@ const { ploegen = [] } = Astro.props;
     </div>
   </div>
 
-  <!-- Keuze-weergave (als er nog geen ploeg gekozen is of bij wijzigen) -->
+  <!-- Keuze-weergave -->
   <div class="fav-picker-view" data-fav-picker>
     <h2 class="fav-title">Volg jouw club in één oogopslag</h2>
     <p class="fav-sub">
@@ -58,6 +64,7 @@ const { ploegen = [] } = Astro.props;
         autocorrect="off"
         autocapitalize="off"
         spellcheck="false"
+        aria-autocomplete="list"
         aria-label="Zoek je favoriete ploeg"
       />
       <div class="fav-suggestions" data-fav-suggestions role="listbox" hidden></div>
@@ -120,6 +127,7 @@ const { ploegen = [] } = Astro.props;
 <style is:global>
   .fav-card {
     position: relative;
+    overflow: visible;
     height: 100%;
     background:
       radial-gradient(circle at 95% 8%, rgba(34, 197, 94, 0.12), transparent 46%),
@@ -227,7 +235,7 @@ const { ploegen = [] } = Astro.props;
     top: calc(100% + 0.35rem);
     left: 0;
     right: 0;
-    z-index: 35;
+    z-index: 60;
     max-height: 220px;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
@@ -244,7 +252,7 @@ const { ploegen = [] } = Astro.props;
     align-items: center;
     justify-content: space-between;
     gap: 0.6rem;
-    padding: 0.5rem 0.68rem;
+    padding: 0.52rem 0.68rem;
     border: none;
     border-radius: 8px;
     background: transparent;
@@ -455,7 +463,7 @@ const { ploegen = [] } = Astro.props;
   }
 </style>
 
-<script is:inline define:vars={{ ploegen }}>
+<script is:inline define:vars={{ ploegen, ploegenSheetUrl, wedstrijdenSheetUrl }}>
   (function () {
     const STORAGE_KEY = "voetbalscores_favoriete_ploeg";
     const card = document.querySelector("[data-fav-card]");
@@ -481,7 +489,7 @@ const { ploegen = [] } = Astro.props;
     const clubLinkEl = card.querySelector("[data-fav-club-link]");
     const reeksLinkEl = card.querySelector("[data-fav-reeks-link]");
 
-    const lijst = Array.isArray(ploegen) ? ploegen : [];
+    let lijst = Array.isArray(ploegen) ? [...ploegen] : [];
     let huidigeFavoriet = null;
     let actieveMatches = [];
 
@@ -493,6 +501,16 @@ const { ploegen = [] } = Astro.props;
         .replace(/"/g, "&quot;");
     }
 
+    function slugifyClient(naam) {
+      return String(naam || "")
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/\b(\d+)(de|ste|e)\b/g, "$1e")
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "");
+    }
+
     function normalizeTekst(str) {
       return String(str || "")
         .toLowerCase()
@@ -501,6 +519,239 @@ const { ploegen = [] } = Astro.props;
         .replace(/[^a-z0-9]+/g, " ")
         .replace(/\s+/g, " ")
         .trim();
+    }
+
+    function parseCsvToObjects(csvText) {
+      if (!csvText) return [];
+      const rows = [];
+      let row = [];
+      let cell = "";
+      let inQuotes = false;
+
+      for (let i = 0; i < csvText.length; i++) {
+        const ch = csvText[i];
+        const next = csvText[i + 1];
+        if (inQuotes) {
+          if (ch === '"' && next === '"') {
+            cell += '"';
+            i++;
+          } else if (ch === '"') {
+            inQuotes = false;
+          } else {
+            cell += ch;
+          }
+        } else if (ch === '"') {
+          inQuotes = true;
+        } else if (ch === ",") {
+          row.push(cell.trim());
+          cell = "";
+        } else if (ch === "\n" || (ch === "\r" && next === "\n")) {
+          row.push(cell.trim());
+          if (row.some((c) => c !== "")) rows.push(row);
+          row = [];
+          cell = "";
+          if (ch === "\r") i++;
+        } else if (ch !== "\r") {
+          cell += ch;
+        }
+      }
+      if (cell.length > 0 || row.length > 0) {
+        row.push(cell.trim());
+        if (row.some((c) => c !== "")) rows.push(row);
+      }
+      if (rows.length < 2) return [];
+
+      const headers = rows[0].map((h) => h.replace(/^\uFEFF/, "").toLowerCase().trim());
+      return rows.slice(1).map((r) => {
+        const obj = {};
+        headers.forEach((h, idx) => {
+          obj[h] = String(r[idx] ?? "").trim();
+        });
+        return obj;
+      });
+    }
+
+    function leesGetal(obj, keys) {
+      for (const k of keys) {
+        const val = obj[k];
+        if (val === undefined || val === null || val === "") continue;
+        const num = Number(String(val).replace(",", ".").trim());
+        if (Number.isFinite(num)) return num;
+      }
+      return null;
+    }
+
+    function leesTekst(obj, keys) {
+      for (const k of keys) {
+        const val = obj[k];
+        if (val !== undefined && val !== null && String(val).trim() !== "") {
+          return String(val).trim();
+        }
+      }
+      return "";
+    }
+
+    function parseDatumMs(datumStr) {
+      const s = String(datumStr || "").trim();
+      if (!s) return null;
+      const iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+      if (iso) return Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+      const be = s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/);
+      if (be) {
+        const jaar = Number(be[3]) < 100 ? 2000 + Number(be[3]) : Number(be[3]);
+        return Date.UTC(jaar, Number(be[2]) - 1, Number(be[1]));
+      }
+      const parsed = Date.parse(s);
+      return Number.isFinite(parsed) ? parsed : null;
+    }
+
+    function leesScore(w) {
+      const t = leesGetal(w, ["thuisscore", "scorethuis", "doelpuntenthuis", "thuis_score", "goalsthuis"]);
+      const u = leesGetal(w, ["uitscore", "scoreuit", "doelpuntenuit", "uit_score", "goalsuit"]);
+      if (t !== null && u !== null && t >= 0 && u >= 0) return { thuis: t, uit: u };
+      const raw = leesTekst(w, ["uitslag", "score"]);
+      const m = raw.match(/^\s*(\d+)\s*[-–:]\s*(\d+)\s*$/);
+      if (m) return { thuis: Number(m[1]), uit: Number(m[2]) };
+      return null;
+    }
+
+    function bouwClientPloegen(ploegenRows, wedstrijdenRows) {
+      const perReeks = new Map();
+      for (const rec of ploegenRows) {
+        const naam = leesTekst(rec, ["ploeg", "team", "naam"]);
+        if (!naam) continue;
+        const reeks = leesTekst(rec, ["reeks", "competitie", "divisie"]) || "1e Provinciale Antwerpen";
+        const arr = perReeks.get(reeks) || [];
+        arr.push(rec);
+        perReeks.set(reeks, arr);
+      }
+
+      const vandaagMs = Date.UTC(new Date().getFullYear(), new Date().getMonth(), new Date().getDate());
+      const wedstrijden = wedstrijdenRows
+        .map((w, idx) => {
+          const thuis = leesTekst(w, ["thuis", "thuisploeg", "home"]);
+          const uit = leesTekst(w, ["uit", "uitploeg", "away"]);
+          const reeks = leesTekst(w, ["reeks", "competitie", "divisie"]);
+          const datum = leesTekst(w, ["datum", "date"]);
+          const uur = leesTekst(w, ["uur", "tijd", "time"]);
+          const speeldag = leesGetal(w, ["speeldag", "ronde", "dag"]) ?? 0;
+          return {
+            thuis,
+            thuisNorm: normalizeTekst(thuis),
+            uit,
+            uitNorm: normalizeTekst(uit),
+            reeksNorm: normalizeTekst(reeks),
+            datum,
+            datumMs: parseDatumMs(datum),
+            uur,
+            speeldag,
+            score: leesScore(w),
+            idx,
+          };
+        })
+        .filter((w) => w.thuis && w.uit);
+
+      const out = [];
+      for (const [reeks, rijen] of perReeks.entries()) {
+        const gesorteerd = [...rijen].sort((a, b) => {
+          const ptnB = leesGetal(b, ["punten", "ptn", "pts"]) ?? 0;
+          const ptnA = leesGetal(a, ["punten", "ptn", "pts"]) ?? 0;
+          if (ptnB !== ptnA) return ptnB - ptnA;
+          const wB = leesGetal(b, ["gewonnen", "w"]) ?? 0;
+          const wA = leesGetal(a, ["gewonnen", "w"]) ?? 0;
+          if (wB !== wA) return wB - wA;
+          const dsB = leesGetal(b, ["doelsaldo", "ds", "saldo"]) ?? 0;
+          const dsA = leesGetal(a, ["doelsaldo", "ds", "saldo"]) ?? 0;
+          if (dsB !== dsA) return dsB - dsA;
+          return leesTekst(a, ["ploeg", "team", "naam"]).localeCompare(
+            leesTekst(b, ["ploeg", "team", "naam"]),
+            "nl"
+          );
+        });
+
+        const reeksNorm = normalizeTekst(reeks);
+        const reeksSlug = slugifyClient(reeks);
+
+        gesorteerd.forEach((p, idx) => {
+          const naam = leesTekst(p, ["ploeg", "team", "naam"]);
+          const naamNorm = normalizeTekst(naam);
+          const clubSlug = slugifyClient(naam);
+          const explicietePos = leesGetal(p, ["positie", "rang", "plaats"]);
+          const positie = explicietePos && explicietePos > 0 ? explicietePos : idx + 1;
+
+          const clubMatchen = wedstrijden.filter(
+            (w) =>
+              (w.thuisNorm === naamNorm || w.uitNorm === naamNorm) &&
+              (!w.reeksNorm || w.reeksNorm === reeksNorm)
+          );
+
+          const gespeeldLijst = clubMatchen
+            .filter((w) => w.score !== null)
+            .sort((a, b) => {
+              if (a.datumMs !== null && b.datumMs !== null && b.datumMs !== a.datumMs) {
+                return b.datumMs - a.datumMs;
+              }
+              if (b.speeldag !== a.speeldag) return b.speeldag - a.speeldag;
+              return b.idx - a.idx;
+            });
+
+          const komendLijst = clubMatchen
+            .filter((w) => w.score === null)
+            .sort((a, b) => {
+              const aToek = a.datumMs !== null ? a.datumMs >= vandaagMs : true;
+              const bToek = b.datumMs !== null ? b.datumMs >= vandaagMs : true;
+              if (aToek !== bToek) return aToek ? -1 : 1;
+              if (a.datumMs !== null && b.datumMs !== null && a.datumMs !== b.datumMs) {
+                return a.datumMs - b.datumMs;
+              }
+              if (a.speeldag !== b.speeldag) return a.speeldag - b.speeldag;
+              return a.idx - b.idx;
+            });
+
+          const laatste = gespeeldLijst[0];
+          const volgende = komendLijst[0];
+
+          let laatsteMatch = null;
+          if (laatste && laatste.score) {
+            const isThuis = laatste.thuisNorm === naamNorm;
+            const eigen = isThuis ? laatste.score.thuis : laatste.score.uit;
+            const tegen = isThuis ? laatste.score.uit : laatste.score.thuis;
+            laatsteMatch = {
+              tegenstander: isThuis ? laatste.uit : laatste.thuis,
+              thuis: isThuis,
+              score: `${laatste.score.thuis}-${laatste.score.uit}`,
+              resultaat: eigen > tegen ? "W" : eigen < tegen ? "V" : "G",
+              datum: laatste.datum,
+            };
+          }
+
+          let volgendeMatch = null;
+          if (volgende) {
+            const isThuis = volgende.thuisNorm === naamNorm;
+            volgendeMatch = {
+              tegenstander: isThuis ? volgende.uit : volgende.thuis,
+              thuis: isThuis,
+              datum: volgende.datum,
+              uur: volgende.uur,
+            };
+          }
+
+          out.push({
+            naam,
+            reeks,
+            clubUrl: `/clubs/${encodeURIComponent(clubSlug)}`,
+            reeksUrl: `/reeksen?reeks=${encodeURIComponent(reeksSlug)}`,
+            positie,
+            gespeeld: leesGetal(p, ["gespeeld", "m", "wedstrijden", "g"]),
+            punten: leesGetal(p, ["punten", "ptn", "pts"]),
+            doelsaldo: leesGetal(p, ["doelsaldo", "ds", "saldo"]),
+            laatsteMatch,
+            volgendeMatch,
+          });
+        });
+      }
+
+      return out.sort((a, b) => a.naam.localeCompare(b.naam, "nl"));
     }
 
     function vindPloeg(opgeslagen) {
@@ -606,7 +857,7 @@ const { ploegen = [] } = Astro.props;
 
     function zoekPloegen(term) {
       const clean = normalizeTekst(term);
-      if (!clean) return lijst.slice(0, 8);
+      if (!clean) return [];
       return lijst
         .filter((p) => {
           const n = normalizeTekst(p.naam);
@@ -639,13 +890,30 @@ const { ploegen = [] } = Astro.props;
       suggestionsBox.hidden = false;
     }
 
+    function herstelOpgeslagenFavoriet() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          const match = vindPloeg(parsed);
+          if (match) {
+            toonFavoriet(match);
+            return true;
+          }
+        }
+      } catch {}
+      return false;
+    }
+
     if (input && suggestionsBox) {
       input.addEventListener("input", () => {
         renderSuggesties(zoekPloegen(input.value));
       });
 
       input.addEventListener("focus", () => {
-        renderSuggesties(zoekPloegen(input.value));
+        if (String(input.value || "").trim()) {
+          renderSuggesties(zoekPloegen(input.value));
+        }
       });
 
       const kiesUitLijst = (event) => {
@@ -689,18 +957,32 @@ const { ploegen = [] } = Astro.props;
       });
     }
 
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        const match = vindPloeg(parsed);
-        if (match) {
-          toonFavoriet(match);
-          return;
-        }
-      }
-    } catch {}
+    if (!herstelOpgeslagenFavoriet()) {
+      toonPicker(false);
+    }
 
-    toonPicker(false);
+    // Live fallback uit Google Sheets als serverlijst leeg is
+    if (lijst.length === 0 && ploegenSheetUrl) {
+      Promise.all([
+        fetch(ploegenSheetUrl, { cache: "no-store" })
+          .then((r) => (r.ok ? r.text() : ""))
+          .catch(() => ""),
+        wedstrijdenSheetUrl
+          ? fetch(wedstrijdenSheetUrl, { cache: "no-store" })
+              .then((r) => (r.ok ? r.text() : ""))
+              .catch(() => "")
+          : Promise.resolve(""),
+      ]).then(([ploegenCsv, wedstrijdenCsv]) => {
+        const pRows = parseCsvToObjects(ploegenCsv);
+        const wRows = parseCsvToObjects(wedstrijdenCsv);
+        const geladen = bouwClientPloegen(pRows, wRows);
+        if (geladen.length > 0) {
+          lijst = geladen;
+          if (!herstelOpgeslagenFavoriet() && input && String(input.value || "").trim()) {
+            renderSuggesties(zoekPloegen(input.value));
+          }
+        }
+      });
+    }
   })();
 </script>
