@@ -1,0 +1,706 @@
+---
+export interface FavorietePloegMatch {
+  tegenstander: string;
+  thuis: boolean;
+  score?: string;
+  resultaat?: "W" | "G" | "V" | "";
+  datum?: string;
+  uur?: string;
+}
+
+export interface FavorietePloegItem {
+  naam: string;
+  reeks: string;
+  clubUrl: string;
+  reeksUrl: string;
+  positie: number | null;
+  gespeeld: number | null;
+  punten: number | null;
+  doelsaldo: number | null;
+  laatsteMatch: FavorietePloegMatch | null;
+  volgendeMatch: FavorietePloegMatch | null;
+}
+
+interface Props {
+  ploegen: FavorietePloegItem[];
+}
+
+const { ploegen = [] } = Astro.props;
+---
+
+<article class="fav-card" data-fav-card>
+  <div class="fav-card-head">
+    <span class="fav-badge">
+      <span aria-hidden="true">★</span>
+      <span>Mijn favoriete ploeg</span>
+    </span>
+    <div class="fav-head-actions" data-fav-head-actions hidden>
+      <button type="button" class="fav-ghost-btn" data-fav-change>
+        Wijzig
+      </button>
+    </div>
+  </div>
+
+  <!-- Keuze-weergave (als er nog geen ploeg gekozen is of bij wijzigen) -->
+  <div class="fav-picker-view" data-fav-picker>
+    <h2 class="fav-title">Volg jouw club in één oogopslag</h2>
+    <p class="fav-sub">
+      Kies je favoriete ploeg en zie bij elk bezoek meteen de actuele stand, laatste uitslag en volgende match.
+    </p>
+
+    <div class="fav-search-wrap">
+      <input
+        type="text"
+        class="fav-search-input"
+        data-fav-input
+        placeholder="Typ de naam van je club..."
+        autocomplete="off"
+        autocorrect="off"
+        autocapitalize="off"
+        spellcheck="false"
+        aria-label="Zoek je favoriete ploeg"
+      />
+      <div class="fav-suggestions" data-fav-suggestions role="listbox" hidden></div>
+    </div>
+
+    <div class="fav-picker-footer" data-fav-picker-footer hidden>
+      <button type="button" class="fav-ghost-btn" data-fav-cancel>
+        Annuleer
+      </button>
+      <button type="button" class="fav-ghost-btn fav-ghost-btn--danger" data-fav-clear>
+        Verwijder favoriet
+      </button>
+    </div>
+  </div>
+
+  <!-- Overzicht van de gekozen ploeg -->
+  <div class="fav-selected-view" data-fav-selected hidden>
+    <div class="fav-club-header">
+      <a href="#" class="fav-club-name" data-fav-name>—</a>
+      <span class="fav-club-reeks" data-fav-reeks>—</span>
+    </div>
+
+    <div class="fav-stats-row">
+      <div class="fav-stat-box">
+        <span class="fav-stat-label">Plaats</span>
+        <strong class="fav-stat-value fav-stat-value--accent" data-fav-pos>—</strong>
+      </div>
+      <div class="fav-stat-box">
+        <span class="fav-stat-label">Punten</span>
+        <strong class="fav-stat-value" data-fav-ptn>—</strong>
+      </div>
+      <div class="fav-stat-box">
+        <span class="fav-stat-label">Matchen • DS</span>
+        <strong class="fav-stat-value" data-fav-meta>—</strong>
+      </div>
+    </div>
+
+    <div class="fav-matches">
+      <div class="fav-match-row">
+        <span class="fav-match-tag">Laatste</span>
+        <div class="fav-match-info" data-fav-last>Geen recente uitslag</div>
+      </div>
+      <div class="fav-match-row">
+        <span class="fav-match-tag">Volgende</span>
+        <div class="fav-match-info" data-fav-next>Geen geplande match</div>
+      </div>
+    </div>
+
+    <div class="fav-actions">
+      <a href="#" class="btn-primary-action fav-action-btn" data-fav-club-link>
+        Clubpagina →
+      </a>
+      <a href="#" class="btn-secondary-action fav-action-btn" data-fav-reeks-link>
+        Bekijk reeks →
+      </a>
+    </div>
+  </div>
+</article>
+
+<style is:global>
+  .fav-card {
+    position: relative;
+    height: 100%;
+    background:
+      radial-gradient(circle at 95% 8%, rgba(34, 197, 94, 0.12), transparent 46%),
+      linear-gradient(155deg, rgba(17, 26, 46, 0.98), rgba(11, 18, 33, 0.98));
+    border: 1px solid rgba(148, 163, 184, 0.16);
+    border-radius: 18px;
+    padding: 1.2rem 1.25rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+  }
+
+  .fav-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .fav-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.74rem;
+    font-weight: 750;
+    color: #86efac;
+    background: rgba(34, 197, 94, 0.13);
+    border: 1px solid rgba(74, 222, 128, 0.28);
+    padding: 0.24rem 0.65rem;
+    border-radius: 999px;
+  }
+
+  .fav-ghost-btn {
+    padding: 0.28rem 0.62rem;
+    border-radius: 8px;
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    background: rgba(255, 255, 255, 0.04);
+    color: #cbd5e1;
+    font-size: 0.76rem;
+    font-weight: 650;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  }
+
+  .fav-ghost-btn:hover {
+    background: rgba(255, 255, 255, 0.09);
+    border-color: rgba(148, 163, 184, 0.38);
+    color: #f8fafc;
+  }
+
+  .fav-ghost-btn--danger:hover {
+    background: rgba(239, 68, 68, 0.14);
+    border-color: rgba(248, 113, 113, 0.4);
+    color: #fca5a5;
+  }
+
+  .fav-picker-view {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    flex: 1;
+    justify-content: center;
+  }
+
+  .fav-title {
+    margin: 0;
+    font-size: 1.15rem;
+    font-weight: 800;
+    color: #f8fafc;
+    line-height: 1.25;
+  }
+
+  .fav-sub {
+    margin: 0;
+    font-size: 0.86rem;
+    color: var(--text-muted, #94a3b8);
+    line-height: 1.5;
+  }
+
+  .fav-search-wrap {
+    position: relative;
+    margin-top: 0.2rem;
+  }
+
+  .fav-search-input {
+    width: 100%;
+    height: 42px;
+    padding: 0 0.85rem;
+    border-radius: 10px;
+    border: 1px solid #243044;
+    background: #141d30;
+    color: #f8fafc;
+    font-size: 0.88rem;
+    font-weight: 600;
+  }
+
+  .fav-search-input:focus {
+    outline: none;
+    border-color: #22c55e;
+    box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.16);
+  }
+
+  .fav-suggestions {
+    position: absolute;
+    top: calc(100% + 0.35rem);
+    left: 0;
+    right: 0;
+    z-index: 35;
+    max-height: 220px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    background: #0f172a;
+    border: 1px solid rgba(74, 222, 128, 0.35);
+    border-radius: 12px;
+    padding: 0.28rem;
+    box-shadow: 0 16px 32px rgba(0, 0, 0, 0.65);
+  }
+
+  .fav-suggestion-btn {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    padding: 0.5rem 0.68rem;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: #f8fafc;
+    font-size: 0.84rem;
+    font-weight: 650;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .fav-suggestion-btn:hover {
+    background: rgba(34, 197, 94, 0.16);
+    color: #86efac;
+  }
+
+  .fav-suggestion-reeks {
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: #94a3b8;
+    white-space: nowrap;
+  }
+
+  .fav-picker-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-top: 0.15rem;
+  }
+
+  .fav-selected-view {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+    flex: 1;
+  }
+
+  .fav-club-header {
+    display: flex;
+    flex-direction: column;
+    gap: 0.18rem;
+  }
+
+  .fav-club-name {
+    font-size: 1.25rem;
+    font-weight: 850;
+    color: #f8fafc;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+  }
+
+  .fav-club-name:hover {
+    color: #86efac;
+  }
+
+  .fav-club-reeks {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: #94a3b8;
+  }
+
+  .fav-stats-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  .fav-stat-box {
+    background: rgba(8, 13, 25, 0.68);
+    border: 1px solid rgba(148, 163, 184, 0.14);
+    border-radius: 12px;
+    padding: 0.58rem 0.68rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+  }
+
+  .fav-stat-label {
+    font-size: 0.7rem;
+    font-weight: 650;
+    color: #94a3b8;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+
+  .fav-stat-value {
+    font-size: 0.98rem;
+    font-weight: 800;
+    color: #f8fafc;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .fav-stat-value--accent {
+    color: #4ade80;
+  }
+
+  .fav-matches {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+  }
+
+  .fav-match-row {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    background: rgba(8, 13, 25, 0.52);
+    border: 1px solid rgba(148, 163, 184, 0.11);
+    border-radius: 10px;
+    padding: 0.48rem 0.65rem;
+    font-size: 0.81rem;
+  }
+
+  .fav-match-tag {
+    font-size: 0.69rem;
+    font-weight: 750;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: #94a3b8;
+    min-width: 58px;
+    flex-shrink: 0;
+  }
+
+  .fav-match-info {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45rem;
+    flex: 1;
+    min-width: 0;
+    color: #e2e8f0;
+    font-weight: 600;
+  }
+
+  .fav-match-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .fav-match-score-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.32rem;
+    flex-shrink: 0;
+  }
+
+  .fav-match-score {
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    color: #f8fafc;
+  }
+
+  .fav-res-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.25rem;
+    height: 1.25rem;
+    border-radius: 6px;
+    font-size: 0.68rem;
+    font-weight: 800;
+  }
+
+  .fav-res-pill--W {
+    background: rgba(34, 197, 94, 0.2);
+    color: #4ade80;
+  }
+
+  .fav-res-pill--G {
+    background: rgba(234, 179, 8, 0.2);
+    color: #facc15;
+  }
+
+  .fav-res-pill--V {
+    background: rgba(239, 68, 68, 0.2);
+    color: #f87171;
+  }
+
+  .fav-match-date {
+    font-size: 0.74rem;
+    color: #94a3b8;
+    font-weight: 600;
+    flex-shrink: 0;
+  }
+
+  .fav-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    margin-top: auto;
+    padding-top: 0.15rem;
+  }
+
+  .fav-action-btn {
+    flex: 1;
+    height: 38px;
+  }
+
+  @media (max-width: 640px) {
+    .fav-card {
+      padding: 1.05rem;
+    }
+
+    .fav-stat-value {
+      font-size: 0.9rem;
+    }
+  }
+</style>
+
+<script is:inline define:vars={{ ploegen }}>
+  (function () {
+    const STORAGE_KEY = "voetbalscores_favoriete_ploeg";
+    const card = document.querySelector("[data-fav-card]");
+    if (!card) return;
+
+    const pickerView = card.querySelector("[data-fav-picker]");
+    const selectedView = card.querySelector("[data-fav-selected]");
+    const headActions = card.querySelector("[data-fav-head-actions]");
+    const pickerFooter = card.querySelector("[data-fav-picker-footer]");
+    const input = card.querySelector("[data-fav-input]");
+    const suggestionsBox = card.querySelector("[data-fav-suggestions]");
+    const changeBtn = card.querySelector("[data-fav-change]");
+    const cancelBtn = card.querySelector("[data-fav-cancel]");
+    const clearBtn = card.querySelector("[data-fav-clear]");
+
+    const nameEl = card.querySelector("[data-fav-name]");
+    const reeksEl = card.querySelector("[data-fav-reeks]");
+    const posEl = card.querySelector("[data-fav-pos]");
+    const ptnEl = card.querySelector("[data-fav-ptn]");
+    const metaEl = card.querySelector("[data-fav-meta]");
+    const lastEl = card.querySelector("[data-fav-last]");
+    const nextEl = card.querySelector("[data-fav-next]");
+    const clubLinkEl = card.querySelector("[data-fav-club-link]");
+    const reeksLinkEl = card.querySelector("[data-fav-reeks-link]");
+
+    const lijst = Array.isArray(ploegen) ? ploegen : [];
+    let huidigeFavoriet = null;
+    let actieveMatches = [];
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function normalizeTekst(str) {
+      return String(str || "")
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-z0-9]+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+    }
+
+    function vindPloeg(opgeslagen) {
+      if (!opgeslagen) return null;
+      const doelNaam = normalizeTekst(opgeslagen.naam || opgeslagen);
+      const doelReeks = normalizeTekst(opgeslagen.reeks || "");
+      if (!doelNaam) return null;
+
+      return (
+        lijst.find(
+          (p) =>
+            normalizeTekst(p.naam) === doelNaam &&
+            (!doelReeks || normalizeTekst(p.reeks) === doelReeks)
+        ) ||
+        lijst.find((p) => normalizeTekst(p.naam) === doelNaam) ||
+        null
+      );
+    }
+
+    function sluitSuggesties() {
+      actieveMatches = [];
+      if (suggestionsBox) {
+        suggestionsBox.innerHTML = "";
+        suggestionsBox.hidden = true;
+      }
+    }
+
+    function toonPicker(metAnnuleer) {
+      pickerView.hidden = false;
+      selectedView.hidden = true;
+      headActions.hidden = true;
+      pickerFooter.hidden = !metAnnuleer;
+      if (input) {
+        input.value = "";
+        sluitSuggesties();
+      }
+    }
+
+    function toonFavoriet(club) {
+      huidigeFavoriet = club;
+      pickerView.hidden = true;
+      selectedView.hidden = false;
+      headActions.hidden = false;
+      sluitSuggesties();
+
+      nameEl.textContent = club.naam;
+      nameEl.setAttribute("href", club.clubUrl || "#");
+      reeksEl.textContent = club.reeks || "Provinciaal Antwerpen";
+
+      posEl.textContent = club.positie ? `${club.positie}e` : "—";
+      ptnEl.textContent = club.punten !== null && club.punten !== undefined ? `${club.punten} ptn` : "—";
+
+      const mTekst = club.gespeeld !== null && club.gespeeld !== undefined ? `${club.gespeeld} m` : "—";
+      const dsTekst =
+        club.doelsaldo !== null && club.doelsaldo !== undefined
+          ? `${club.doelsaldo > 0 ? "+" : ""}${club.doelsaldo}`
+          : "—";
+      metaEl.textContent = `${mTekst} • ${dsTekst}`;
+
+      if (club.laatsteMatch) {
+        const prefix = club.laatsteMatch.thuis ? "Thuis vs" : "Uit bij";
+        const res = club.laatsteMatch.resultaat || "";
+        const pillHtml = res
+          ? `<span class="fav-res-pill fav-res-pill--${escapeHtml(res)}">${escapeHtml(res)}</span>`
+          : "";
+        lastEl.innerHTML = `
+          <span class="fav-match-text">${escapeHtml(prefix)} ${escapeHtml(club.laatsteMatch.tegenstander)}</span>
+          <span class="fav-match-score-wrap">
+            <span class="fav-match-score">${escapeHtml(club.laatsteMatch.score || "")}</span>
+            ${pillHtml}
+          </span>
+        `;
+      } else {
+        lastEl.textContent = "Geen recente uitslag";
+      }
+
+      if (club.volgendeMatch) {
+        const prefix = club.volgendeMatch.thuis ? "Thuis vs" : "Uit bij";
+        const datumTijd = [club.volgendeMatch.datum, club.volgendeMatch.uur]
+          .filter(Boolean)
+          .join(" • ");
+        nextEl.innerHTML = `
+          <span class="fav-match-text">${escapeHtml(prefix)} ${escapeHtml(club.volgendeMatch.tegenstander)}</span>
+          ${datumTijd ? `<span class="fav-match-date">${escapeHtml(datumTijd)}</span>` : ""}
+        `;
+      } else {
+        nextEl.textContent = "Geen geplande match";
+      }
+
+      clubLinkEl.setAttribute("href", club.clubUrl || "#");
+      reeksLinkEl.setAttribute("href", club.reeksUrl || "/alle-reeksen");
+    }
+
+    function slaFavorietOp(club) {
+      try {
+        localStorage.setItem(
+          STORAGE_KEY,
+          JSON.stringify({ naam: club.naam, reeks: club.reeks })
+        );
+      } catch {}
+      toonFavoriet(club);
+    }
+
+    function zoekPloegen(term) {
+      const clean = normalizeTekst(term);
+      if (!clean) return lijst.slice(0, 8);
+      return lijst
+        .filter((p) => {
+          const n = normalizeTekst(p.naam);
+          return n.includes(clean) || n.split(" ").some((w) => w.startsWith(clean));
+        })
+        .slice(0, 8);
+    }
+
+    function renderSuggesties(matches) {
+      actieveMatches = matches;
+      if (!matches.length) {
+        suggestionsBox.innerHTML = "";
+        suggestionsBox.hidden = true;
+        return;
+      }
+
+      suggestionsBox.innerHTML = matches
+        .map(
+          (item, idx) => `<button
+            type="button"
+            role="option"
+            class="fav-suggestion-btn"
+            data-fav-index="${idx}"
+          >
+            <span>${escapeHtml(item.naam)}</span>
+            <span class="fav-suggestion-reeks">${escapeHtml(item.reeks.replace(/\s*Antwerpen$/i, ""))}</span>
+          </button>`
+        )
+        .join("");
+      suggestionsBox.hidden = false;
+    }
+
+    if (input && suggestionsBox) {
+      input.addEventListener("input", () => {
+        renderSuggesties(zoekPloegen(input.value));
+      });
+
+      input.addEventListener("focus", () => {
+        renderSuggesties(zoekPloegen(input.value));
+      });
+
+      const kiesUitLijst = (event) => {
+        const btn = event.target.closest("[data-fav-index]");
+        if (!btn) return;
+        event.preventDefault();
+        const gekozen = actieveMatches[Number(btn.getAttribute("data-fav-index"))];
+        if (gekozen) slaFavorietOp(gekozen);
+      };
+
+      suggestionsBox.addEventListener("mousedown", kiesUitLijst);
+      suggestionsBox.addEventListener("click", kiesUitLijst);
+
+      document.addEventListener("click", (event) => {
+        if (!card.contains(event.target)) {
+          sluitSuggesties();
+        }
+      });
+    }
+
+    if (changeBtn) {
+      changeBtn.addEventListener("click", () => {
+        toonPicker(true);
+        if (input) input.focus();
+      });
+    }
+
+    if (cancelBtn) {
+      cancelBtn.addEventListener("click", () => {
+        if (huidigeFavoriet) toonFavoriet(huidigeFavoriet);
+      });
+    }
+
+    if (clearBtn) {
+      clearBtn.addEventListener("click", () => {
+        huidigeFavoriet = null;
+        try {
+          localStorage.removeItem(STORAGE_KEY);
+        } catch {}
+        toonPicker(false);
+      });
+    }
+
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const match = vindPloeg(parsed);
+        if (match) {
+          toonFavoriet(match);
+          return;
+        }
+      }
+    } catch {}
+
+    toonPicker(false);
+  })();
+</script>
