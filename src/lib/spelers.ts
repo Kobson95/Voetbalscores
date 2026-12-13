@@ -40,8 +40,14 @@ export function bepaalHuidigSeizoen(nu = new Date()): string {
   return `${startJaar}-${startJaar + 1}`;
 }
 
-function normaliseerSleutel(tekst: string): string {
-  return String(tekst || "")
+function schoonTekst(waarde: unknown): string {
+  return String(waarde ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function normaliseerSlug(tekst: string): string {
+  return schoonTekst(tekst)
     .toLowerCase()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -49,9 +55,13 @@ function normaliseerSleutel(tekst: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
+export function maakClubSlug(ploeg: string): string {
+  return normaliseerSlug(ploeg);
+}
+
 export function maakSpelerSlug(naam: string, ploeg: string): string {
-  const naamSlug = normaliseerSleutel(naam);
-  const ploegSlug = normaliseerSleutel(ploeg);
+  const naamSlug = normaliseerSlug(naam);
+  const ploegSlug = normaliseerSlug(ploeg);
   return ploegSlug ? `${naamSlug}-${ploegSlug}` : naamSlug;
 }
 
@@ -60,17 +70,14 @@ export function maakSpelerUrl(naam: string, ploeg: string): string {
 }
 
 function maakInitialen(naam: string): string {
-  const delen = String(naam || "")
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
+  const delen = schoonTekst(naam).split(" ").filter(Boolean);
   if (delen.length === 0) return "?";
   if (delen.length === 1) return delen[0].slice(0, 2).toUpperCase();
   return `${delen[0][0]}${delen[delen.length - 1][0]}`.toUpperCase();
 }
 
 function normaliseerReeksSleutel(reeks: string): string {
-  return String(reeks || "")
+  return schoonTekst(reeks)
     .toLowerCase()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -95,16 +102,16 @@ export function bouwAlleSpelersProfielen({
   historiek = [],
   huidigSeizoen = bepaalHuidigSeizoen(),
 }: BouwSpelersInput): SpelerProfiel[] {
-  // 1. Doelpunten voor (DV) per ploeg verzamelen uit de ploegen-sheet
+  // 1. Doelpunten voor (DV) en reeks per ploeg verzamelen
   const ploegDvMap = new Map<string, number>();
   const ploegReeksMap = new Map<string, string>();
 
   for (const row of ploegen) {
-    const ploeg = pickField(row, ["ploeg", "team", "naam"], "").trim();
-    const reeks = pickField(row, ["reeks", "divisie", "competitie"], "").trim();
+    const ploeg = schoonTekst(pickField(row, ["ploeg", "team", "naam"], ""));
+    const reeks = schoonTekst(pickField(row, ["reeks", "divisie", "competitie"], ""));
     if (!ploeg) continue;
 
-    const sleutel = normaliseerSleutel(ploeg);
+    const sleutel = normaliseerSlug(ploeg);
     const dv = toNumber(
       pickField(row, ["dv", "goals voor", "doelpunten voor"], "0"),
       0
@@ -130,40 +137,44 @@ export function bouwAlleSpelersProfielen({
   >();
 
   const upsertSpeler = (naam: string, ploeg: string, reeks: string) => {
-    const slug = maakSpelerSlug(naam, ploeg);
+    const propereNaam = schoonTekst(naam);
+    const properePloeg = schoonTekst(ploeg);
+    const propereReeks = schoonTekst(reeks);
+    const slug = maakSpelerSlug(propereNaam, properePloeg);
+
     let bestaand = spelersMap.get(slug);
     if (!bestaand) {
       bestaand = {
         slug,
-        naam,
-        ploeg,
-        reeks: reeks || ploegReeksMap.get(normaliseerSleutel(ploeg)) || "",
+        naam: propereNaam,
+        ploeg: properePloeg,
+        reeks: propereReeks || ploegReeksMap.get(normaliseerSlug(properePloeg)) || "",
         goals: 0,
         geel: 0,
         rood: 0,
       };
       spelersMap.set(slug, bestaand);
-    } else if (!bestaand.reeks && reeks) {
-      bestaand.reeks = reeks;
+    } else if (!bestaand.reeks && propereReeks) {
+      bestaand.reeks = propereReeks;
     }
     return bestaand;
   };
 
   for (const row of topschutters) {
-    const naam = pickField(row, ["speler", "naam", "player"], "").trim();
-    const ploeg = pickField(row, ["ploeg", "team", "club"], "").trim();
-    const reeks = pickField(row, ["reeks", "divisie", "competitie"], "").trim();
-    if (!naam || !ploeg) continue;
+    const naam = pickField(row, ["speler", "naam", "player"], "");
+    const ploeg = pickField(row, ["ploeg", "team", "club"], "");
+    const reeks = pickField(row, ["reeks", "divisie", "competitie"], "");
+    if (!schoonTekst(naam) || !schoonTekst(ploeg)) continue;
 
     const speler = upsertSpeler(naam, ploeg, reeks);
     speler.goals += toNumber(pickField(row, ["goals", "doelpunten"], "0"), 0);
   }
 
   for (const row of kaarten) {
-    const naam = pickField(row, ["speler", "naam", "player"], "").trim();
-    const ploeg = pickField(row, ["ploeg", "team", "club"], "").trim();
-    const reeks = pickField(row, ["reeks", "divisie", "competitie"], "").trim();
-    if (!naam || !ploeg) continue;
+    const naam = pickField(row, ["speler", "naam", "player"], "");
+    const ploeg = pickField(row, ["ploeg", "team", "club"], "");
+    const reeks = pickField(row, ["reeks", "divisie", "competitie"], "");
+    if (!schoonTekst(naam) || !schoonTekst(ploeg)) continue;
 
     const speler = upsertSpeler(naam, ploeg, reeks);
     speler.geel += toNumber(pickField(row, ["geel", "gele kaarten"], "0"), 0);
@@ -195,31 +206,42 @@ export function bouwAlleSpelersProfielen({
     });
   }
 
-  // 4. Optionele historiek per speler (voor volgend seizoen en verder)
+  // 4. Historiek indexeren op speler+ploeg én op spelersnaam als fallback
+  const historiekPerSpelerPloeg = new Map<string, SpelerSeizoenStat[]>();
   const historiekPerNaam = new Map<string, SpelerSeizoenStat[]>();
+
   for (const row of historiek) {
-    const naam = pickField(row, ["speler", "naam", "player"], "").trim();
-    const seizoen = pickField(row, ["seizoen", "season", "jaar"], "").trim();
+    const naam = schoonTekst(pickField(row, ["speler", "naam", "player"], ""));
+    const seizoen = schoonTekst(pickField(row, ["seizoen", "season", "jaar"], ""));
     if (!naam || !seizoen) continue;
 
-    const naamSleutel = normaliseerSleutel(naam);
-    if (!historiekPerNaam.has(naamSleutel)) {
-      historiekPerNaam.set(naamSleutel, []);
-    }
-    historiekPerNaam.get(naamSleutel)!.push({
+    const ploeg = schoonTekst(pickField(row, ["ploeg", "team", "club"], ""));
+    const stat: SpelerSeizoenStat = {
       seizoen,
-      ploeg: pickField(row, ["ploeg", "team", "club"], "").trim(),
-      reeks: pickField(row, ["reeks", "divisie", "competitie"], "").trim(),
+      ploeg,
+      reeks: schoonTekst(pickField(row, ["reeks", "divisie", "competitie"], "")),
       goals: toNumber(pickField(row, ["goals", "doelpunten"], "0"), 0),
       geel: toNumber(pickField(row, ["geel", "gele kaarten"], "0"), 0),
       rood: toNumber(pickField(row, ["rood", "rode kaarten"], "0"), 0),
-    });
+    };
+
+    const naamSleutel = normaliseerSlug(naam);
+    if (!historiekPerNaam.has(naamSleutel)) {
+      historiekPerNaam.set(naamSleutel, []);
+    }
+    historiekPerNaam.get(naamSleutel)!.push(stat);
+
+    const spelerPloegSleutel = maakSpelerSlug(naam, ploeg);
+    if (!historiekPerSpelerPloeg.has(spelerPloegSleutel)) {
+      historiekPerSpelerPloeg.set(spelerPloegSleutel, []);
+    }
+    historiekPerSpelerPloeg.get(spelerPloegSleutel)!.push(stat);
   }
 
   // 5. Spelers groeperen per ploeg voor "Ook bij [Ploeg]"
   const spelersPerPloeg = new Map<string, typeof alleBasisSpelers>();
   for (const s of alleBasisSpelers) {
-    const pKey = normaliseerSleutel(s.ploeg);
+    const pKey = normaliseerSlug(s.ploeg);
     if (!spelersPerPloeg.has(pKey)) {
       spelersPerPloeg.set(pKey, []);
     }
@@ -228,16 +250,24 @@ export function bouwAlleSpelersProfielen({
 
   // 6. Volledige profielen samenstellen
   return alleBasisSpelers.map((s) => {
-    const ploegSleutel = normaliseerSleutel(s.ploeg);
+    const ploegSleutel = normaliseerSlug(s.ploeg);
     const ploegGoalsVoor = ploegDvMap.get(ploegSleutel) ?? 0;
     const aandeelPloegGoalsPct =
       s.goals > 0 && ploegGoalsVoor > 0
         ? Math.min(100, Math.round((s.goals / ploegGoalsVoor) * 100))
         : null;
 
-    const oudereSeizoenen = (historiekPerNaam.get(normaliseerSleutel(s.naam)) ?? [])
+    const gerichteHistoriek = historiekPerSpelerPloeg.get(s.slug);
+    const bronHistoriek =
+      gerichteHistoriek && gerichteHistoriek.length > 0
+        ? gerichteHistoriek
+        : historiekPerNaam.get(normaliseerSlug(s.naam)) ?? [];
+
+    const oudereSeizoenen = bronHistoriek
       .filter((item) => item.seizoen !== huidigSeizoen)
-      .sort((a, b) => b.seizoen.localeCompare(a.seizoen));
+      .sort((a, b) =>
+        b.seizoen.localeCompare(a.seizoen, "nl", { numeric: true })
+      );
 
     const seizoenen: SpelerSeizoenStat[] = [
       {
@@ -291,6 +321,7 @@ export function vindSpelerOpSlug(
   profielen: SpelerProfiel[],
   slug: string
 ): SpelerProfiel | undefined {
-  const doel = normaliseerSleutel(slug);
-  return profielen.find((p) => p.slug === doel);
+  const doel = normaliseerSlug(slug);
+  const index = new Map(profielen.map((p) => [p.slug, p]));
+  return index.get(doel);
 }
