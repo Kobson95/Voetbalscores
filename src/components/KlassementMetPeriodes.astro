@@ -23,9 +23,11 @@ function slugifyClub(naam: string): string {
   <div class="klassement-tabs-bar" role="tablist" aria-label="Klassementweergave">
     <button
       type="button"
+      id="tab-algemeen"
       class="periode-tab is-active"
       role="tab"
       aria-selected="true"
+      aria-controls="panel-algemeen"
       data-periode-target="algemeen"
     >
       Algemeen
@@ -36,9 +38,11 @@ function slugifyClub(naam: string): string {
       return (
         <button
           type="button"
+          id={`tab-periode-${p.periode}`}
           class="periode-tab"
           role="tab"
           aria-selected="false"
+          aria-controls={`panel-periode-${p.periode}`}
           data-periode-target={`periode-${p.periode}`}
           data-periode-tab={p.periode}
         >
@@ -54,7 +58,13 @@ function slugifyClub(naam: string): string {
   </div>
 
   <!-- 1. STANDAARD: ALGEMEEN KLASSEMENT -->
-  <div class="periode-panel is-active" data-periode-panel="algemeen">
+  <div
+    id="panel-algemeen"
+    class="periode-panel is-active"
+    role="tabpanel"
+    aria-labelledby="tab-algemeen"
+    data-periode-panel="algemeen"
+  >
     <slot />
   </div>
 
@@ -68,7 +78,10 @@ function slugifyClub(naam: string): string {
 
     return (
       <div
+        id={`panel-periode-${p.periode}`}
         class="periode-panel"
+        role="tabpanel"
+        aria-labelledby={`tab-periode-${p.periode}`}
         data-periode-panel={`periode-${p.periode}`}
         data-periode-index={p.periode}
         hidden
@@ -106,12 +119,12 @@ function slugifyClub(naam: string): string {
                   <tr>
                     <th class="col-num sticky-col sticky-rang">Rang</th>
                     <th class="sticky-col sticky-team">Ploeg</th>
-                    <th class="col-num sticky-col sticky-gespeeld">G</th>
-                    <th class="col-num">W</th>
-                    <th class="col-num">G</th>
-                    <th class="col-num">V</th>
-                    <th class="col-num">DS</th>
-                    <th class="col-num">Ptn</th>
+                    <th class="col-num sticky-col sticky-gespeeld" title="Gespeeld">Wed.</th>
+                    <th class="col-num" title="Gewonnen">W</th>
+                    <th class="col-num" title="Gelijk">G</th>
+                    <th class="col-num" title="Verloren">V</th>
+                    <th class="col-num" title="Doelsaldo">DS</th>
+                    <th class="col-num" title="Punten">Ptn</th>
                   </tr>
                 </thead>
                 <tbody data-periode-tbody={p.periode}>
@@ -181,25 +194,48 @@ function slugifyClub(naam: string): string {
     const tabs = Array.from(root.querySelectorAll("[data-periode-target]"));
     const panels = Array.from(root.querySelectorAll("[data-periode-panel]"));
 
-    tabs.forEach((tab) => {
+    const activeerTab = (tab, focusTab = false) => {
+      const target = tab.getAttribute("data-periode-target");
+
+      tabs.forEach((t) => {
+        const active = t === tab;
+        t.classList.toggle("is-active", active);
+        t.setAttribute("aria-selected", active ? "true" : "false");
+        t.setAttribute("tabindex", active ? "0" : "-1");
+      });
+
+      panels.forEach((panel) => {
+        const match = panel.getAttribute("data-periode-panel") === target;
+        panel.classList.toggle("is-active", match);
+        if (match) {
+          panel.removeAttribute("hidden");
+        } else {
+          panel.setAttribute("hidden", "");
+        }
+      });
+
+      if (focusTab && tab instanceof HTMLElement) {
+        tab.focus();
+      }
+    };
+
+    tabs.forEach((tab, index) => {
+      tab.setAttribute("tabindex", index === 0 ? "0" : "-1");
+
       tab.addEventListener("click", () => {
-        const target = tab.getAttribute("data-periode-target");
+        activeerTab(tab, false);
+      });
 
-        tabs.forEach((t) => {
-          const active = t === tab;
-          t.classList.toggle("is-active", active);
-          t.setAttribute("aria-selected", active ? "true" : "false");
-        });
-
-        panels.forEach((panel) => {
-          const match = panel.getAttribute("data-periode-panel") === target;
-          panel.classList.toggle("is-active", match);
-          if (match) {
-            panel.removeAttribute("hidden");
-          } else {
-            panel.setAttribute("hidden", "");
-          }
-        });
+      tab.addEventListener("keydown", (event) => {
+        if (event.key === "ArrowRight") {
+          event.preventDefault();
+          const volgende = tabs[(index + 1) % tabs.length];
+          if (volgende) activeerTab(volgende, true);
+        } else if (event.key === "ArrowLeft") {
+          event.preventDefault();
+          const vorige = tabs[(index - 1 + tabs.length) % tabs.length];
+          if (vorige) activeerTab(vorige, true);
+        }
       });
     });
   });
