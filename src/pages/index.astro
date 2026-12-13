@@ -396,6 +396,7 @@ const clubItems = clubNamen.map((naam) => ({
   url: maakClubUrl(naam),
 }));
 const ploegenSheetUrl = SHEET_URLS?.ploegen || "";
+const wedstrijdenSheetUrl = SHEET_URLS?.wedstrijden || "";
 ---
 
 <BaseLayout
@@ -763,7 +764,11 @@ const ploegenSheetUrl = SHEET_URLS?.ploegen || "";
     </section>
 
     <section class="spotlight-grid" aria-label="Uitgelicht op de homepage">
-      <FavorietePloegCard ploegen={favorietePloegenData} />
+      <FavorietePloegCard
+        ploegen={favorietePloegenData}
+        ploegenSheetUrl={ploegenSheetUrl}
+        wedstrijdenSheetUrl={wedstrijdenSheetUrl}
+      />
       <SponsorCard isVoorbeeld={true} />
     </section>
 
