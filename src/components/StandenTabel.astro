@@ -33,15 +33,27 @@ function slugifyPloeg(naam: string): string {
     .toLowerCase()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\b(\d+)(?:de|ste|e)(?=\b|-|_|\s|$)/g, "$1e")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
 }
 
 function getVormVoorPloeg(ploeg: string): StandenVormItem[] {
-  if (!vormPerPloeg) return [];
+  if (!vormPerPloeg || typeof vormPerPloeg !== "object") return [];
   if (Array.isArray(vormPerPloeg[ploeg])) return vormPerPloeg[ploeg];
+
   const slug = slugifyPloeg(ploeg);
   if (slug && Array.isArray(vormPerPloeg[slug])) return vormPerPloeg[slug];
+
+  const lagereNaam = String(ploeg || "").trim().toLowerCase();
+  if (lagereNaam) {
+    for (const [sleutel, lijst] of Object.entries(vormPerPloeg)) {
+      if (Array.isArray(lijst) && sleutel.trim().toLowerCase() === lagereNaam) {
+        return lijst;
+      }
+    }
+  }
+
   return [];
 }
 ---
