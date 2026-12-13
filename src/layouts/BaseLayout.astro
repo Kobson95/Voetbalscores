@@ -252,6 +252,15 @@ const alleReeksenLijst = Array.from(
         line-height: 1.5;
         min-height: 100%;
         overflow-x: clip;
+        touch-action: manipulation;
+      }
+
+      @media (max-width: 768px) {
+        input,
+        select,
+        textarea {
+          font-size: 16px !important;
+        }
       }
 
       @media (display-mode: standalone) {
