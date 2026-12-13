@@ -2,7 +2,11 @@
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import { loadVoetbalscoresData, type ReeksNaam } from "../../lib/sheets";
 import { maakReeksUrl } from "../../lib/reeks-routing";
-import { bouwAlleSpelersProfielen, type SpelerProfiel } from "../../lib/spelers";
+import {
+  bouwAlleSpelersProfielen,
+  maakClubSlug,
+  type SpelerProfiel,
+} from "../../lib/spelers";
 
 interface Props {
   speler: SpelerProfiel;
@@ -24,15 +28,7 @@ export async function getStaticPaths() {
 
 const { speler, reeksen } = Astro.props;
 
-function maakClubSlug(naam: string): string {
-  return String(naam || "")
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-}
-
+// Pas '/clubs/' aan als jouw clubfiches onder een ander pad staan (bv. '/ploegen/')
 const clubUrl = `/clubs/${maakClubSlug(speler.ploeg)}`;
 const reeksUrl = speler.reeks ? maakReeksUrl(speler.reeks) : "/alle-reeksen";
 
@@ -276,12 +272,40 @@ const totalen = gesorteerdeSeizoenen.reduce(
           ctx.closePath();
         }
 
+        function pasFontAan(ctx, tekst, maxBreedte, startGrootte, gewicht, minGrootte = 20) {
+          let grootte = startGrootte;
+          const fontStack = "system-ui, -apple-system, sans-serif";
+          ctx.font = `${gewicht} ${grootte}px ${fontStack}`;
+          while (grootte > minGrootte && ctx.measureText(tekst).width > maxBreedte) {
+            grootte -= 2;
+            ctx.font = `${gewicht} ${grootte}px ${fontStack}`;
+          }
+          return grootte;
+        }
+
+        function zetKnopFeedback(tekst, duurMs = 2000) {
+          const origineleTekst = btn.dataset.origineleHtml || btn.innerHTML;
+          if (!btn.dataset.origineleHtml) {
+            btn.dataset.origineleHtml = origineleTekst;
+          }
+          btn.innerHTML = `<span>${tekst}</span>`;
+          window.clearTimeout(btn._feedbackTimer);
+          btn._feedbackTimer = window.setTimeout(() => {
+            btn.disabled = false;
+            btn.innerHTML = btn.dataset.origineleHtml;
+          }, duurMs);
+        }
+
         async function genereerKaartBlob() {
           const extraRegels = [];
           if (kaartData.rang !== null && kaartData.rang !== undefined) {
             extraRegels.push(`#${kaartData.rang} op de topschutterslijst`);
           }
-          if (kaartData.aandeelPct !== null && kaartData.aandeelPct !== undefined && kaartData.aandeelPct > 0) {
+          if (
+            kaartData.aandeelPct !== null &&
+            kaartData.aandeelPct !== undefined &&
+            kaartData.aandeelPct > 0
+          ) {
             extraRegels.push(`${kaartData.aandeelPct}% van de ploegdoelpunten`);
           }
 
@@ -337,20 +361,23 @@ const totalen = gesorteerdeSeizoenen.reduce(
           ctx.fillText(String(kaartData.initialen || ""), 540, 294);
           ctx.textBaseline = "alphabetic";
 
-          // Spelersnaam
+          // Spelersnaam (met dynamisch passend lettertype)
+          const naamTekst = String(kaartData.naam || "");
+          pasFontAan(ctx, naamTekst, 880, 62, 800, 34);
           ctx.fillStyle = "#f8fafc";
-          ctx.font = "800 62px system-ui, -apple-system, sans-serif";
-          ctx.fillText(String(kaartData.naam || ""), 540, 470, 880);
+          ctx.fillText(naamTekst, 540, 470, 880);
 
           // Ploeg & Reeks
+          const ploegTekst = String(kaartData.ploeg || "");
+          pasFontAan(ctx, ploegTekst, 880, 38, 700, 24);
           ctx.fillStyle = "#4ade80";
-          ctx.font = "700 38px system-ui, -apple-system, sans-serif";
-          ctx.fillText(String(kaartData.ploeg || ""), 540, 535, 880);
+          ctx.fillText(ploegTekst, 540, 535, 880);
 
           if (kaartData.reeks) {
+            const reeksTekst = String(kaartData.reeks);
+            pasFontAan(ctx, reeksTekst, 880, 30, 600, 20);
             ctx.fillStyle = "#94a3b8";
-            ctx.font = "600 30px system-ui, -apple-system, sans-serif";
-            ctx.fillText(String(kaartData.reeks), 540, 588, 880);
+            ctx.fillText(reeksTekst, 540, 588, 880);
           }
 
           // 3 Stat-kaarten
@@ -394,9 +421,10 @@ const totalen = gesorteerdeSeizoenen.reduce(
             ctx.strokeStyle = "rgba(34, 197, 94, 0.28)";
             ctx.stroke();
 
+            const extraTekst = extraRegels.join("  •  ");
+            pasFontAan(ctx, extraTekst, 820, 30, 600, 20);
             ctx.fillStyle = "#e2e8f0";
-            ctx.font = "600 30px system-ui, -apple-system, sans-serif";
-            ctx.fillText(extraRegels.join("  •  "), 540, 1006, 820);
+            ctx.fillText(extraTekst, 540, 1006, 820);
             footerBaseY = 1145;
           }
 
@@ -413,8 +441,9 @@ const totalen = gesorteerdeSeizoenen.reduce(
         }
 
         btn.addEventListener("click", async () => {
-          const origineleTekst = btn.innerHTML;
-          let toonBevestiging = false;
+          if (!btn.dataset.origineleHtml) {
+            btn.dataset.origineleHtml = btn.innerHTML;
+          }
 
           btn.disabled = true;
           btn.innerHTML = "<span>Kaart maken…</span>";
@@ -437,6 +466,7 @@ const totalen = gesorteerdeSeizoenen.reduce(
                 text: `Bekijk de statistieken van ${kaartData.naam} (${kaartData.ploeg}) op voetbalscores.be`,
                 files: [file],
               });
+              zetKnopFeedback("Gedeeld ✓");
             } else {
               const url = URL.createObjectURL(blob);
               const a = document.createElement("a");
@@ -446,22 +476,14 @@ const totalen = gesorteerdeSeizoenen.reduce(
               a.click();
               a.remove();
               setTimeout(() => URL.revokeObjectURL(url), 1000);
-              toonBevestiging = true;
+              zetKnopFeedback("Kaart opgeslagen ✓");
             }
           } catch (err) {
-            if (err && err.name !== "AbortError") {
-              console.error(err);
-            }
-          } finally {
-            if (toonBevestiging) {
-              btn.innerHTML = "<span>Kaart opgeslagen ✓</span>";
-              setTimeout(() => {
-                btn.disabled = false;
-                btn.innerHTML = origineleTekst;
-              }, 2000);
+            if (err && err.name === "AbortError") {
+              zetKnopFeedback("Delen geannuleerd", 1500);
             } else {
-              btn.disabled = false;
-              btn.innerHTML = origineleTekst;
+              console.error(err);
+              zetKnopFeedback("Kon kaart niet maken", 2000);
             }
           }
         });
