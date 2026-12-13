@@ -239,6 +239,7 @@ const alleReeksenLijst = Array.from(
 
       html {
         color-scheme: dark;
+        overflow-x: clip;
       }
 
       html,
@@ -250,6 +251,7 @@ const alleReeksenLijst = Array.from(
         color: var(--text);
         line-height: 1.5;
         min-height: 100%;
+        overflow-x: clip;
       }
 
       @media (display-mode: standalone) {
@@ -499,6 +501,14 @@ const alleReeksenLijst = Array.from(
         .nav-dropdown-btn {
           padding: 0.34rem 0.65rem;
           font-size: 0.78rem;
+        }
+
+        .nav-dropdown-menu {
+          left: 0;
+          right: auto;
+          min-width: 0;
+          width: min(290px, calc(100vw - 1.7rem));
+          max-height: 65vh;
         }
       }
     </style>
