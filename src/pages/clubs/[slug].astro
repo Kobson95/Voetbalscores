@@ -115,7 +115,7 @@ export async function getStaticPaths() {
 
     const iso = schoon.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
     if (iso) {
-      return new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+      return new Date(Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3])));
     }
 
     const num = schoon.match(/^(\d{1,2})[-/](\d{1,2})(?:[-/](\d{2,4}))?$/);
@@ -128,15 +128,15 @@ export async function getStaticPaths() {
       } else {
         jaar = inferSeizoenJaar(maand);
       }
-      return new Date(jaar, maand, Number(num[1]));
+      return new Date(Date.UTC(jaar, maand, Number(num[1])));
     }
 
-    const tekst = schoon.match(/^(\d{1,2})\s+([a-z]+)(?:\s+(\d{4}))?$/);
+    const tekst = schoon.match(/^(\d{1,2})\s+([a-zà-ÿ]+)(?:\s+(\d{4}))?$/);
     if (tekst) {
       const maand = NL_MAANDEN[tekst[2]];
       if (typeof maand === "number") {
         const jaar = tekst[3] ? Number(tekst[3]) : inferSeizoenJaar(maand);
-        return new Date(jaar, maand, Number(tekst[1]));
+        return new Date(Date.UTC(jaar, maand, Number(tekst[1])));
       }
     }
 
@@ -145,7 +145,7 @@ export async function getStaticPaths() {
 
   function parseDatumTimestamp(datumRaw: string): number {
     const d = parseDatumObj(datumRaw);
-    return d ? d.getTime() : Number.MAX_SAFE_INTEGER;
+    return d && !Number.isNaN(d.getTime()) ? d.getTime() : Number.MAX_SAFE_INTEGER;
   }
 
   function formatKorteDatum(datumRaw: string): string {
@@ -154,9 +154,9 @@ export async function getStaticPaths() {
     const d = parseDatumObj(raw);
     if (!d || Number.isNaN(d.getTime())) return raw;
 
-    const dag = String(d.getDate()).padStart(2, "0");
-    const maand = String(d.getMonth() + 1).padStart(2, "0");
-    const jaarKort = String(d.getFullYear()).slice(-2);
+    const dag = String(d.getUTCDate()).padStart(2, "0");
+    const maand = String(d.getUTCMonth() + 1).padStart(2, "0");
+    const jaarKort = String(d.getUTCFullYear()).slice(-2);
     return `${dag}/${maand}/${jaarKort}`;
   }
 
@@ -363,20 +363,20 @@ export async function getStaticPaths() {
         )
         .sort((a, b) => {
           const ptnDiff =
-            toNumber(pickField(b, ["punten", "ptn", "pts"], "0")) -
-            toNumber(pickField(a, ["punten", "ptn", "pts"], "0"));
+            toNumber(pickField(b, ["punten", "ptn", "pts"], "0"), 0) -
+            toNumber(pickField(a, ["punten", "ptn", "pts"], "0"), 0);
           if (ptnDiff !== 0) return ptnDiff;
           const wDiff =
-            toNumber(pickField(b, ["w", "gewonnen"], "0")) -
-            toNumber(pickField(a, ["w", "gewonnen"], "0"));
+            toNumber(pickField(b, ["w", "gewonnen"], "0"), 0) -
+            toNumber(pickField(a, ["w", "gewonnen"], "0"), 0);
           if (wDiff !== 0) return wDiff;
           const dsDiff =
-            toNumber(pickField(b, ["ds", "doelsaldo", "saldo"], "0")) -
-            toNumber(pickField(a, ["ds", "doelsaldo", "saldo"], "0"));
+            toNumber(pickField(b, ["ds", "doelsaldo", "saldo"], "0"), 0) -
+            toNumber(pickField(a, ["ds", "doelsaldo", "saldo"], "0"), 0);
           if (dsDiff !== 0) return dsDiff;
           const dvDiff =
-            toNumber(pickField(b, ["dv", "goals voor", "doelpunten voor"], "0")) -
-            toNumber(pickField(a, ["dv", "goals voor", "doelpunten voor"], "0"));
+            toNumber(pickField(b, ["dv", "goals voor", "doelpunten voor"], "0"), 0) -
+            toNumber(pickField(a, ["dv", "goals voor", "doelpunten voor"], "0"), 0);
           if (dvDiff !== 0) return dvDiff;
           return pickField(a, ["ploeg", "team", "naam", "club"], "").localeCompare(
             pickField(b, ["ploeg", "team", "naam", "club"], ""),
@@ -464,13 +464,14 @@ export async function getStaticPaths() {
         return ploegVeld && slugifyClubLocal(ploegVeld) === slug;
       })
       .map((row) => ({
-        speler: pickField(row, ["speler", "naam", "player"], "Onbekend").trim(),
+        speler: pickField(row, ["speler", "naam", "player"], "").trim(),
         goals: toNumber(
-          pickField(row, ["goals", "doelpunten", "treffers", "aantal"], "0")
+          pickField(row, ["goals", "doelpunten", "treffers", "aantal"], "0"),
+          0
         ),
       }))
       .filter((s) => s.speler !== "")
-      .sort((a, b) => b.goals - a.goals);
+      .sort((a, b) => b.goals - a.goals || a.speler.localeCompare(b.speler, "nl"));
 
     const clubKaarten = kaartenRows
       .filter((row) => {
@@ -482,9 +483,9 @@ export async function getStaticPaths() {
         return ploegVeld && slugifyClubLocal(ploegVeld) === slug;
       })
       .map((row) => ({
-        speler: pickField(row, ["speler", "naam", "player"], "Onbekend").trim(),
-        geel: toNumber(pickField(row, ["geel", "gele kaarten", "yellow"], "0")),
-        rood: toNumber(pickField(row, ["rood", "rode kaarten", "red"], "0")),
+        speler: pickField(row, ["speler", "naam", "player"], "").trim(),
+        geel: toNumber(pickField(row, ["geel", "gele kaarten", "yellow"], "0"), 0),
+        rood: toNumber(pickField(row, ["rood", "rode kaarten", "red"], "0"), 0),
         laatsteGeel: pickField(
           row,
           ["laatste gele kaart", "laatste geel", "datum laatste gele kaart", "datum geel"],
@@ -1470,23 +1471,41 @@ const heeftLocatieData =
       const statusEl = document.querySelector("[data-map-status]");
       if (!mapContainer) return;
 
+      let statusTimer = null;
+      let resizeTimer = null;
+      let mapInitialized = false;
+
+      function escapeHtml(value) {
+        return String(value ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
       function setStatus(msg, hideAfterMs = 0) {
         if (!statusEl) return;
+        if (statusTimer) {
+          window.clearTimeout(statusTimer);
+          statusTimer = null;
+        }
         statusEl.textContent = msg;
         statusEl.style.display = msg ? "block" : "none";
         if (hideAfterMs > 0) {
-          setTimeout(() => {
+          statusTimer = window.setTimeout(() => {
             if (statusEl) statusEl.style.display = "none";
           }, hideAfterMs);
         }
       }
 
       function renderLeafletMap(lat, lng, labelText) {
+        if (mapInitialized) return;
         if (!window.L) {
           setStatus("Kaartbibliotheek kon niet geladen worden.");
           return;
         }
 
+        mapInitialized = true;
         const map = window.L.map(mapContainer, {
           center: [lat, lng],
           zoom: 15,
@@ -1498,14 +1517,8 @@ const heeftLocatieData =
           maxZoom: 19,
         }).addTo(map);
 
-        const safeName = String(clubNaam || "Club")
-          .replace(/&/g, "&amp;")
-          .replace(/</g, "&lt;")
-          .replace(/>/g, "&gt;");
-        const safeSub = String(labelText || "")
-          .replace(/&/g, "&amp;")
-          .replace(/</g, "&lt;")
-          .replace(/>/g, "&gt;");
+        const safeName = escapeHtml(clubNaam || "Club");
+        const safeSub = escapeHtml(labelText || "");
 
         window.L.marker([lat, lng])
           .addTo(map)
@@ -1513,7 +1526,8 @@ const heeftLocatieData =
           .openPopup();
 
         setStatus("", 0);
-        setTimeout(() => map.invalidateSize(), 150);
+        if (resizeTimer) window.clearTimeout(resizeTimer);
+        resizeTimer = window.setTimeout(() => map.invalidateSize(), 150);
       }
 
       async function geocodeAdres(adresText) {
@@ -1535,19 +1549,27 @@ const heeftLocatieData =
       }
 
       function loadLeafletAndInit() {
+        if (mapInitialized) return;
         if (window.L) {
           initMap();
+          return;
+        }
+        const existingScript = document.querySelector('script[data-leaflet-script="1"]');
+        if (existingScript) {
+          existingScript.addEventListener("load", initMap, { once: true });
           return;
         }
         const script = document.createElement("script");
         script.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
         script.crossOrigin = "";
+        script.dataset.leafletScript = "1";
         script.onload = initMap;
         script.onerror = () => setStatus("Kaart kon niet geladen worden.");
         document.head.appendChild(script);
       }
 
       async function initMap() {
+        if (mapInitialized) return;
         if (
           typeof clubLat === "number" &&
           typeof clubLng === "number" &&
@@ -1574,7 +1596,7 @@ const heeftLocatieData =
       }
 
       if (document.readyState === "loading") {
-        document.addEventListener("DOMContentLoaded", loadLeafletAndInit);
+        document.addEventListener("DOMContentLoaded", loadLeafletAndInit, { once: true });
       } else {
         loadLeafletAndInit();
       }
