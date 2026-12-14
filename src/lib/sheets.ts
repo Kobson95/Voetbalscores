@@ -45,15 +45,15 @@ export type ReeksNaam = (typeof REEKSEN)[number];
 
 export const STANDAARD_REEKS: ReeksNaam = "1e Provinciale Antwerpen";
 
-const CSV_BASE_PUB_URL =
-  "https://docs.google.com/spreadsheets/d/e/2PACX-1vRQOLP-AwfMgOE5RF0zNsBJiMveYqEi1iMjK1ZNn_Gz68WNJVF-DlTDTOVAJN15gxElMoFtrDXRVFDm/pub";
+const SHEET_ID = "1eUZ9JYIZjl5_e0GUaN44ADchjd_WrSdUbZvkjKFysjk";
+const GVIZ_CSV_BASE_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&headers=1`;
 
 export const SHEET_URLS: SheetUrls = {
-  ploegen: `${CSV_BASE_PUB_URL}?gid=0&single=true&output=csv`,
-  wedstrijden: `${CSV_BASE_PUB_URL}?gid=498472764&single=true&output=csv`,
-  kaarten: `${CSV_BASE_PUB_URL}?gid=1352217337&single=true&output=csv`,
-  topschutters: `${CSV_BASE_PUB_URL}?gid=1403965200&single=true&output=csv`,
-  homepage: `${CSV_BASE_PUB_URL}?gid=1211506140&single=true&output=csv`,
+  ploegen: `${GVIZ_CSV_BASE_URL}&gid=0`,
+  wedstrijden: `${GVIZ_CSV_BASE_URL}&gid=498472764`,
+  kaarten: `${GVIZ_CSV_BASE_URL}&gid=1352217337`,
+  topschutters: `${GVIZ_CSV_BASE_URL}&gid=1403965200`,
+  homepage: `${GVIZ_CSV_BASE_URL}&gid=1211506140`,
 };
 
 function slugifyReeksVergelijk(naam: string): string {
