@@ -525,7 +525,6 @@
         const s = String(ruweDatum || "").trim();
         if (!s) return null;
 
-        // YYYY-MM-DD
         const isoMatch = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
         if (isoMatch) {
           const jaar = isoMatch[1];
@@ -534,7 +533,6 @@
           return `${jaar}-${maand}-${dag}`;
         }
 
-        // DD-MM-YY of DD-MM-YYYY of DD/MM/YY of DD/MM/YYYY
         const nlMatch = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})$/);
         if (nlMatch) {
           const dag = nlMatch[1].padStart(2, "0");
@@ -748,17 +746,33 @@
       async function laadClubs() {
         if (!supabase) return;
 
-        const { data, error } = await supabase
-          .from("clubs")
-          .select("id, naam, slug")
-          .order("naam", { ascending: true });
+        const pageSize = 1000;
+        let from = 0;
+        const alleClubs: ClubRij[] = [];
 
-        if (error) {
-          toonMelding(`Kon clubs niet laden: ${error.message}`, true);
-          return;
+        while (true) {
+          const { data, error } = await supabase
+            .from("clubs")
+            .select("id, naam, slug")
+            .order("naam", { ascending: true })
+            .range(from, from + pageSize - 1);
+
+          if (error) {
+            toonMelding(`Kon clubs niet laden: ${error.message}`, true);
+            return;
+          }
+
+          const batch = (data ?? []) as ClubRij[];
+          alleClubs.push(...batch);
+
+          if (batch.length < pageSize) {
+            break;
+          }
+
+          from += pageSize;
         }
 
-        clubsCache = (data ?? []) as ClubRij[];
+        clubsCache = alleClubs;
         clubsTitel.textContent = `Clubs (${clubsCache.length})`;
         clubsLijst.innerHTML = "";
 
@@ -810,17 +824,33 @@
       async function laadPloegen() {
         if (!supabase) return;
 
-        const { data, error } = await supabase
-          .from("ploegen")
-          .select("id, naam, reeks_id, club_id")
-          .order("naam", { ascending: true });
+        const pageSize = 1000;
+        let from = 0;
+        const allePloegen: PloegRij[] = [];
 
-        if (error) {
-          toonMelding(`Kon ploegen niet laden: ${error.message}`, true);
-          return;
+        while (true) {
+          const { data, error } = await supabase
+            .from("ploegen")
+            .select("id, naam, reeks_id, club_id")
+            .order("naam", { ascending: true })
+            .range(from, from + pageSize - 1);
+
+          if (error) {
+            toonMelding(`Kon ploegen niet laden: ${error.message}`, true);
+            return;
+          }
+
+          const batch = (data ?? []) as PloegRij[];
+          allePloegen.push(...batch);
+
+          if (batch.length < pageSize) {
+            break;
+          }
+
+          from += pageSize;
         }
 
-        ploegenCache = (data ?? []) as PloegRij[];
+        ploegenCache = allePloegen;
         tekenPloegenLijst();
         vulWedstrijdPloegSelects();
       }
@@ -877,17 +907,33 @@
       async function laadWedstrijden() {
         if (!supabase) return;
 
-        const { data, error } = await supabase
-          .from("wedstrijden")
-          .select("*")
-          .order("created_at", { ascending: false });
+        const pageSize = 1000;
+        let from = 0;
+        const alleWedstrijden: WedstrijdRij[] = [];
 
-        if (error) {
-          toonMelding(`Kon wedstrijden niet laden: ${error.message}`, true);
-          return;
+        while (true) {
+          const { data, error } = await supabase
+            .from("wedstrijden")
+            .select("*")
+            .order("created_at", { ascending: false })
+            .range(from, from + pageSize - 1);
+
+          if (error) {
+            toonMelding(`Kon wedstrijden niet laden: ${error.message}`, true);
+            return;
+          }
+
+          const batch = (data ?? []) as WedstrijdRij[];
+          alleWedstrijden.push(...batch);
+
+          if (batch.length < pageSize) {
+            break;
+          }
+
+          from += pageSize;
         }
 
-        wedstrijdenCache = (data ?? []) as WedstrijdRij[];
+        wedstrijdenCache = alleWedstrijden;
         tekenWedstrijdenLijst();
       }
 
@@ -1176,7 +1222,6 @@
           }
         }
 
-        // Zoekmap voor ploegen: eerst binnen dezelfde reeks op slug, daarna globaal op slug
         const ploegPerReeksSlug = new Map<string, PloegRij>();
         const ploegGlobaalSlug = new Map<string, PloegRij>();
         for (const p of ploegenCache) {
@@ -1200,8 +1245,6 @@
             return;
           }
 
-          // Ondersteun zowel [Speeldag, Reeks, Datum, Thuis, Uit, Goals Thuis, Goals Uit]
-          // als [Reeks, Datum, Thuis, Uit, Goals Thuis, Goals Uit]
           const eersteLower = delen[0].toLowerCase();
           const tweedeLower = delen[1].toLowerCase();
           const isKopregel =
