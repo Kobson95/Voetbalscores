@@ -7,7 +7,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Admin — Voetbalscores</title>
   </head>
-  <body style="font-family: system-ui, sans-serif; max-width: 780px; margin: 2rem auto; padding: 0 1rem; color: #111827; background: #f9fafb;">
+  <body style="font-family: system-ui, sans-serif; max-width: 860px; margin: 2rem auto; padding: 0 1rem; color: #111827; background: #f9fafb;">
     <header style="display:flex; justify-content:space-between; align-items:center; gap:1rem; margin-bottom:1.5rem;">
       <div>
         <h1 style="margin:0; font-size:1.75rem;">Voetbalscores Admin</h1>
@@ -78,43 +78,100 @@
     </section>
 
     <!-- Admin-dashboard -->
-    <section
-      id="dashboard-section"
-      style="display:none; border:1px solid #e5e7eb; border-radius:12px; padding:1.5rem; background:#fff; box-shadow: 0 1px 2px rgba(0,0,0,0.04);"
-    >
-      <p id="user-info" style="margin:0 0 1.25rem; color:#374151; font-size:0.95rem;"></p>
+    <div id="dashboard-section" style="display:none; display:grid; gap:1.5rem;">
+      <section style="border:1px solid #e5e7eb; border-radius:12px; padding:1.5rem; background:#fff; box-shadow: 0 1px 2px rgba(0,0,0,0.04);">
+        <p id="user-info" style="margin:0 0 1.25rem; color:#374151; font-size:0.95rem;"></p>
 
-      <h2 style="margin:0 0 0.75rem; font-size:1.2rem;">Seizoenen</h2>
-      <form id="seizoen-form" style="display:flex; gap:0.6rem; flex-wrap:wrap; align-items:center; margin-bottom:1.25rem;">
-        <input
-          id="seizoen-naam"
-          type="text"
-          required
-          placeholder="bv. 2026-2027"
-          style="padding:0.6rem 0.8rem; border:1px solid #d1d5db; border-radius:8px; min-width:200px; font-size:0.95rem;"
-        />
-        <label style="display:flex; align-items:center; gap:0.4rem; font-size:0.92rem; color:#374151;">
-          <input id="seizoen-actief" type="checkbox" checked />
-          Actief seizoen
-        </label>
-        <button
-          type="submit"
-          style="padding:0.6rem 1.05rem; border:0; border-radius:8px; background:#16a34a; color:#fff; font-weight:600; font-size:0.95rem; cursor:pointer;"
-        >
-          Seizoen opslaan
-        </button>
-      </form>
+        <h2 style="margin:0 0 0.75rem; font-size:1.2rem;">Seizoenen</h2>
+        <form id="seizoen-form" style="display:flex; gap:0.6rem; flex-wrap:wrap; align-items:center; margin-bottom:1rem;">
+          <input
+            id="seizoen-naam"
+            type="text"
+            required
+            placeholder="bv. 2026-2027"
+            style="padding:0.6rem 0.8rem; border:1px solid #d1d5db; border-radius:8px; min-width:200px; font-size:0.95rem;"
+          />
+          <label style="display:flex; align-items:center; gap:0.4rem; font-size:0.92rem; color:#374151;">
+            <input id="seizoen-actief" type="checkbox" checked />
+            Actief seizoen
+          </label>
+          <button
+            type="submit"
+            style="padding:0.6rem 1.05rem; border:0; border-radius:8px; background:#16a34a; color:#fff; font-weight:600; font-size:0.95rem; cursor:pointer;"
+          >
+            Seizoen opslaan
+          </button>
+        </form>
 
-      <ul id="seizoenen-lijst" style="padding-left:1.25rem; margin:0; display:grid; gap:0.4rem;"></ul>
-      <p id="dashboard-msg" style="margin:0.9rem 0 0; min-height:1.25rem; font-size:0.92rem;"></p>
-    </section>
+        <ul id="seizoenen-lijst" style="padding-left:1.25rem; margin:0; display:grid; gap:0.35rem;"></ul>
+      </section>
+
+      <!-- Reeksen -->
+      <section style="border:1px solid #e5e7eb; border-radius:12px; padding:1.5rem; background:#fff; box-shadow: 0 1px 2px rgba(0,0,0,0.04);">
+        <h2 style="margin:0 0 0.75rem; font-size:1.2rem;">Reeksen</h2>
+        <form id="reeks-form" style="display:flex; gap:0.6rem; flex-wrap:wrap; align-items:center; margin-bottom:1rem;">
+          <select
+            id="reeks-seizoen"
+            required
+            style="padding:0.6rem 0.8rem; border:1px solid #d1d5db; border-radius:8px; min-width:190px; font-size:0.95rem; background:#fff;"
+          >
+            <option value="">Kies een seizoen...</option>
+          </select>
+          <input
+            id="reeks-naam"
+            type="text"
+            required
+            placeholder="bv. 1e Provinciale A"
+            style="padding:0.6rem 0.8rem; border:1px solid #d1d5db; border-radius:8px; min-width:220px; font-size:0.95rem;"
+          />
+          <button
+            type="submit"
+            style="padding:0.6rem 1.05rem; border:0; border-radius:8px; background:#16a34a; color:#fff; font-weight:600; font-size:0.95rem; cursor:pointer;"
+          >
+            Reeks toevoegen
+          </button>
+        </form>
+
+        <ul id="reeksen-lijst" style="padding-left:1.25rem; margin:0; display:grid; gap:0.35rem;"></ul>
+      </section>
+
+      <!-- Clubs -->
+      <section style="border:1px solid #e5e7eb; border-radius:12px; padding:1.5rem; background:#fff; box-shadow: 0 1px 2px rgba(0,0,0,0.04);">
+        <h2 style="margin:0 0 0.75rem; font-size:1.2rem;">Clubs</h2>
+        <form id="club-form" style="display:flex; gap:0.6rem; flex-wrap:wrap; align-items:center; margin-bottom:1rem;">
+          <input
+            id="club-naam"
+            type="text"
+            required
+            placeholder="bv. KFC Vosselaar"
+            style="padding:0.6rem 0.8rem; border:1px solid #d1d5db; border-radius:8px; min-width:220px; font-size:0.95rem;"
+          />
+          <input
+            id="club-slug"
+            type="text"
+            placeholder="slug (optioneel, bv. kfc-vosselaar)"
+            style="padding:0.6rem 0.8rem; border:1px solid #d1d5db; border-radius:8px; min-width:220px; font-size:0.95rem;"
+          />
+          <button
+            type="submit"
+            style="padding:0.6rem 1.05rem; border:0; border-radius:8px; background:#16a34a; color:#fff; font-weight:600; font-size:0.95rem; cursor:pointer;"
+          >
+            Club toevoegen
+          </button>
+        </form>
+
+        <ul id="clubs-lijst" style="padding-left:1.25rem; margin:0; display:grid; gap:0.35rem;"></ul>
+      </section>
+
+      <p id="dashboard-msg" style="margin:0; min-height:1.25rem; font-size:0.95rem; font-weight:500;"></p>
+    </div>
 
     <script>
       import { supabase, hasSupabaseConfig } from "../lib/supabase";
 
       const statusBanner = document.getElementById("status-banner") as HTMLDivElement;
       const loginSection = document.getElementById("login-section") as HTMLElement;
-      const dashboardSection = document.getElementById("dashboard-section") as HTMLElement;
+      const dashboardSection = document.getElementById("dashboard-section") as HTMLDivElement;
       const loginForm = document.getElementById("login-form") as HTMLFormElement;
       const loginEmail = document.getElementById("login-email") as HTMLInputElement;
       const loginPassword = document.getElementById("login-password") as HTMLInputElement;
@@ -122,15 +179,68 @@
       const loginError = document.getElementById("login-error") as HTMLParagraphElement;
       const logoutBtn = document.getElementById("logout-btn") as HTMLButtonElement;
       const userInfo = document.getElementById("user-info") as HTMLParagraphElement;
+
       const seizoenForm = document.getElementById("seizoen-form") as HTMLFormElement;
       const seizoenNaam = document.getElementById("seizoen-naam") as HTMLInputElement;
       const seizoenActief = document.getElementById("seizoen-actief") as HTMLInputElement;
       const seizoenenLijst = document.getElementById("seizoenen-lijst") as HTMLUListElement;
+
+      const reeksForm = document.getElementById("reeks-form") as HTMLFormElement;
+      const reeksSeizoen = document.getElementById("reeks-seizoen") as HTMLSelectElement;
+      const reeksNaam = document.getElementById("reeks-naam") as HTMLInputElement;
+      const reeksenLijst = document.getElementById("reeksen-lijst") as HTMLUListElement;
+
+      const clubForm = document.getElementById("club-form") as HTMLFormElement;
+      const clubNaam = document.getElementById("club-naam") as HTMLInputElement;
+      const clubSlug = document.getElementById("club-slug") as HTMLInputElement;
+      const clubsLijst = document.getElementById("clubs-lijst") as HTMLUListElement;
+
       const dashboardMsg = document.getElementById("dashboard-msg") as HTMLParagraphElement;
+
+      interface SeizoenRij {
+        id: string;
+        naam: string;
+        is_actief: boolean;
+      }
+
+      let seizoenenCache: SeizoenRij[] = [];
 
       function toonMelding(tekst: string, isFout = false) {
         dashboardMsg.style.color = isFout ? "#dc2626" : "#15803d";
         dashboardMsg.textContent = tekst;
+      }
+
+      function maakSlug(waarde: string): string {
+        return waarde
+          .toLowerCase()
+          .trim()
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-+|-+$/g, "");
+      }
+
+      function vulSeizoenSelect() {
+        const vorigeWaarde = reeksSeizoen.value;
+        reeksSeizoen.innerHTML = '<option value="">Kies een seizoen...</option>';
+
+        for (const seizoen of seizoenenCache) {
+          const optie = document.createElement("option");
+          optie.value = seizoen.id;
+          optie.textContent = seizoen.is_actief
+            ? `${seizoen.naam} (actief)`
+            : seizoen.naam;
+          reeksSeizoen.appendChild(optie);
+        }
+
+        if (vorigeWaarde && seizoenenCache.some((s) => s.id === vorigeWaarde)) {
+          reeksSeizoen.value = vorigeWaarde;
+        } else {
+          const actieve = seizoenenCache.find((s) => s.is_actief);
+          if (actieve) {
+            reeksSeizoen.value = actieve.id;
+          }
+        }
       }
 
       async function laadSeizoenen() {
@@ -146,21 +256,92 @@
           return;
         }
 
+        seizoenenCache = (data ?? []) as SeizoenRij[];
         seizoenenLijst.innerHTML = "";
-        if (!data || data.length === 0) {
+
+        if (seizoenenCache.length === 0) {
           const li = document.createElement("li");
           li.textContent = "Nog geen seizoenen toegevoegd.";
           seizoenenLijst.appendChild(li);
+        } else {
+          for (const seizoen of seizoenenCache) {
+            const li = document.createElement("li");
+            li.textContent = seizoen.is_actief
+              ? `${seizoen.naam} (actief)`
+              : seizoen.naam;
+            seizoenenLijst.appendChild(li);
+          }
+        }
+
+        vulSeizoenSelect();
+      }
+
+      async function laadReeksen() {
+        if (!supabase) return;
+
+        const { data, error } = await supabase
+          .from("reeksen")
+          .select("id, naam, seizoen_id")
+          .order("created_at", { ascending: false });
+
+        if (error) {
+          toonMelding(`Kon reeksen niet laden: ${error.message}`, true);
           return;
         }
 
-        for (const seizoen of data) {
-          const li = document.createElement("li");
-          li.textContent = seizoen.is_actief
-            ? `${seizoen.naam} (actief)`
-            : seizoen.naam;
-          seizoenenLijst.appendChild(li);
+        const seizoenNamen = new Map<string, string>();
+        for (const s of seizoenenCache) {
+          seizoenNamen.set(s.id, s.naam);
         }
+
+        reeksenLijst.innerHTML = "";
+        if (!data || data.length === 0) {
+          const li = document.createElement("li");
+          li.textContent = "Nog geen reeksen toegevoegd.";
+          reeksenLijst.appendChild(li);
+          return;
+        }
+
+        for (const reeks of data) {
+          const seizoenLabel = seizoenNamen.get(reeks.seizoen_id);
+          const li = document.createElement("li");
+          li.textContent = seizoenLabel ? `${reeks.naam} — ${seizoenLabel}` : reeks.naam;
+          reeksenLijst.appendChild(li);
+        }
+      }
+
+      async function laadClubs() {
+        if (!supabase) return;
+
+        const { data, error } = await supabase
+          .from("clubs")
+          .select("id, naam, slug")
+          .order("naam", { ascending: true });
+
+        if (error) {
+          toonMelding(`Kon clubs niet laden: ${error.message}`, true);
+          return;
+        }
+
+        clubsLijst.innerHTML = "";
+        if (!data || data.length === 0) {
+          const li = document.createElement("li");
+          li.textContent = "Nog geen clubs toegevoegd.";
+          clubsLijst.appendChild(li);
+          return;
+        }
+
+        for (const club of data) {
+          const li = document.createElement("li");
+          li.textContent = club.slug ? `${club.naam} (${club.slug})` : club.naam;
+          clubsLijst.appendChild(li);
+        }
+      }
+
+      async function laadAlleGegevens() {
+        await laadSeizoenen();
+        await laadReeksen();
+        await laadClubs();
       }
 
       async function werkSchermBij() {
@@ -189,10 +370,10 @@
           statusBanner.style.color = "#166534";
           statusBanner.textContent = "Verbonden met Supabase — ingelogd als beheerder.";
           loginSection.style.display = "none";
-          dashboardSection.style.display = "block";
+          dashboardSection.style.display = "grid";
           logoutBtn.style.display = "inline-block";
           userInfo.textContent = `Ingelogd als: ${user.email ?? "beheerder"}`;
-          await laadSeizoenen();
+          await laadAlleGegevens();
         } else {
           statusBanner.style.background = "#eff6ff";
           statusBanner.style.color = "#1e40af";
@@ -256,6 +437,57 @@
         seizoenNaam.value = "";
         toonMelding(`Seizoen "${naam}" is opgeslagen.`);
         await laadSeizoenen();
+        await laadReeksen();
+      });
+
+      reeksForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        toonMelding("");
+        if (!supabase) return;
+
+        const seizoenId = reeksSeizoen.value;
+        const naam = reeksNaam.value.trim();
+        if (!seizoenId || !naam) return;
+
+        const { error } = await supabase.from("reeksen").insert({
+          seizoen_id: seizoenId,
+          naam,
+        });
+
+        if (error) {
+          toonMelding(`Reeks opslaan mislukt: ${error.message}`, true);
+          return;
+        }
+
+        reeksNaam.value = "";
+        toonMelding(`Reeks "${naam}" is toegevoegd.`);
+        await laadReeksen();
+      });
+
+      clubForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        toonMelding("");
+        if (!supabase) return;
+
+        const naam = clubNaam.value.trim();
+        if (!naam) return;
+
+        const slugWaarde = clubSlug.value.trim() ? maakSlug(clubSlug.value) : maakSlug(naam);
+
+        const { error } = await supabase.from("clubs").insert({
+          naam,
+          slug: slugWaarde || null,
+        });
+
+        if (error) {
+          toonMelding(`Club opslaan mislukt: ${error.message}`, true);
+          return;
+        }
+
+        clubNaam.value = "";
+        clubSlug.value = "";
+        toonMelding(`Club "${naam}" is toegevoegd.`);
+        await laadClubs();
       });
 
       supabase?.auth.onAuthStateChange(() => {
