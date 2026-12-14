@@ -1,32 +1,32 @@
-import { supabase } from "./supabase";
+import { supabase, hasSupabaseConfig } from "./supabase";
 
-export interface SupabaseSeizoen {
+export interface SeizoenItem {
   id: string;
   naam: string;
   is_actief: boolean;
 }
 
-export interface SupabaseReeks {
+export interface ReeksItem {
   id: string;
   naam: string;
   slug: string | null;
   seizoen_id: string;
 }
 
-export interface SupabaseClub {
+export interface ClubItem {
   id: string;
   naam: string;
   slug: string | null;
 }
 
-export interface SupabasePloeg {
+export interface PloegItem {
   id: string;
   naam: string;
   reeks_id: string;
   club_id: string;
 }
 
-export interface SupabaseWedstrijdRij {
+export interface WedstrijdRauw {
   id: string;
   reeks_id: string;
   speeldag?: string | number | null;
@@ -40,39 +40,16 @@ export interface SupabaseWedstrijdRij {
   goals_thuis?: number | null;
   goals_uit?: number | null;
   status?: string | null;
-  created_at?: string | null;
 }
 
-export interface BerekendeStandRij {
-  rang: number;
-  ploeg_id: string;
-  ploeg: string;
-  gespeeld: number;
-  g: number;
-  w: number;
-  gl: number;
-  v: number;
-  dv: number;
-  dt: number;
-  ds: number;
-  punten: number;
-}
-
-export interface VormMatchItem {
-  resultaat: "W" | "G" | "V";
-  thuis: string;
-  uit: string;
-  uitslag: string;
-}
-
-export interface VerrijkteSupabaseWedstrijd {
+export interface VerrijkteWedstrijd {
   id: string;
   reeks_id: string;
-  speeldagNummer: number;
+  speeldagNummer: number | null;
   speeldagLabel: string;
   datum: string | null;
-  thuis_ploeg_id: string;
-  uit_ploeg_id: string;
+  thuisPloegId: string;
+  uitPloegId: string;
   thuisNaam: string;
   uitNaam: string;
   thuis_score: number | null;
@@ -81,103 +58,233 @@ export interface VerrijkteSupabaseWedstrijd {
   status: string;
 }
 
-async function fetchAlleRijen<T>(
-  table: string,
-  orderColumn: string,
-  ascending: boolean
+export interface StandenVormItem {
+  uitslag: string;
+  resultaat: "W" | "G" | "V";
+  datum?: string | null;
+}
+
+export interface StandRij {
+  positie: number;
+  ploegId: string;
+  ploegNaam: string;
+  gespeeld: number;
+  winst: number;
+  gelijk: number;
+  verlies: number;
+  doelpuntenVoor: number;
+  doelpuntenTegen: number;
+  doelsaldo: number;
+  punten: number;
+  vorm: StandenVormItem[];
+}
+
+export interface SpelerStatistiekRij {
+  id: string;
+  voornaam: string;
+  achternaam: string;
+  naam: string;
+  clubId: string | null;
+  clubNaam: string;
+  reeksNaam: string;
+  goals: number;
+  geel: number;
+  rood: number;
+  laatsteGeleKaart: string;
+}
+
+export function maakSlug(waarde: string): string {
+  return String(waarde || "")
+    .toLowerCase()
+    .trim()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+function parseSpeeldagInfo(raw: string | number | null | undefined): {
+  nummer: number | null;
+  label: string;
+} {
+  if (raw === null || raw === undefined) {
+    return { nummer: null, label: "" };
+  }
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    const n = Math.trunc(raw);
+    return { nummer: n, label: `Speeldag ${n}` };
+  }
+  const s = String(raw).trim();
+  if (!s) return { nummer: null, label: "" };
+  const match = s.match(/(\d+)/);
+  const nummer = match ? Number(match[1]) : null;
+  const label = /^\d+$/.test(s) ? `Speeldag ${s}` : s;
+  return { nummer, label };
+}
+
+function leesScores(w: WedstrijdRauw): {
+  thuis: number | null;
+  uit: number | null;
+} {
+  const tRaw =
+    w.thuis_score !== undefined && w.thuis_score !== null
+      ? w.thuis_score
+      : w.goals_thuis;
+  const uRaw =
+    w.uit_score !== undefined && w.uit_score !== null ? w.uit_score : w.goals_uit;
+
+  const thuis =
+    tRaw === null || tRaw === undefined || String(tRaw).trim() === ""
+      ? null
+      : Number(tRaw);
+  const uit =
+    uRaw === null || uRaw === undefined || String(uRaw).trim() === ""
+      ? null
+      : Number(uRaw);
+
+  return {
+    thuis: thuis !== null && Number.isFinite(thuis) ? Math.trunc(thuis) : null,
+    uit: uit !== null && Number.isFinite(uit) ? Math.trunc(uit) : null,
+  };
+}
+
+async function haalAlleRijenOp<T>(
+  tabel: string,
+  selectKolommen: string,
+  orderKolom?: string,
+  ascending = true
 ): Promise<T[]> {
   if (!supabase) return [];
-
   const pageSize = 1000;
   let from = 0;
   const resultaat: T[] = [];
 
   while (true) {
-    const { data, error } = await supabase
-      .from(table)
-      .select("*")
-      .order(orderColumn, { ascending })
+    let query = supabase
+      .from(tabel)
+      .select(selectKolommen)
       .range(from, from + pageSize - 1);
 
+    if (orderKolom) {
+      query = query.order(orderKolom, { ascending });
+    }
+
+    const { data, error } = await query;
     if (error) {
-      throw new Error(`Fout bij laden van ${table}: ${error.message}`);
+      throw new Error(`Fout bij laden van ${tabel}: ${error.message}`);
     }
 
     const batch = (data ?? []) as T[];
     resultaat.push(...batch);
-
-    if (batch.length < pageSize) {
-      break;
-    }
-
+    if (batch.length < pageSize) break;
     from += pageSize;
   }
 
   return resultaat;
 }
 
-export async function laadSupabaseCompetitieData() {
+export async function laadSupabaseBasisData() {
+  if (!hasSupabaseConfig || !supabase) {
+    throw new Error("Supabase is niet geconfigureerd.");
+  }
+
   const [seizoenen, reeksen, clubs, ploegen, wedstrijden] = await Promise.all([
-    fetchAlleRijen<SupabaseSeizoen>("seizoenen", "created_at", false),
-    fetchAlleRijen<SupabaseReeks>("reeksen", "naam", true),
-    fetchAlleRijen<SupabaseClub>("clubs", "naam", true),
-    fetchAlleRijen<SupabasePloeg>("ploegen", "naam", true),
-    fetchAlleRijen<SupabaseWedstrijdRij>("wedstrijden", "created_at", false),
+    haalAlleRijenOp<SeizoenItem>("seizoenen", "id, naam, is_actief", "created_at", false),
+    haalAlleRijenOp<ReeksItem>("reeksen", "id, naam, slug, seizoen_id", "naam", true),
+    haalAlleRijenOp<ClubItem>("clubs", "id, naam, slug", "naam", true),
+    haalAlleRijenOp<PloegItem>("ploegen", "id, naam, reeks_id, club_id", "naam", true),
+    haalAlleRijenOp<WedstrijdRauw>("wedstrijden", "*", "datum", true),
   ]);
 
-  return { seizoenen, reeksen, clubs, ploegen, wedstrijden };
-}
-
-function parseSpeeldagNummer(speeldag: string | number | null | undefined): {
-  nummer: number;
-  label: string;
-} {
-  if (typeof speeldag === "number" && Number.isFinite(speeldag)) {
-    return { nummer: speeldag, label: `Speeldag ${speeldag}` };
-  }
-  const tekst = String(speeldag ?? "").trim();
-  if (!tekst) {
-    return { nummer: 0, label: "Overige" };
-  }
-  const match = tekst.match(/(\d+)/);
   return {
-    nummer: match ? Number(match[1]) : 0,
-    label: tekst,
+    seizoenen,
+    reeksen,
+    clubs,
+    ploegen,
+    wedstrijden,
   };
 }
 
-function parseScoreWaarde(waarde: unknown): number | null {
-  if (waarde === null || waarde === undefined) return null;
-  if (typeof waarde === "string" && waarde.trim() === "") return null;
-  const n = Number(waarde);
-  return Number.isFinite(n) ? Math.trunc(n) : null;
+export async function laadSpelersStatistieken(
+  clubs: ClubItem[] = []
+): Promise<SpelerStatistiekRij[]> {
+  if (!hasSupabaseConfig || !supabase) {
+    return [];
+  }
+
+  let clubNamen: Record<string, string> = {};
+  if (clubs.length > 0) {
+    for (const c of clubs) {
+      clubNamen[c.id] = c.naam;
+    }
+  } else {
+    const geladenClubs = await haalAlleRijenOp<ClubItem>("clubs", "id, naam, slug", "naam", true);
+    for (const c of geladenClubs) {
+      clubNamen[c.id] = c.naam;
+    }
+  }
+
+  interface SpelerRauw {
+    id: string;
+    club_id?: string | null;
+    voornaam?: string | null;
+    achternaam?: string | null;
+    reeks_naam?: string | null;
+    goals?: number | null;
+    geel?: number | null;
+    rood?: number | null;
+    laatste_gele_kaart?: string | null;
+  }
+
+  const rijen = await haalAlleRijenOp<SpelerRauw>("spelers", "*");
+
+  return rijen.map((s) => {
+    const voornaam = String(s.voornaam ?? "").trim();
+    const achternaam = String(s.achternaam ?? "").trim();
+    const volledigeNaam = `${voornaam} ${achternaam}`.trim() || "Onbekende speler";
+    const clubId = s.club_id ?? null;
+    const clubNaam = clubId ? clubNamen[clubId] ?? "" : "";
+
+    return {
+      id: s.id,
+      voornaam,
+      achternaam,
+      naam: volledigeNaam,
+      clubId,
+      clubNaam,
+      reeksNaam: String(s.reeks_naam ?? "").trim(),
+      goals: Number.isFinite(Number(s.goals)) ? Math.trunc(Number(s.goals)) : 0,
+      geel: Number.isFinite(Number(s.geel)) ? Math.trunc(Number(s.geel)) : 0,
+      rood: Number.isFinite(Number(s.rood)) ? Math.trunc(Number(s.rood)) : 0,
+      laatsteGeleKaart: String(s.laatste_gele_kaart ?? "").trim(),
+    };
+  });
 }
 
 export function verrijkWedstrijdenVoorReeks(
   reeksId: string,
-  ploegen: SupabasePloeg[],
-  wedstrijden: SupabaseWedstrijdRij[]
-): VerrijkteSupabaseWedstrijd[] {
-  const ploegNaamMap = new Map(ploegen.map((p) => [p.id, p.naam]));
+  ploegen: PloegItem[],
+  wedstrijden: WedstrijdRauw[]
+): VerrijkteWedstrijd[] {
+  const ploegNamen: Record<string, string> = {};
+  for (const p of ploegen) {
+    ploegNamen[p.id] = p.naam;
+  }
 
-  return wedstrijden
+  const gefilterd = wedstrijden
     .filter((w) => w.reeks_id === reeksId)
     .map((w) => {
       const thuisId = w.thuis_ploeg_id ?? w.thuisploeg_id ?? "";
       const uitId = w.uit_ploeg_id ?? w.uitploeg_id ?? "";
-      const thuisNaam = ploegNaamMap.get(thuisId) ?? "Onbekende thuisploeg";
-      const uitNaam = ploegNaamMap.get(uitId) ?? "Onbekende uitploeg";
-
-      const rawThuis =
-        w.thuis_score !== undefined && w.thuis_score !== null ? w.thuis_score : w.goals_thuis;
-      const rawUit =
-        w.uit_score !== undefined && w.uit_score !== null ? w.uit_score : w.goals_uit;
-
-      const ts = parseScoreWaarde(rawThuis);
-      const us = parseScoreWaarde(rawUit);
-
-      const isGespeeld = ts !== null && us !== null;
-      const sd = parseSpeeldagNummer(w.speeldag);
+      const { thuis, uit } = leesScores(w);
+      const isGespeeld = thuis !== null && uit !== null;
+      const sd = parseSpeeldagInfo(w.speeldag);
+      const status =
+        w.status && String(w.status).trim() !== ""
+          ? String(w.status).trim()
+          : isGespeeld
+            ? "gespeeld"
+            : "gepland";
 
       return {
         id: w.id,
@@ -185,177 +292,201 @@ export function verrijkWedstrijdenVoorReeks(
         speeldagNummer: sd.nummer,
         speeldagLabel: sd.label,
         datum: w.datum ?? null,
-        thuis_ploeg_id: thuisId,
-        uit_ploeg_id: uitId,
-        thuisNaam,
-        uitNaam,
-        thuis_score: isGespeeld ? ts : null,
-        uit_score: isGespeeld ? us : null,
+        thuisPloegId: thuisId,
+        uitPloegId: uitId,
+        thuisNaam: ploegNamen[thuisId] ?? "Onbekende ploeg",
+        uitNaam: ploegNamen[uitId] ?? "Onbekende ploeg",
+        thuis_score: thuis,
+        uit_score: uit,
         isGespeeld,
-        status: w.status || (isGespeeld ? "gespeeld" : "gepland"),
+        status,
       };
-    })
-    .sort((a, b) => {
-      if (a.speeldagNummer !== b.speeldagNummer) {
-        return a.speeldagNummer - b.speeldagNummer;
-      }
-      const dA = a.datum ?? "9999-99-99";
-      const dB = b.datum ?? "9999-99-99";
-      if (dA !== dB) return dA.localeCompare(dB);
-      return a.thuisNaam.localeCompare(b.thuisNaam, "nl");
     });
+
+  gefilterd.sort((a, b) => {
+    const sdA = a.speeldagNummer ?? 9999;
+    const sdB = b.speeldagNummer ?? 9999;
+    if (sdA !== sdB) return sdA - sdB;
+    const datA = a.datum ?? "";
+    const datB = b.datum ?? "";
+    if (datA !== datB) return datA.localeCompare(datB);
+    return a.thuisNaam.localeCompare(b.thuisNaam, "nl");
+  });
+
+  return gefilterd;
 }
 
-export function berekenStandEnVormVoorReeks(
+export function berekenStandVoorReeks(
   reeksId: string,
-  ploegen: SupabasePloeg[],
-  wedstrijden: SupabaseWedstrijdRij[],
-  laatsteVormAantal = 5
-): {
-  standen: BerekendeStandRij[];
-  vormPerPloeg: Record<string, VormMatchItem[]>;
-} {
+  ploegen: PloegItem[],
+  wedstrijden: WedstrijdRauw[]
+): StandRij[] {
   const reeksPloegen = ploegen.filter((p) => p.reeks_id === reeksId);
-  const reeksWedstrijden = verrijkWedstrijdenVoorReeks(reeksId, ploegen, wedstrijden);
+  const verrijkt = verrijkWedstrijdenVoorReeks(reeksId, ploegen, wedstrijden);
 
-  interface StatsAcc {
-    ploeg_id: string;
-    ploeg: string;
+  interface WerkStand {
+    ploegId: string;
+    ploegNaam: string;
     gespeeld: number;
-    w: number;
-    gl: number;
-    v: number;
-    dv: number;
-    dt: number;
+    winst: number;
+    gelijk: number;
+    verlies: number;
+    doelpuntenVoor: number;
+    doelpuntenTegen: number;
+    doelsaldo: number;
     punten: number;
-    vorm: VormMatchItem[];
+    vormHistorie: Array<{
+      uitslag: string;
+      resultaat: "W" | "G" | "V";
+      datum: string | null;
+      speeldagNummer: number | null;
+    }>;
   }
 
-  const statsMap = new Map<string, StatsAcc>();
-
+  const kaart: Record<string, WerkStand> = {};
   for (const p of reeksPloegen) {
-    statsMap.set(p.id, {
-      ploeg_id: p.id,
-      ploeg: p.naam,
+    kaart[p.id] = {
+      ploegId: p.id,
+      ploegNaam: p.naam,
       gespeeld: 0,
-      w: 0,
-      gl: 0,
-      v: 0,
-      dv: 0,
-      dt: 0,
+      winst: 0,
+      gelijk: 0,
+      verlies: 0,
+      doelpuntenVoor: 0,
+      doelpuntenTegen: 0,
+      doelsaldo: 0,
       punten: 0,
-      vorm: [],
-    });
+      vormHistorie: [],
+    };
   }
 
-  for (const w of reeksWedstrijden) {
+  for (const w of verrijkt) {
     if (!w.isGespeeld || w.thuis_score === null || w.uit_score === null) {
       continue;
     }
 
-    const thuisStats = statsMap.get(w.thuis_ploeg_id);
-    const uitStats = statsMap.get(w.uit_ploeg_id);
-    if (!thuisStats || !uitStats) continue;
+    if (!kaart[w.thuisPloegId]) {
+      kaart[w.thuisPloegId] = {
+        ploegId: w.thuisPloegId,
+        ploegNaam: w.thuisNaam,
+        gespeeld: 0,
+        winst: 0,
+        gelijk: 0,
+        verlies: 0,
+        doelpuntenVoor: 0,
+        doelpuntenTegen: 0,
+        doelsaldo: 0,
+        punten: 0,
+        vormHistorie: [],
+      };
+    }
 
+    if (!kaart[w.uitPloegId]) {
+      kaart[w.uitPloegId] = {
+        ploegId: w.uitPloegId,
+        ploegNaam: w.uitNaam,
+        gespeeld: 0,
+        winst: 0,
+        gelijk: 0,
+        verlies: 0,
+        doelpuntenVoor: 0,
+        doelpuntenTegen: 0,
+        doelsaldo: 0,
+        punten: 0,
+        vormHistorie: [],
+      };
+    }
+
+    const thuis = kaart[w.thuisPloegId];
+    const uit = kaart[w.uitPloegId];
     const gt = w.thuis_score;
     const gu = w.uit_score;
-    const uitslagTekst = `${gt}-${gu}`;
 
-    thuisStats.gespeeld += 1;
-    thuisStats.dv += gt;
-    thuisStats.dt += gu;
+    thuis.gespeeld += 1;
+    uit.gespeeld += 1;
+    thuis.doelpuntenVoor += gt;
+    thuis.doelpuntenTegen += gu;
+    uit.doelpuntenVoor += gu;
+    uit.doelpuntenTegen += gt;
 
-    uitStats.gespeeld += 1;
-    uitStats.dv += gu;
-    uitStats.dt += gt;
+    let thuisRes: "W" | "G" | "V" = "G";
+    let uitRes: "W" | "G" | "V" = "G";
 
     if (gt > gu) {
-      thuisStats.w += 1;
-      thuisStats.punten += 3;
-      thuisStats.vorm.push({
-        resultaat: "W",
-        thuis: w.thuisNaam,
-        uit: w.uitNaam,
-        uitslag: uitslagTekst,
-      });
-
-      uitStats.v += 1;
-      uitStats.vorm.push({
-        resultaat: "V",
-        thuis: w.thuisNaam,
-        uit: w.uitNaam,
-        uitslag: uitslagTekst,
-      });
+      thuis.winst += 1;
+      thuis.punten += 3;
+      uit.verlies += 1;
+      thuisRes = "W";
+      uitRes = "V";
     } else if (gt < gu) {
-      uitStats.w += 1;
-      uitStats.punten += 3;
-      uitStats.vorm.push({
-        resultaat: "W",
-        thuis: w.thuisNaam,
-        uit: w.uitNaam,
-        uitslag: uitslagTekst,
-      });
-
-      thuisStats.v += 1;
-      thuisStats.vorm.push({
-        resultaat: "V",
-        thuis: w.thuisNaam,
-        uit: w.uitNaam,
-        uitslag: uitslagTekst,
-      });
+      uit.winst += 1;
+      uit.punten += 3;
+      thuis.verlies += 1;
+      thuisRes = "V";
+      uitRes = "W";
     } else {
-      thuisStats.gl += 1;
-      thuisStats.punten += 1;
-      thuisStats.vorm.push({
-        resultaat: "G",
-        thuis: w.thuisNaam,
-        uit: w.uitNaam,
-        uitslag: uitslagTekst,
-      });
-
-      uitStats.gl += 1;
-      uitStats.punten += 1;
-      uitStats.vorm.push({
-        resultaat: "G",
-        thuis: w.thuisNaam,
-        uit: w.uitNaam,
-        uitslag: uitslagTekst,
-      });
+      thuis.gelijk += 1;
+      uit.gelijk += 1;
+      thuis.punten += 1;
+      uit.punten += 1;
+      thuisRes = "G";
+      uitRes = "G";
     }
+
+    thuis.vormHistorie.push({
+      uitslag: `${gt}-${gu}`,
+      resultaat: thuisRes,
+      datum: w.datum,
+      speeldagNummer: w.speeldagNummer,
+    });
+    uit.vormHistorie.push({
+      uitslag: `${gu}-${gt}`,
+      resultaat: uitRes,
+      datum: w.datum,
+      speeldagNummer: w.speeldagNummer,
+    });
   }
 
-  const gesorteerd = Array.from(statsMap.values())
-    .map((acc) => ({
-      ...acc,
-      g: acc.gespeeld,
-      ds: acc.dv - acc.dt,
-    }))
-    .sort((a, b) => {
-      if (b.punten !== a.punten) return b.punten - a.punten;
-      if (b.ds !== a.ds) return b.ds - a.ds;
-      if (b.dv !== a.dv) return b.dv - a.dv;
-      return a.ploeg.localeCompare(b.ploeg, "nl");
+  const rijen: StandRij[] = Object.values(kaart).map((item) => {
+    const vormGesorteerd = [...item.vormHistorie].sort((a, b) => {
+      const sdA = a.speeldagNummer ?? 0;
+      const sdB = b.speeldagNummer ?? 0;
+      if (sdA !== sdB) return sdA - sdB;
+      return (a.datum ?? "").localeCompare(b.datum ?? "");
     });
 
-  const standen: BerekendeStandRij[] = gesorteerd.map((item, idx) => ({
-    rang: idx + 1,
-    ploeg_id: item.ploeg_id,
-    ploeg: item.ploeg,
-    gespeeld: item.gespeeld,
-    g: item.g,
-    w: item.w,
-    gl: item.gl,
-    v: item.v,
-    dv: item.dv,
-    dt: item.dt,
-    ds: item.ds,
-    punten: item.punten,
-  }));
+    return {
+      positie: 0,
+      ploegId: item.ploegId,
+      ploegNaam: item.ploegNaam,
+      gespeeld: item.gespeeld,
+      winst: item.winst,
+      gelijk: item.gelijk,
+      verlies: item.verlies,
+      doelpuntenVoor: item.doelpuntenVoor,
+      doelpuntenTegen: item.doelpuntenTegen,
+      doelsaldo: item.doelpuntenVoor - item.doelpuntenTegen,
+      punten: item.punten,
+      vorm: vormGesorteerd.slice(-5).map((v) => ({
+        uitslag: v.uitslag,
+        resultaat: v.resultaat,
+        datum: v.datum,
+      })),
+    };
+  });
 
-  const vormPerPloeg: Record<string, VormMatchItem[]> = {};
-  for (const item of gesorteerd) {
-    vormPerPloeg[item.ploeg] = item.vorm.slice(-laatsteVormAantal);
-  }
+  rijen.sort((a, b) => {
+    if (b.punten !== a.punten) return b.punten - a.punten;
+    if (b.doelsaldo !== a.doelsaldo) return b.doelsaldo - a.doelsaldo;
+    if (b.doelpuntenVoor !== a.doelpuntenVoor) {
+      return b.doelpuntenVoor - a.doelpuntenVoor;
+    }
+    return a.ploegNaam.localeCompare(b.ploegNaam, "nl");
+  });
 
-  return { standen, vormPerPloeg };
+  rijen.forEach((rij, index) => {
+    rij.positie = index + 1;
+  });
+
+  return rijen;
 }
