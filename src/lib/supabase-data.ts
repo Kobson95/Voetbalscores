@@ -35,8 +35,11 @@ export interface SupabaseWedstrijdRij {
   thuisploeg_id?: string | null;
   uit_ploeg_id?: string | null;
   uitploeg_id?: string | null;
+  thuis_score?: number | null;
+  uit_score?: number | null;
   goals_thuis?: number | null;
   goals_uit?: number | null;
+  status?: string | null;
   created_at?: string | null;
 }
 
@@ -72,9 +75,10 @@ export interface VerrijkteSupabaseWedstrijd {
   uit_ploeg_id: string;
   thuisNaam: string;
   uitNaam: string;
-  goals_thuis: number | null;
-  goals_uit: number | null;
+  thuis_score: number | null;
+  uit_score: number | null;
   isGespeeld: boolean;
+  status: string;
 }
 
 async function fetchAlleRijen<T>(
@@ -142,6 +146,13 @@ function parseSpeeldagNummer(speeldag: string | number | null | undefined): {
   };
 }
 
+function parseScoreWaarde(waarde: unknown): number | null {
+  if (waarde === null || waarde === undefined) return null;
+  if (typeof waarde === "string" && waarde.trim() === "") return null;
+  const n = Number(waarde);
+  return Number.isFinite(n) ? Math.trunc(n) : null;
+}
+
 export function verrijkWedstrijdenVoorReeks(
   reeksId: string,
   ploegen: SupabasePloeg[],
@@ -157,18 +168,13 @@ export function verrijkWedstrijdenVoorReeks(
       const thuisNaam = ploegNaamMap.get(thuisId) ?? "Onbekende thuisploeg";
       const uitNaam = ploegNaamMap.get(uitId) ?? "Onbekende uitploeg";
 
-      const gt =
-        w.goals_thuis === null || w.goals_thuis === undefined || w.goals_thuis === ("" as unknown)
-          ? null
-          : Number(w.goals_thuis);
-      const gu =
-        w.goals_uit === null || w.goals_uit === undefined || w.goals_uit === ("" as unknown)
-          ? null
-          : Number(w.goals_uit);
+      const rawThuis = w.thuis_score !== undefined && w.thuis_score !== null ? w.thuis_score : w.goals_thuis;
+      const rawUit = w.uit_score !== undefined && w.uit_score !== null ? w.uit_score : w.goals_uit;
 
-      const isGespeeld =
-        gt !== null && gu !== null && Number.isFinite(gt) && Number.isFinite(gu);
+      const ts = parseScoreWaarde(rawThuis);
+      const us = parseScoreWaarde(rawUit);
 
+      const isGespeeld = ts !== null && us !== null;
       const sd = parseSpeeldagNummer(w.speeldag);
 
       return {
@@ -181,9 +187,10 @@ export function verrijkWedstrijdenVoorReeks(
         uit_ploeg_id: uitId,
         thuisNaam,
         uitNaam,
-        goals_thuis: isGespeeld ? gt : null,
-        goals_uit: isGespeeld ? gu : null,
+        thuis_score: isGespeeld ? ts : null,
+        uit_score: isGespeeld ? us : null,
         isGespeeld,
+        status: w.status || (isGespeeld ? "gespeeld" : "gepland"),
       };
     })
     .sort((a, b) => {
@@ -240,7 +247,7 @@ export function berekenStandEnVormVoorReeks(
   }
 
   for (const w of reeksWedstrijden) {
-    if (!w.isGespeeld || w.goals_thuis === null || w.goals_uit === null) {
+    if (!w.isGespeeld || w.thuis_score === null || w.uit_score === null) {
       continue;
     }
 
@@ -248,8 +255,8 @@ export function berekenStandEnVormVoorReeks(
     const uitStats = statsMap.get(w.uit_ploeg_id);
     if (!thuisStats || !uitStats) continue;
 
-    const gt = w.goals_thuis;
-    const gu = w.goals_uit;
+    const gt = w.thuis_score;
+    const gu = w.uit_score;
     const uitslagTekst = `${gt}-${gu}`;
 
     thuisStats.gespeeld += 1;

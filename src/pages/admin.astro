@@ -15,13 +15,21 @@
           Testomgeving op <code>supabase-admin</code> gekoppeld aan Supabase
         </p>
       </div>
-      <button
-        id="logout-btn"
-        type="button"
-        style="display:none; padding:0.55rem 0.95rem; border:1px solid #d1d5db; border-radius:8px; background:#fff; color:#111827; font-weight:500; cursor:pointer;"
-      >
-        Uitloggen
-      </button>
+      <div style="display:flex; gap:0.6rem; align-items:center;">
+        <a
+          href="/supabase-overzicht"
+          style="padding:0.55rem 0.9rem; border:1px solid #d1d5db; border-radius:8px; background:#fff; color:#15803d; font-weight:600; text-decoration:none; font-size:0.92rem;"
+        >
+          Standen &amp; wedstrijden
+        </a>
+        <button
+          id="logout-btn"
+          type="button"
+          style="display:none; padding:0.55rem 0.95rem; border:1px solid #d1d5db; border-radius:8px; background:#fff; color:#111827; font-weight:500; cursor:pointer;"
+        >
+          Uitloggen
+        </button>
+      </div>
     </header>
 
     <div
@@ -228,7 +236,7 @@
       <section style="border:1px solid #e5e7eb; border-radius:12px; padding:1.5rem; background:#fff; box-shadow: 0 1px 2px rgba(0,0,0,0.04);">
         <h2 style="margin:0 0 0.35rem; font-size:1.2rem;">Wedstrijden importeren &amp; beheren</h2>
         <p style="margin:0 0 1rem; color:#6b7280; font-size:0.92rem;">
-          Upload of plak wedstrijden met kolommen <code>Speeldag;Reeks;Datum;Thuis;Uit;Goals Thuis;Goals Uit</code> (goals mogen leeg blijven voor nog te spelen matchen).
+          Upload of plak wedstrijden met kolommen <code>Speeldag;Reeks;Datum;Thuis;Uit;Goals Thuis;Goals Uit</code> (scores mogen leeg blijven voor nog te spelen matchen).
         </p>
 
         <div style="display:grid; gap:0.75rem; margin-bottom:1.25rem; padding:1rem; border:1px solid #e5e7eb; border-radius:10px; background:#f9fafb;">
@@ -304,14 +312,14 @@
             id="wedstrijd-goals-thuis"
             type="number"
             min="0"
-            placeholder="Goals thuis"
+            placeholder="Score thuis"
             style="padding:0.6rem 0.7rem; border:1px solid #d1d5db; border-radius:8px; width:115px; font-size:0.95rem;"
           />
           <input
             id="wedstrijd-goals-uit"
             type="number"
             min="0"
-            placeholder="Goals uit"
+            placeholder="Score uit"
             style="padding:0.6rem 0.7rem; border:1px solid #d1d5db; border-radius:8px; width:115px; font-size:0.95rem;"
           />
           <button
@@ -463,8 +471,11 @@
         thuisploeg_id?: string | null;
         uit_ploeg_id?: string | null;
         uitploeg_id?: string | null;
+        thuis_score?: number | null;
+        uit_score?: number | null;
         goals_thuis?: number | null;
         goals_uit?: number | null;
+        status?: string | null;
       }
 
       interface GevalideerdePloegRij {
@@ -883,12 +894,11 @@
           const uitNaam = ploegNamen.get(uitId) ?? "Uitploeg";
           const rNaam = reeksNamen.get(w.reeks_id) ?? "Reeks";
 
-          const heeftScore =
-            w.goals_thuis !== null &&
-            w.goals_thuis !== undefined &&
-            w.goals_uit !== null &&
-            w.goals_uit !== undefined;
-          const scoreTekst = heeftScore ? `${w.goals_thuis} - ${w.goals_uit}` : "nog te spelen";
+          const ts = w.thuis_score !== undefined && w.thuis_score !== null ? w.thuis_score : w.goals_thuis;
+          const us = w.uit_score !== undefined && w.uit_score !== null ? w.uit_score : w.goals_uit;
+
+          const heeftScore = ts !== null && ts !== undefined && us !== null && us !== undefined;
+          const scoreTekst = heeftScore ? `${ts} - ${us}` : "nog te spelen";
 
           const speeldagTekst =
             w.speeldag !== null && w.speeldag !== undefined && String(w.speeldag).trim() !== ""
@@ -1368,10 +1378,13 @@
         opties: {
           thuisKolom: "thuis_ploeg_id" | "thuisploeg_id";
           uitKolom: "uit_ploeg_id" | "uitploeg_id";
+          thuisScoreKolom: "thuis_score" | "goals_thuis";
+          uitScoreKolom: "uit_score" | "goals_uit";
           gebruikSpeeldag: boolean;
           speeldagAlsNummer: boolean;
           gebruikDatum: boolean;
-          gebruikGoals: boolean;
+          gebruikScores: boolean;
+          gebruikStatus: boolean;
         }
       ) {
         return rijen.map((r) => {
@@ -1391,9 +1404,13 @@
           if (opties.gebruikDatum && r.datumIso) {
             obj.datum = r.datumIso;
           }
-          if (opties.gebruikGoals) {
-            if (r.goalsThuis !== null) obj.goals_thuis = r.goalsThuis;
-            if (r.goalsUit !== null) obj.goals_uit = r.goalsUit;
+          const heeftScore = r.goalsThuis !== null && r.goalsUit !== null;
+          if (opties.gebruikScores) {
+            obj[opties.thuisScoreKolom] = r.goalsThuis;
+            obj[opties.uitScoreKolom] = r.goalsUit;
+          }
+          if (opties.gebruikStatus) {
+            obj.status = heeftScore ? "gespeeld" : "gepland";
           }
           return obj;
         });
@@ -1404,19 +1421,25 @@
 
         let thuisKolom: "thuis_ploeg_id" | "thuisploeg_id" = "thuis_ploeg_id";
         let uitKolom: "uit_ploeg_id" | "uitploeg_id" = "uit_ploeg_id";
+        let thuisScoreKolom: "thuis_score" | "goals_thuis" = "thuis_score";
+        let uitScoreKolom: "uit_score" | "goals_uit" = "uit_score";
         let gebruikSpeeldag = true;
         let speeldagAlsNummer = false;
         let gebruikDatum = true;
-        let gebruikGoals = true;
+        let gebruikScores = true;
+        let gebruikStatus = true;
 
-        for (let poging = 0; poging < 8; poging++) {
+        for (let poging = 0; poging < 12; poging++) {
           const payloads = bouwWedstrijdPayloads(rijen, {
             thuisKolom,
             uitKolom,
+            thuisScoreKolom,
+            uitScoreKolom,
             gebruikSpeeldag,
             speeldagAlsNummer,
             gebruikDatum,
-            gebruikGoals,
+            gebruikScores,
+            gebruikStatus,
           });
 
           let batchFout: string | null = null;
@@ -1436,14 +1459,26 @@
             thuisKolom = "thuisploeg_id";
           } else if (msg.includes("uit_ploeg_id") && uitKolom === "uit_ploeg_id") {
             uitKolom = "uitploeg_id";
+          } else if (msg.includes("thuis_score") && thuisScoreKolom === "thuis_score") {
+            thuisScoreKolom = "goals_thuis";
+          } else if (msg.includes("uit_score") && uitScoreKolom === "uit_score") {
+            uitScoreKolom = "goals_uit";
           } else if (msg.includes("speeldag") && msg.includes("integer") && !speeldagAlsNummer) {
             speeldagAlsNummer = true;
           } else if (msg.includes("speeldag") && gebruikSpeeldag) {
             gebruikSpeeldag = false;
           } else if (msg.includes("datum") && gebruikDatum) {
             gebruikDatum = false;
-          } else if ((msg.includes("goals_thuis") || msg.includes("goals_uit")) && gebruikGoals) {
-            gebruikGoals = false;
+          } else if (msg.includes("status") && gebruikStatus) {
+            gebruikStatus = false;
+          } else if (
+            (msg.includes("thuis_score") ||
+              msg.includes("uit_score") ||
+              msg.includes("goals_thuis") ||
+              msg.includes("goals_uit")) &&
+            gebruikScores
+          ) {
+            gebruikScores = false;
           } else {
             throw new Error(`Wedstrijden opslaan mislukt: ${batchFout}`);
           }
@@ -1663,7 +1698,7 @@
         const goalsThuis = parseOptioneelGetal(wedstrijdGoalsThuis.value);
         const goalsUit = parseOptioneelGetal(wedstrijdGoalsUit.value);
         if (Number.isNaN(goalsThuis) || Number.isNaN(goalsUit)) {
-          toonMelding("Vul geldige getallen in voor de goals.", true);
+          toonMelding("Vul geldige getallen in voor de scores.", true);
           return;
         }
 
