@@ -45,8 +45,10 @@ export type ReeksNaam = (typeof REEKSEN)[number];
 
 export const STANDAARD_REEKS: ReeksNaam = "1e Provinciale Antwerpen";
 
-const SHEET_ID = "1eUZ9JYIZjl5_e0GUaM44ADchjd_WrSdUbZvkjKFysjk";
+const SHEET_ID = "1eUZ9JYIZjl5_e0GUaN44ADchjd_WrSdUbZvkjKFysjk";
 const GVIZ_CSV_BASE_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&headers=1`;
+const PUB_CSV_BASE_URL =
+  "https://docs.google.com/spreadsheets/d/e/2PACX-1vRQOLP-AwfMgOE5RF0zNsBJiMveYqEi1iMjK1ZNn_Gz68WNJVF-DlTDTOVAJN15gxElMoFtrDXRVFDm/pub?single=true&output=csv";
 
 export const SHEET_URLS: SheetUrls = {
   ploegen: `${GVIZ_CSV_BASE_URL}&gid=0`,
@@ -54,6 +56,14 @@ export const SHEET_URLS: SheetUrls = {
   kaarten: `${GVIZ_CSV_BASE_URL}&gid=1352217337`,
   topschutters: `${GVIZ_CSV_BASE_URL}&gid=1403965200`,
   homepage: `${GVIZ_CSV_BASE_URL}&gid=1211506140`,
+};
+
+const PUB_FALLBACK_URLS: Record<string, string> = {
+  [SHEET_URLS.ploegen]: `${PUB_CSV_BASE_URL}&gid=0`,
+  [SHEET_URLS.wedstrijden]: `${PUB_CSV_BASE_URL}&gid=498472764`,
+  [SHEET_URLS.kaarten]: `${PUB_CSV_BASE_URL}&gid=1352217337`,
+  [SHEET_URLS.topschutters]: `${PUB_CSV_BASE_URL}&gid=1403965200`,
+  [SHEET_URLS.homepage]: `${PUB_CSV_BASE_URL}&gid=1211506140`,
 };
 
 function slugifyReeksVergelijk(naam: string): string {
@@ -253,9 +263,7 @@ function parseCsvRows(csvText: string): string[][] {
   return rows;
 }
 
-export async function fetchSheetTable(
-  url: string
-): Promise<{ headers: string[]; records: Record<string, string>[] }> {
+async function fetchCsvText(url: string): Promise<string> {
   const separator = url.includes("?") ? "&" : "?";
   const freshUrl = `${url}${separator}_t=${Date.now()}`;
 
@@ -263,7 +271,23 @@ export async function fetchSheetTable(
   if (!response.ok) {
     throw new Error(`Fout bij ophalen CSV (${response.status}): ${url}`);
   }
-  const text = await response.text();
+  return response.text();
+}
+
+export async function fetchSheetTable(
+  url: string
+): Promise<{ headers: string[]; records: Record<string, string>[] }> {
+  let text: string;
+  try {
+    text = await fetchCsvText(url);
+  } catch (err) {
+    const fallbackUrl = PUB_FALLBACK_URLS[url];
+    if (!fallbackUrl) {
+      throw err;
+    }
+    text = await fetchCsvText(fallbackUrl);
+  }
+
   const rows = parseCsvRows(text);
   if (rows.length === 0) {
     return { headers: [], records: [] };
