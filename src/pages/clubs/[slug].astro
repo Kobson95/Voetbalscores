@@ -97,7 +97,6 @@ export async function getStaticPaths() {
   function inferSeizoenJaar(maandIndex: number, nu = new Date()): number {
     const huidigJaar = nu.getFullYear();
     const huidigSeizoenStart = nu.getMonth() >= 6 ? huidigJaar : huidigJaar - 1;
-    // Augustus (7) t/m december (11) horen bij het startjaar van het seizoen; jan (0) t/m jul (6) bij het jaar erna
     return maandIndex >= 7 ? huidigSeizoenStart : huidigSeizoenStart + 1;
   }
 
@@ -576,348 +575,7 @@ const kaartenPubCsvUrl =
     crossorigin=""
   />
 
-  <section class="club-head">
-    <div class="container">
-      <div class="club-hero-card">
-        <div>
-          <div class="club-hero-meta">
-            {clubReeks && <span class="club-reeks-pill">{clubReeks}</span>}
-            {rangschikking !== "—" && (
-              <span class="club-rank-pill">Rangschikking: #{rangschikking}</span>
-            )}
-          </div>
-          <h1>{clubNaam}</h1>
-          <p class="club-address">
-            <span>📍</span>
-            <span>
-              {clubAdres
-                ? clubAdres
-                : clubLat !== null && clubLng !== null
-                  ? `Coördinaten: ${clubLat}, ${clubLng}`
-                  : "Adresgegevens nog niet ingevuld"}
-            </span>
-          </p>
-        </div>
-
-        <div class="club-actions">
-          <a
-            href={routeUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            class="club-btn club-btn--primary"
-          >
-            Route via Google Maps ↗
-          </a>
-          {reeksSlug && (
-            <a
-              href={`/reeksen?reeks=${encodeURIComponent(reeksSlug)}`}
-              class="club-btn"
-            >
-              Bekijk reeks →
-            </a>
-          )}
-          <a href="/" class="club-btn">← Home</a>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="club-section">
-    <div class="container">
-      <div class="stats-grid">
-        <div class="stat-box">
-          <span class="stat-label">Plaats</span>
-          <span class="stat-value">{rangschikking}</span>
-        </div>
-        <div class="stat-box stat-box--highlight">
-          <span class="stat-label">Punten</span>
-          <span class="stat-value">{puntenAantal}</span>
-        </div>
-        <div class="stat-box">
-          <span class="stat-label">Wedstrijden</span>
-          <span class="stat-value">{gespeeldAantal}</span>
-        </div>
-        <div class="stat-box">
-          <span class="stat-label">W - G - V</span>
-          <span class="stat-value">{gewonnenAantal} - {gelijkAantal} - {verlorenAantal}</span>
-        </div>
-        <div class="stat-box">
-          <span class="stat-label">Doelpunten</span>
-          <span class="stat-value">{doelpuntenVoor} : {doelpuntenTegen}</span>
-        </div>
-        <div class="stat-box">
-          <span class="stat-label">Saldo</span>
-          <span class="stat-value">{doelsaldoFormatted}</span>
-        </div>
-      </div>
-
-      <div class="two-col-grid">
-        <div class="panel">
-          <div class="panel-head">
-            <h2>Vorm &amp; nabije wedstrijden</h2>
-            <span class="panel-sub">Laatste 5 gespeeld</span>
-          </div>
-
-          {vormReeks.length > 0 ? (
-            <div class="vorm-row">
-              {vormReeks.map((item) => (
-                <span
-                  class={`vorm-badge vorm-${item.resultaat}`}
-                  title={`${item.thuis} - ${item.uit} (${item.uitslag})`}
-                >
-                  {item.resultaat}
-                </span>
-              ))}
-            </div>
-          ) : (
-            <p class="muted-note" style="margin-bottom: 0.75rem;">
-              Nog geen vormreeks beschikbaar.
-            </p>
-          )}
-
-          {vorigeWedstrijd && (
-            <div class="match-mini">
-              <div>
-                <span class="match-mini-tag">Vorige wedstrijd</span>
-                <div>
-                  <strong>{vorigeWedstrijd.thuis}</strong> — <strong>{vorigeWedstrijd.uit}</strong>
-                </div>
-              </div>
-              {vorigeWedstrijd.gespeeld &&
-                vorigeWedstrijd.goalsThuis !== null &&
-                vorigeWedstrijd.goalsUit !== null && (
-                  <span class="uitslag-pill is-gespeeld">
-                    {vorigeWedstrijd.goalsThuis} - {vorigeWedstrijd.goalsUit}
-                  </span>
-                )}
-            </div>
-          )}
-
-          {volgendeWedstrijd && (
-            <div class="match-mini">
-              <div>
-                <span class="match-mini-tag">Volgende wedstrijd</span>
-                <div>
-                  <strong>{volgendeWedstrijd.thuis}</strong> — <strong>{volgendeWedstrijd.uit}</strong>
-                </div>
-              </div>
-              {volgendeWedstrijd.datum && (
-                <span class="uitslag-pill is-open">{volgendeWedstrijd.datum}</span>
-              )}
-            </div>
-          )}
-        </div>
-
-        <div class="panel">
-          <div class="panel-head">
-            <h2>Terrein &amp; locatie</h2>
-            <span class="panel-sub">Kaartweergave</span>
-          </div>
-
-          <div class="locatie-adres-box">
-            <div>
-              <strong>{clubNaam}</strong>
-              <div class="muted-note">
-                {clubAdres ||
-                  (clubLat !== null && clubLng !== null
-                    ? `${clubLat}, ${clubLng}`
-                    : "Geen exact adres opgegeven")}
-              </div>
-            </div>
-            <a
-              href={routeUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              class="club-btn"
-            >
-              Open route ↗
-            </a>
-          </div>
-
-          {heeftLocatieData ? (
-            <div class="club-map-wrapper">
-              <div id="club-map"></div>
-              <div class="club-map-status" data-map-status>
-                Kaart laden...
-              </div>
-            </div>
-          ) : (
-            <p class="muted-note">
-              Voeg een adres of coördinaten toe voor deze club om een kaartje weer te geven.
-            </p>
-          )}
-        </div>
-      </div>
-
-      <div class="two-col-grid" style="margin-top: 1rem;">
-        <div class="panel">
-          <div class="panel-head">
-            <h2>Topschutters</h2>
-            <span class="panel-sub">{clubTopschutters.length} spelers</span>
-          </div>
-
-          {clubTopschutters.length > 0 ? (
-            <table class="list-table">
-              <thead>
-                <tr>
-                  <th>Speler</th>
-                  <th style="text-align: right;">Goals</th>
-                </tr>
-              </thead>
-              <tbody>
-                {clubTopschutters.map((s) => (
-                  <tr>
-                    <td>
-                      <a href={maakSpelerUrl(s.speler, clubNaam)} class="club-team-link">
-                        {s.speler}
-                      </a>
-                    </td>
-                    <td style="text-align: right;">
-                      <span class="goal-pill">{s.goals}</span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : (
-            <p class="muted-note">Geen topschutters geregistreerd voor deze club.</p>
-          )}
-        </div>
-
-        <div class="panel">
-          <div class="panel-head">
-            <h2>Kaarten</h2>
-            <span class="panel-sub" data-club-kaarten-count>{clubKaarten.length} spelers</span>
-          </div>
-
-          <div data-club-kaarten-container>
-            {clubKaarten.length > 0 ? (
-              <div style="overflow-x: auto;">
-                <table class="list-table">
-                  <thead>
-                    <tr>
-                      <th>Speler</th>
-                      <th>Geel</th>
-                      <th>Rood</th>
-                      <th>Laatste geel</th>
-                    </tr>
-                  </thead>
-                  <tbody data-club-kaarten-body>
-                    {clubKaarten.map((k) => (
-                      <tr>
-                        <td>
-                          <a href={maakSpelerUrl(k.speler, clubNaam)} class="club-team-link">
-                            {k.speler}
-                          </a>
-                        </td>
-                        <td>
-                          <span class="club-kaart-geel">{k.geel}</span>
-                        </td>
-                        <td>
-                          <span class="club-kaart-rood">{k.rood}</span>
-                        </td>
-                        <td>
-                          <span class="club-datum-neutraal">{k.laatsteGeel || "—"}</span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <p class="muted-note" data-club-kaarten-empty>Geen kaarten geregistreerd voor deze club.</p>
-            )}
-          </div>
-        </div>
-      </div>
-
-      <div class="panel">
-        <div class="panel-head">
-          <h2>Alle wedstrijden van {clubNaam}</h2>
-          <span class="panel-sub">{clubWedstrijden.length} wedstrijden</span>
-        </div>
-
-        {clubWedstrijden.length > 0 ? (
-          <div style="overflow-x: auto;">
-            <table class="list-table club-wedstrijden-table">
-              <thead>
-                <tr>
-                  <th>Sp.</th>
-                  <th>Datum</th>
-                  <th>Loc.</th>
-                  <th>Thuis</th>
-                  <th>Uitslag</th>
-                  <th>Uit</th>
-                  <th aria-label="Resultaat">Res.</th>
-                </tr>
-              </thead>
-              <tbody>
-                {clubWedstrijden.map((w) => (
-                  <tr>
-                    <td>{w.speeldag > 0 ? w.speeldag : "—"}</td>
-                    <td class="club-datum-neutraal" title={w.datum || undefined}>
-                      {w.korteDatum}
-                    </td>
-                    <td>
-                      {w.locatieType ? (
-                        <span
-                          class={`club-loc-tag ${w.locatieType === "Thuis" ? "is-thuis" : "is-uit"}`}
-                          title={w.locatieType}
-                        >
-                          <span class="loc-full">{w.locatieType}</span>
-                          <span class="loc-kort">{w.locatieType === "Thuis" ? "T" : "U"}</span>
-                        </span>
-                      ) : (
-                        <span class="club-datum-neutraal">—</span>
-                      )}
-                    </td>
-                    <td class="club-wedstrijd-team">
-                      {w.thuisSlug && w.thuisSlug !== clubSlug ? (
-                        <a href={`/clubs/${encodeURIComponent(w.thuisSlug)}`} class="club-team-link">
-                          {w.thuis}
-                        </a>
-                      ) : (
-                        <strong>{w.thuis}</strong>
-                      )}
-                    </td>
-                    <td>
-                      <span
-                        class={`uitslag-pill ${w.gespeeld ? "is-gespeeld" : "is-open"}`}
-                      >
-                        {w.uitslag}
-                      </span>
-                    </td>
-                    <td class="club-wedstrijd-team">
-                      {w.uitSlug && w.uitSlug !== clubSlug ? (
-                        <a href={`/clubs/${encodeURIComponent(w.uitSlug)}`} class="club-team-link">
-                          {w.uit}
-                        </a>
-                      ) : (
-                        <strong>{w.uit}</strong>
-                      )}
-                    </td>
-                    <td>
-                      {w.uitkomst ? (
-                        <span class={`vorm-badge vorm-badge--sm vorm-${w.uitkomst}`}>
-                          {w.uitkomst}
-                        </span>
-                      ) : (
-                        <span class="club-datum-neutraal">—</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <p class="muted-note">Geen wedstrijden gevonden voor deze club.</p>
-        )}
-      </div>
-    </div>
-  </section>
-
-  <style>
+  <style is:global slot="head">
     .club-head {
       padding: 1.5rem 0 0.85rem;
     }
@@ -1457,6 +1115,347 @@ const kaartenPubCsvUrl =
       }
     }
   </style>
+
+  <section class="club-head">
+    <div class="container">
+      <div class="club-hero-card">
+        <div>
+          <div class="club-hero-meta">
+            {clubReeks && <span class="club-reeks-pill">{clubReeks}</span>}
+            {rangschikking !== "—" && (
+              <span class="club-rank-pill">Rangschikking: #{rangschikking}</span>
+            )}
+          </div>
+          <h1>{clubNaam}</h1>
+          <p class="club-address">
+            <span>📍</span>
+            <span>
+              {clubAdres
+                ? clubAdres
+                : clubLat !== null && clubLng !== null
+                  ? `Coördinaten: ${clubLat}, ${clubLng}`
+                  : "Adresgegevens nog niet ingevuld"}
+            </span>
+          </p>
+        </div>
+
+        <div class="club-actions">
+          <a
+            href={routeUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="club-btn club-btn--primary"
+          >
+            Route via Google Maps ↗
+          </a>
+          {reeksSlug && (
+            <a
+              href={`/reeksen?reeks=${encodeURIComponent(reeksSlug)}`}
+              class="club-btn"
+            >
+              Bekijk reeks →
+            </a>
+          )}
+          <a href="/" class="club-btn">← Home</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="club-section">
+    <div class="container">
+      <div class="stats-grid">
+        <div class="stat-box">
+          <span class="stat-label">Plaats</span>
+          <span class="stat-value">{rangschikking}</span>
+        </div>
+        <div class="stat-box stat-box--highlight">
+          <span class="stat-label">Punten</span>
+          <span class="stat-value">{puntenAantal}</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">Wedstrijden</span>
+          <span class="stat-value">{gespeeldAantal}</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">W - G - V</span>
+          <span class="stat-value">{gewonnenAantal} - {gelijkAantal} - {verlorenAantal}</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">Doelpunten</span>
+          <span class="stat-value">{doelpuntenVoor} : {doelpuntenTegen}</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">Saldo</span>
+          <span class="stat-value">{doelsaldoFormatted}</span>
+        </div>
+      </div>
+
+      <div class="two-col-grid">
+        <div class="panel">
+          <div class="panel-head">
+            <h2>Vorm &amp; nabije wedstrijden</h2>
+            <span class="panel-sub">Laatste 5 gespeeld</span>
+          </div>
+
+          {vormReeks.length > 0 ? (
+            <div class="vorm-row">
+              {vormReeks.map((item) => (
+                <span
+                  class={`vorm-badge vorm-${item.resultaat}`}
+                  title={`${item.thuis} - ${item.uit} (${item.uitslag})`}
+                >
+                  {item.resultaat}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <p class="muted-note" style="margin-bottom: 0.75rem;">
+              Nog geen vormreeks beschikbaar.
+            </p>
+          )}
+
+          {vorigeWedstrijd && (
+            <div class="match-mini">
+              <div>
+                <span class="match-mini-tag">Vorige wedstrijd</span>
+                <div>
+                  <strong>{vorigeWedstrijd.thuis}</strong> — <strong>{vorigeWedstrijd.uit}</strong>
+                </div>
+              </div>
+              {vorigeWedstrijd.gespeeld &&
+                vorigeWedstrijd.goalsThuis !== null &&
+                vorigeWedstrijd.goalsUit !== null && (
+                  <span class="uitslag-pill is-gespeeld">
+                    {vorigeWedstrijd.goalsThuis} - {vorigeWedstrijd.goalsUit}
+                  </span>
+                )}
+            </div>
+          )}
+
+          {volgendeWedstrijd && (
+            <div class="match-mini">
+              <div>
+                <span class="match-mini-tag">Volgende wedstrijd</span>
+                <div>
+                  <strong>{volgendeWedstrijd.thuis}</strong> — <strong>{volgendeWedstrijd.uit}</strong>
+                </div>
+              </div>
+              {volgendeWedstrijd.datum && (
+                <span class="uitslag-pill is-open">{volgendeWedstrijd.datum}</span>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h2>Terrein &amp; locatie</h2>
+            <span class="panel-sub">Kaartweergave</span>
+          </div>
+
+          <div class="locatie-adres-box">
+            <div>
+              <strong>{clubNaam}</strong>
+              <div class="muted-note">
+                {clubAdres ||
+                  (clubLat !== null && clubLng !== null
+                    ? `${clubLat}, ${clubLng}`
+                    : "Geen exact adres opgegeven")}
+              </div>
+            </div>
+            <a
+              href={routeUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="club-btn"
+            >
+              Open route ↗
+            </a>
+          </div>
+
+          {heeftLocatieData ? (
+            <div class="club-map-wrapper">
+              <div id="club-map"></div>
+              <div class="club-map-status" data-map-status>
+                Kaart laden...
+              </div>
+            </div>
+          ) : (
+            <p class="muted-note">
+              Voeg een adres of coördinaten toe voor deze club om een kaartje weer te geven.
+            </p>
+          )}
+        </div>
+      </div>
+
+      <div class="two-col-grid" style="margin-top: 1rem;">
+        <div class="panel">
+          <div class="panel-head">
+            <h2>Topschutters</h2>
+            <span class="panel-sub">{clubTopschutters.length} spelers</span>
+          </div>
+
+          {clubTopschutters.length > 0 ? (
+            <table class="list-table">
+              <thead>
+                <tr>
+                  <th>Speler</th>
+                  <th style="text-align: right;">Goals</th>
+                </tr>
+              </thead>
+              <tbody>
+                {clubTopschutters.map((s) => (
+                  <tr>
+                    <td>
+                      <a href={maakSpelerUrl(s.speler, clubNaam)} class="club-team-link">
+                        {s.speler}
+                      </a>
+                    </td>
+                    <td style="text-align: right;">
+                      <span class="goal-pill">{s.goals}</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p class="muted-note">Geen topschutters geregistreerd voor deze club.</p>
+          )}
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h2>Kaarten</h2>
+            <span class="panel-sub" data-club-kaarten-count>{clubKaarten.length} spelers</span>
+          </div>
+
+          <div data-club-kaarten-container>
+            {clubKaarten.length > 0 ? (
+              <div style="overflow-x: auto;">
+                <table class="list-table">
+                  <thead>
+                    <tr>
+                      <th>Speler</th>
+                      <th>Geel</th>
+                      <th>Rood</th>
+                      <th>Laatste geel</th>
+                    </tr>
+                  </thead>
+                  <tbody data-club-kaarten-body>
+                    {clubKaarten.map((k) => (
+                      <tr>
+                        <td>
+                          <a href={maakSpelerUrl(k.speler, clubNaam)} class="club-team-link">
+                            {k.speler}
+                          </a>
+                        </td>
+                        <td>
+                          <span class="club-kaart-geel">{k.geel}</span>
+                        </td>
+                        <td>
+                          <span class="club-kaart-rood">{k.rood}</span>
+                        </td>
+                        <td>
+                          <span class="club-datum-neutraal">{k.laatsteGeel || "—"}</span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p class="muted-note" data-club-kaarten-empty>Geen kaarten geregistreerd voor deze club.</p>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Alle wedstrijden van {clubNaam}</h2>
+          <span class="panel-sub">{clubWedstrijden.length} wedstrijden</span>
+        </div>
+
+        {clubWedstrijden.length > 0 ? (
+          <div style="overflow-x: auto;">
+            <table class="list-table club-wedstrijden-table">
+              <thead>
+                <tr>
+                  <th>Sp.</th>
+                  <th>Datum</th>
+                  <th>Loc.</th>
+                  <th>Thuis</th>
+                  <th>Uitslag</th>
+                  <th>Uit</th>
+                  <th aria-label="Resultaat">Res.</th>
+                </tr>
+              </thead>
+              <tbody>
+                {clubWedstrijden.map((w) => (
+                  <tr>
+                    <td>{w.speeldag > 0 ? w.speeldag : "—"}</td>
+                    <td class="club-datum-neutraal" title={w.datum || undefined}>
+                      {w.korteDatum}
+                    </td>
+                    <td>
+                      {w.locatieType ? (
+                        <span
+                          class={`club-loc-tag ${w.locatieType === "Thuis" ? "is-thuis" : "is-uit"}`}
+                          title={w.locatieType}
+                        >
+                          <span class="loc-full">{w.locatieType}</span>
+                          <span class="loc-kort">{w.locatieType === "Thuis" ? "T" : "U"}</span>
+                        </span>
+                      ) : (
+                        <span class="club-datum-neutraal">—</span>
+                      )}
+                    </td>
+                    <td class="club-wedstrijd-team">
+                      {w.thuisSlug && w.thuisSlug !== clubSlug ? (
+                        <a href={`/clubs/${encodeURIComponent(w.thuisSlug)}`} class="club-team-link">
+                          {w.thuis}
+                        </a>
+                      ) : (
+                        <strong>{w.thuis}</strong>
+                      )}
+                    </td>
+                    <td>
+                      <span
+                        class={`uitslag-pill ${w.gespeeld ? "is-gespeeld" : "is-open"}`}
+                      >
+                        {w.uitslag}
+                      </span>
+                    </td>
+                    <td class="club-wedstrijd-team">
+                      {w.uitSlug && w.uitSlug !== clubSlug ? (
+                        <a href={`/clubs/${encodeURIComponent(w.uitSlug)}`} class="club-team-link">
+                          {w.uit}
+                        </a>
+                      ) : (
+                        <strong>{w.uit}</strong>
+                      )}
+                    </td>
+                    <td>
+                      {w.uitkomst ? (
+                        <span class={`vorm-badge vorm-badge--sm vorm-${w.uitkomst}`}>
+                          {w.uitkomst}
+                        </span>
+                      ) : (
+                        <span class="club-datum-neutraal">—</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p class="muted-note">Geen wedstrijden gevonden voor deze club.</p>
+        )}
+      </div>
+    </div>
+  </section>
 
   <script
     is:inline
