@@ -168,8 +168,10 @@ export function verrijkWedstrijdenVoorReeks(
       const thuisNaam = ploegNaamMap.get(thuisId) ?? "Onbekende thuisploeg";
       const uitNaam = ploegNaamMap.get(uitId) ?? "Onbekende uitploeg";
 
-      const rawThuis = w.thuis_score !== undefined && w.thuis_score !== null ? w.thuis_score : w.goals_thuis;
-      const rawUit = w.uit_score !== undefined && w.uit_score !== null ? w.uit_score : w.goals_uit;
+      const rawThuis =
+        w.thuis_score !== undefined && w.thuis_score !== null ? w.thuis_score : w.goals_thuis;
+      const rawUit =
+        w.uit_score !== undefined && w.uit_score !== null ? w.uit_score : w.goals_uit;
 
       const ts = parseScoreWaarde(rawThuis);
       const us = parseScoreWaarde(rawUit);
