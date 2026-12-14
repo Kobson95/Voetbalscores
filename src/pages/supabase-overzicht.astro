@@ -1,0 +1,223 @@
+---
+---
+
+<html lang="nl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Standen & Wedstrijden (Supabase) — Voetbalscores</title>
+  </head>
+  <body style="font-family: system-ui, sans-serif; max-width: 1020px; margin: 2rem auto; padding: 0 1rem; color: #111827; background: #f9fafb;">
+    <header style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem; margin-bottom:1.5rem;">
+      <div>
+        <h1 style="margin:0; font-size:1.7rem;">Standen &amp; Wedstrijden uit Supabase</h1>
+        <p style="margin:0.25rem 0 0; color:#6b7280; font-size:0.95rem;">
+          Live berekend op <code>supabase-admin</code> — <code>main</code> blijft ongewijzigd.
+        </p>
+      </div>
+      <a href="/admin" style="color:#15803d; font-weight:600; text-decoration:none;">← Terug naar /admin</a>
+    </header>
+
+    <div style="display:flex; gap:0.75rem; flex-wrap:wrap; align-items:center; margin-bottom:1.25rem; background:#fff; padding:1rem; border:1px solid #e5e7eb; border-radius:12px;">
+      <label for="reeks-kiezer" style="font-weight:600; font-size:0.95rem;">Reeks:</label>
+      <select
+        id="reeks-kiezer"
+        style="padding:0.55rem 0.8rem; border:1px solid #d1d5db; border-radius:8px; min-width:260px; font-size:0.95rem; background:#fff;"
+      >
+        <option value="">Laden...</option>
+      </select>
+
+      <label for="speeldag-kiezer" style="font-weight:600; font-size:0.95rem;">Speeldag:</label>
+      <select
+        id="speeldag-kiezer"
+        style="padding:0.55rem 0.8rem; border:1px solid #d1d5db; border-radius:8px; min-width:180px; font-size:0.95rem; background:#fff;"
+      >
+        <option value="">Alle speeldagen</option>
+      </select>
+
+      <span id="samenvatting-badge" style="margin-left:auto; font-size:0.9rem; color:#4b5563;"></span>
+    </div>
+
+    <p id="fout-melding" style="color:#dc2626; font-weight:600;"></p>
+
+    <section style="background:#fff; border:1px solid #e5e7eb; border-radius:12px; padding:1.25rem; margin-bottom:1.5rem; overflow-x:auto;">
+      <h2 style="margin:0 0 0.85rem; font-size:1.2rem;">Klassement</h2>
+      <table style="width:100%; border-collapse:collapse; font-size:0.92rem;">
+        <thead>
+          <tr style="border-bottom:2px solid #e5e7eb; text-align:left; color:#374151;">
+            <th style="padding:0.5rem;">#</th>
+            <th style="padding:0.5rem;">Ploeg</th>
+            <th style="padding:0.5rem; text-align:right;">G</th>
+            <th style="padding:0.5rem; text-align:right;">W</th>
+            <th style="padding:0.5rem; text-align:right;">GL</th>
+            <th style="padding:0.5rem; text-align:right;">V</th>
+            <th style="padding:0.5rem; text-align:right;">DV</th>
+            <th style="padding:0.5rem; text-align:right;">DT</th>
+            <th style="padding:0.5rem; text-align:right;">DS</th>
+            <th style="padding:0.5rem; text-align:right;">Ptn</th>
+            <th style="padding:0.5rem;">Vorm</th>
+          </tr>
+        </thead>
+        <tbody id="stand-tbody"></tbody>
+      </table>
+    </section>
+
+    <section style="background:#fff; border:1px solid #e5e7eb; border-radius:12px; padding:1.25rem;">
+      <h2 style="margin:0 0 0.85rem; font-size:1.2rem;">Wedstrijden</h2>
+      <ul id="wedstrijden-ul" style="margin:0; padding-left:1.25rem; display:grid; gap:0.4rem; font-size:0.92rem;"></ul>
+    </section>
+
+    <script>
+      import {
+        berekenStandEnVormVoorReeks,
+        laadSupabaseCompetitieData,
+        verrijkWedstrijdenVoorReeks,
+        type SupabasePloeg,
+        type SupabaseReeks,
+        type SupabaseWedstrijdRij,
+      } from "../lib/supabase-data";
+
+      const reeksKiezer = document.getElementById("reeks-kiezer") as HTMLSelectElement;
+      const speeldagKiezer = document.getElementById("speeldag-kiezer") as HTMLSelectElement;
+      const samenvattingBadge = document.getElementById("samenvatting-badge") as HTMLSpanElement;
+      const foutMelding = document.getElementById("fout-melding") as HTMLParagraphElement;
+      const standTbody = document.getElementById("stand-tbody") as HTMLTableSectionElement;
+      const wedstrijdenUl = document.getElementById("wedstrijden-ul") as HTMLUListElement;
+
+      let reeksenData: SupabaseReeks[] = [];
+      let ploegenData: SupabasePloeg[] = [];
+      let wedstrijdenData: SupabaseWedstrijdRij[] = [];
+
+      function vulSpeeldagen(reeksId: string) {
+        const vorige = speeldagKiezer.value;
+        const matchen = verrijkWedstrijdenVoorReeks(reeksId, ploegenData, wedstrijdenData);
+        const uniekeSpeeldagen = Array.from(
+          new Set(matchen.map((m) => m.speeldagNummer).filter((n) => n > 0))
+        ).sort((a, b) => a - b);
+
+        speeldagKiezer.innerHTML = '<option value="">Alle speeldagen</option>';
+        for (const sd of uniekeSpeeldagen) {
+          const opt = document.createElement("option");
+          opt.value = String(sd);
+          opt.textContent = `Speeldag ${sd}`;
+          speeldagKiezer.appendChild(opt);
+        }
+
+        if (vorige && uniekeSpeeldagen.includes(Number(vorige))) {
+          speeldagKiezer.value = vorige;
+        } else {
+          speeldagKiezer.value = "";
+        }
+      }
+
+      function renderReeks() {
+        const reeksId = reeksKiezer.value;
+        standTbody.innerHTML = "";
+        wedstrijdenUl.innerHTML = "";
+        if (!reeksId) return;
+
+        const { standen, vormPerPloeg } = berekenStandEnVormVoorReeks(
+          reeksId,
+          ploegenData,
+          wedstrijdenData,
+          5
+        );
+
+        for (const rij of standen) {
+          const tr = document.createElement("tr");
+          tr.style.borderBottom = "1px solid #f3f4f6";
+          const dsTekst = rij.ds > 0 ? `+${rij.ds}` : String(rij.ds);
+          const vormItems = vormPerPloeg[rij.ploeg] ?? [];
+          const vormTekst =
+            vormItems.length > 0
+              ? vormItems.map((v) => `${v.resultaat} (${v.uitslag})`).join("  ")
+              : "—";
+
+          tr.innerHTML = `
+            <td style="padding:0.5rem; font-weight:600;">${rij.rang}</td>
+            <td style="padding:0.5rem; font-weight:600;">${rij.ploeg}</td>
+            <td style="padding:0.5rem; text-align:right;">${rij.gespeeld}</td>
+            <td style="padding:0.5rem; text-align:right;">${rij.w}</td>
+            <td style="padding:0.5rem; text-align:right;">${rij.gl}</td>
+            <td style="padding:0.5rem; text-align:right;">${rij.v}</td>
+            <td style="padding:0.5rem; text-align:right;">${rij.dv}</td>
+            <td style="padding:0.5rem; text-align:right;">${rij.dt}</td>
+            <td style="padding:0.5rem; text-align:right;">${dsTekst}</td>
+            <td style="padding:0.5rem; text-align:right; font-weight:700;">${rij.punten}</td>
+            <td style="padding:0.5rem; color:#4b5563; font-size:0.84rem;">${vormTekst}</td>
+          `;
+          standTbody.appendChild(tr);
+        }
+
+        const alleWedstrijden = verrijkWedstrijdenVoorReeks(
+          reeksId,
+          ploegenData,
+          wedstrijdenData
+        );
+        const gekozenSpeeldag = speeldagKiezer.value ? Number(speeldagKiezer.value) : null;
+        const zichtbareWedstrijden =
+          gekozenSpeeldag !== null
+            ? alleWedstrijden.filter((w) => w.speeldagNummer === gekozenSpeeldag)
+            : alleWedstrijden;
+
+        const gespeeldCount = alleWedstrijden.filter((w) => w.isGespeeld).length;
+        samenvattingBadge.textContent = `${standen.length} ploegen • ${alleWedstrijden.length} wedstrijden (${gespeeldCount} gespeeld)`;
+
+        if (zichtbareWedstrijden.length === 0) {
+          const li = document.createElement("li");
+          li.textContent = "Geen wedstrijden gevonden voor deze selectie.";
+          wedstrijdenUl.appendChild(li);
+          return;
+        }
+
+        for (const w of zichtbareWedstrijden) {
+          const score =
+            w.isGespeeld && w.goals_thuis !== null && w.goals_uit !== null
+              ? `<strong>${w.goals_thuis} - ${w.goals_uit}</strong>`
+              : `<span style="color:#6b7280;">nog te spelen</span>`;
+          const meta = [w.speeldagLabel, w.datum ?? ""].filter(Boolean).join(" • ");
+          const li = document.createElement("li");
+          li.innerHTML = `${w.thuisNaam} ${score} ${w.uitNaam} <span style="color:#6b7280;">(${meta})</span>`;
+          wedstrijdenUl.appendChild(li);
+        }
+      }
+
+      async function init() {
+        foutMelding.textContent = "";
+        try {
+          const data = await laadSupabaseCompetitieData();
+          reeksenData = data.reeksen;
+          ploegenData = data.ploegen;
+          wedstrijdenData = data.wedstrijden;
+
+          reeksKiezer.innerHTML = "";
+          for (const r of reeksenData) {
+            const opt = document.createElement("option");
+            opt.value = r.id;
+            opt.textContent = r.naam;
+            reeksKiezer.appendChild(opt);
+          }
+
+          if (reeksenData.length > 0) {
+            reeksKiezer.value = reeksenData[0].id;
+            vulSpeeldagen(reeksenData[0].id);
+            renderReeks();
+          }
+        } catch (err) {
+          foutMelding.textContent = err instanceof Error ? err.message : String(err);
+        }
+      }
+
+      reeksKiezer.addEventListener("change", () => {
+        vulSpeeldagen(reeksKiezer.value);
+        renderReeks();
+      });
+
+      speeldagKiezer.addEventListener("change", () => {
+        renderReeks();
+      });
+
+      void init();
+    </script>
+  </body>
+</html>
