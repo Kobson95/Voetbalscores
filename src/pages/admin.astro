@@ -7,7 +7,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Admin — Voetbalscores</title>
   </head>
-  <body style="font-family: system-ui, sans-serif; max-width: 860px; margin: 2rem auto; padding: 0 1rem; color: #111827; background: #f9fafb;">
+  <body style="font-family: system-ui, sans-serif; max-width: 920px; margin: 2rem auto; padding: 0 1rem; color: #111827; background: #f9fafb;">
     <header style="display:flex; justify-content:space-between; align-items:center; gap:1rem; margin-bottom:1.5rem;">
       <div>
         <h1 style="margin:0; font-size:1.75rem;">Voetbalscores Admin</h1>
@@ -79,6 +79,9 @@
 
     <!-- Admin-dashboard -->
     <div id="dashboard-section" style="display:none; gap:1.5rem;">
+      <p id="dashboard-msg" style="margin:0; min-height:1.25rem; font-size:0.95rem; font-weight:600;"></p>
+
+      <!-- Seizoenen -->
       <section style="border:1px solid #e5e7eb; border-radius:12px; padding:1.5rem; background:#fff; box-shadow: 0 1px 2px rgba(0,0,0,0.04);">
         <p id="user-info" style="margin:0 0 1.25rem; color:#374151; font-size:0.95rem;"></p>
 
@@ -135,9 +138,95 @@
         <ul id="reeksen-lijst" style="padding-left:1.25rem; margin:0; display:grid; gap:0.35rem;"></ul>
       </section>
 
+      <!-- Ploegen (CSV Bulk-import + Enkel toevoegen) -->
+      <section style="border:1px solid #e5e7eb; border-radius:12px; padding:1.5rem; background:#fff; box-shadow: 0 1px 2px rgba(0,0,0,0.04);">
+        <h2 style="margin:0 0 0.35rem; font-size:1.2rem;">Ploegen importeren (CSV / bulk)</h2>
+        <p style="margin:0 0 1rem; color:#6b7280; font-size:0.92rem;">
+          Upload <code>Map1.csv</code> (kolommen <code>Reeks;Ploeg</code>) of plak de regels. Ontbrekende clubs worden automatisch aangemaakt en gekoppeld.
+        </p>
+
+        <div style="display:grid; gap:0.75rem; margin-bottom:1.25rem; padding:1rem; border:1px solid #e5e7eb; border-radius:10px; background:#f9fafb;">
+          <div style="display:flex; gap:0.75rem; flex-wrap:wrap; align-items:center;">
+            <input
+              id="csv-file-input"
+              type="file"
+              accept=".csv,.txt,text/csv"
+              style="font-size:0.92rem;"
+            />
+            <button
+              id="csv-check-btn"
+              type="button"
+              style="padding:0.55rem 0.95rem; border:1px solid #d1d5db; border-radius:8px; background:#fff; color:#111827; font-weight:600; font-size:0.92rem; cursor:pointer;"
+            >
+              Controleer tekst/CSV
+            </button>
+            <button
+              id="csv-import-btn"
+              type="button"
+              disabled
+              style="padding:0.55rem 1.05rem; border:0; border-radius:8px; background:#16a34a; color:#fff; font-weight:600; font-size:0.92rem; cursor:pointer; opacity:0.55;"
+            >
+              Importeer clubs &amp; ploegen in Supabase
+            </button>
+          </div>
+
+          <textarea
+            id="csv-text-input"
+            rows="6"
+            placeholder="Reeks;Ploeg&#10;1e Provinciale Antwerpen;KFC Zwarte Leeuw A&#10;1e Provinciale Antwerpen;K. Witgoor Sport A"
+            style="width:100%; box-sizing:border-box; padding:0.65rem 0.8rem; border:1px solid #d1d5db; border-radius:8px; font-family: ui-monospace, monospace; font-size:0.88rem; background:#fff;"
+          ></textarea>
+
+          <div id="csv-preview-box" style="font-size:0.92rem; color:#374151;"></div>
+        </div>
+
+        <h3 style="margin:0 0 0.65rem; font-size:1.05rem;">Losse ploeg toevoegen</h3>
+        <form id="ploeg-form" style="display:flex; gap:0.6rem; flex-wrap:wrap; align-items:center; margin-bottom:1.25rem;">
+          <select
+            id="ploeg-reeks"
+            required
+            style="padding:0.6rem 0.8rem; border:1px solid #d1d5db; border-radius:8px; min-width:210px; font-size:0.95rem; background:#fff;"
+          >
+            <option value="">Kies een reeks...</option>
+          </select>
+          <select
+            id="ploeg-club"
+            required
+            style="padding:0.6rem 0.8rem; border:1px solid #d1d5db; border-radius:8px; min-width:210px; font-size:0.95rem; background:#fff;"
+          >
+            <option value="">Kies een club...</option>
+          </select>
+          <input
+            id="ploeg-naam"
+            type="text"
+            required
+            placeholder="bv. KFC Zwarte Leeuw A"
+            style="padding:0.6rem 0.8rem; border:1px solid #d1d5db; border-radius:8px; min-width:210px; font-size:0.95rem;"
+          />
+          <button
+            type="submit"
+            style="padding:0.6rem 1.05rem; border:0; border-radius:8px; background:#16a34a; color:#fff; font-weight:600; font-size:0.95rem; cursor:pointer;"
+          >
+            Ploeg toevoegen
+          </button>
+        </form>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.6rem; margin-bottom:0.75rem;">
+          <strong id="ploegen-teller" style="font-size:0.95rem;">Ploegen (0)</strong>
+          <select
+            id="ploegen-filter-reeks"
+            style="padding:0.45rem 0.75rem; border:1px solid #d1d5db; border-radius:8px; font-size:0.9rem; background:#fff;"
+          >
+            <option value="">Alle reeksen tonen</option>
+          </select>
+        </div>
+
+        <ul id="ploegen-lijst" style="padding-left:1.25rem; margin:0; display:grid; gap:0.35rem; max-height:360px; overflow-y:auto;"></ul>
+      </section>
+
       <!-- Clubs -->
       <section style="border:1px solid #e5e7eb; border-radius:12px; padding:1.5rem; background:#fff; box-shadow: 0 1px 2px rgba(0,0,0,0.04);">
-        <h2 style="margin:0 0 0.75rem; font-size:1.2rem;">Clubs</h2>
+        <h2 id="clubs-titel" style="margin:0 0 0.75rem; font-size:1.2rem;">Clubs (0)</h2>
         <form id="club-form" style="display:flex; gap:0.6rem; flex-wrap:wrap; align-items:center; margin-bottom:1rem;">
           <input
             id="club-naam"
@@ -160,10 +249,8 @@
           </button>
         </form>
 
-        <ul id="clubs-lijst" style="padding-left:1.25rem; margin:0; display:grid; gap:0.35rem;"></ul>
+        <ul id="clubs-lijst" style="padding-left:1.25rem; margin:0; display:grid; gap:0.35rem; max-height:320px; overflow-y:auto;"></ul>
       </section>
-
-      <p id="dashboard-msg" style="margin:0; min-height:1.25rem; font-size:0.95rem; font-weight:500;"></p>
     </div>
 
     <script>
@@ -190,7 +277,22 @@
       const reeksNaam = document.getElementById("reeks-naam") as HTMLInputElement;
       const reeksenLijst = document.getElementById("reeksen-lijst") as HTMLUListElement;
 
+      const csvFileInput = document.getElementById("csv-file-input") as HTMLInputElement;
+      const csvTextInput = document.getElementById("csv-text-input") as HTMLTextAreaElement;
+      const csvCheckBtn = document.getElementById("csv-check-btn") as HTMLButtonElement;
+      const csvImportBtn = document.getElementById("csv-import-btn") as HTMLButtonElement;
+      const csvPreviewBox = document.getElementById("csv-preview-box") as HTMLDivElement;
+
+      const ploegForm = document.getElementById("ploeg-form") as HTMLFormElement;
+      const ploegReeks = document.getElementById("ploeg-reeks") as HTMLSelectElement;
+      const ploegClub = document.getElementById("ploeg-club") as HTMLSelectElement;
+      const ploegNaam = document.getElementById("ploeg-naam") as HTMLInputElement;
+      const ploegenTeller = document.getElementById("ploegen-teller") as HTMLElement;
+      const ploegenFilterReeks = document.getElementById("ploegen-filter-reeks") as HTMLSelectElement;
+      const ploegenLijst = document.getElementById("ploegen-lijst") as HTMLUListElement;
+
       const clubForm = document.getElementById("club-form") as HTMLFormElement;
+      const clubsTitel = document.getElementById("clubs-titel") as HTMLHeadingElement;
       const clubNaam = document.getElementById("club-naam") as HTMLInputElement;
       const clubSlug = document.getElementById("club-slug") as HTMLInputElement;
       const clubsLijst = document.getElementById("clubs-lijst") as HTMLUListElement;
@@ -203,7 +305,40 @@
         is_actief: boolean;
       }
 
+      interface ReeksRij {
+        id: string;
+        naam: string;
+        slug: string | null;
+        seizoen_id: string;
+      }
+
+      interface ClubRij {
+        id: string;
+        naam: string;
+        slug: string | null;
+      }
+
+      interface PloegRij {
+        id: string;
+        naam: string;
+        reeks_id: string;
+        club_id: string;
+      }
+
+      interface GevalideerdeImportRij {
+        reeksId: string;
+        reeksNaam: string;
+        ploegNaam: string;
+        ploegSlug: string;
+        clubNaam: string;
+        clubSlug: string;
+      }
+
       let seizoenenCache: SeizoenRij[] = [];
+      let reeksenCache: ReeksRij[] = [];
+      let clubsCache: ClubRij[] = [];
+      let ploegenCache: PloegRij[] = [];
+      let gevalideerdeRijen: GevalideerdeImportRij[] = [];
 
       function toonMelding(tekst: string, isFout = false) {
         dashboardMsg.style.color = isFout ? "#dc2626" : "#15803d";
@@ -211,13 +346,17 @@
       }
 
       function maakSlug(waarde: string): string {
-        return waarde
+        return String(waarde || "")
           .toLowerCase()
           .trim()
           .normalize("NFD")
           .replace(/[\u0300-\u036f]/g, "")
           .replace(/[^a-z0-9]+/g, "-")
           .replace(/^-+|-+$/g, "");
+      }
+
+      function leidClubNaamAf(ploegNaamWaarde: string): string {
+        return ploegNaamWaarde.trim().replace(/\s+[A-Z]$/, "").trim();
       }
 
       function vulSeizoenSelect() {
@@ -240,6 +379,54 @@
           if (actieve) {
             reeksSeizoen.value = actieve.id;
           }
+        }
+      }
+
+      function vulReeksSelects() {
+        const vorigePloegReeks = ploegReeks.value;
+        const vorigeFilterReeks = ploegenFilterReeks.value;
+
+        ploegReeks.innerHTML = '<option value="">Kies een reeks...</option>';
+        ploegenFilterReeks.innerHTML = '<option value="">Alle reeksen tonen</option>';
+
+        const seizoenNamen = new Map(seizoenenCache.map((s) => [s.id, s.naam]));
+
+        for (const reeks of reeksenCache) {
+          const seizoenLabel = seizoenNamen.get(reeks.seizoen_id);
+          const tekst = seizoenLabel ? `${reeks.naam} (${seizoenLabel})` : reeks.naam;
+
+          const opt1 = document.createElement("option");
+          opt1.value = reeks.id;
+          opt1.textContent = tekst;
+          ploegReeks.appendChild(opt1);
+
+          const opt2 = document.createElement("option");
+          opt2.value = reeks.id;
+          opt2.textContent = tekst;
+          ploegenFilterReeks.appendChild(opt2);
+        }
+
+        if (vorigePloegReeks && reeksenCache.some((r) => r.id === vorigePloegReeks)) {
+          ploegReeks.value = vorigePloegReeks;
+        }
+        if (vorigeFilterReeks && reeksenCache.some((r) => r.id === vorigeFilterReeks)) {
+          ploegenFilterReeks.value = vorigeFilterReeks;
+        }
+      }
+
+      function vulClubSelect() {
+        const vorigeWaarde = ploegClub.value;
+        ploegClub.innerHTML = '<option value="">Kies een club...</option>';
+
+        for (const club of clubsCache) {
+          const optie = document.createElement("option");
+          optie.value = club.id;
+          optie.textContent = club.naam;
+          ploegClub.appendChild(optie);
+        }
+
+        if (vorigeWaarde && clubsCache.some((c) => c.id === vorigeWaarde)) {
+          ploegClub.value = vorigeWaarde;
         }
       }
 
@@ -282,35 +469,34 @@
         const { data, error } = await supabase
           .from("reeksen")
           .select("id, naam, slug, seizoen_id")
-          .order("created_at", { ascending: false });
+          .order("naam", { ascending: true });
 
         if (error) {
           toonMelding(`Kon reeksen niet laden: ${error.message}`, true);
           return;
         }
 
-        const seizoenNamen = new Map<string, string>();
-        for (const s of seizoenenCache) {
-          seizoenNamen.set(s.id, s.naam);
-        }
+        reeksenCache = (data ?? []) as ReeksRij[];
+        const seizoenNamen = new Map(seizoenenCache.map((s) => [s.id, s.naam]));
 
         reeksenLijst.innerHTML = "";
-        if (!data || data.length === 0) {
+        if (reeksenCache.length === 0) {
           const li = document.createElement("li");
           li.textContent = "Nog geen reeksen toegevoegd.";
           reeksenLijst.appendChild(li);
-          return;
+        } else {
+          for (const reeks of reeksenCache) {
+            const seizoenLabel = seizoenNamen.get(reeks.seizoen_id);
+            const slugLabel = reeks.slug ? ` [${reeks.slug}]` : "";
+            const li = document.createElement("li");
+            li.textContent = seizoenLabel
+              ? `${reeks.naam} — ${seizoenLabel}${slugLabel}`
+              : `${reeks.naam}${slugLabel}`;
+            reeksenLijst.appendChild(li);
+          }
         }
 
-        for (const reeks of data) {
-          const seizoenLabel = seizoenNamen.get(reeks.seizoen_id);
-          const slugLabel = reeks.slug ? ` [${reeks.slug}]` : "";
-          const li = document.createElement("li");
-          li.textContent = seizoenLabel
-            ? `${reeks.naam} — ${seizoenLabel}${slugLabel}`
-            : `${reeks.naam}${slugLabel}`;
-          reeksenLijst.appendChild(li);
-        }
+        vulReeksSelects();
       }
 
       async function laadClubs() {
@@ -326,25 +512,330 @@
           return;
         }
 
+        clubsCache = (data ?? []) as ClubRij[];
+        clubsTitel.textContent = `Clubs (${clubsCache.length})`;
         clubsLijst.innerHTML = "";
-        if (!data || data.length === 0) {
+
+        if (clubsCache.length === 0) {
           const li = document.createElement("li");
           li.textContent = "Nog geen clubs toegevoegd.";
           clubsLijst.appendChild(li);
+        } else {
+          for (const club of clubsCache) {
+            const li = document.createElement("li");
+            li.textContent = club.slug ? `${club.naam} (${club.slug})` : club.naam;
+            clubsLijst.appendChild(li);
+          }
+        }
+
+        vulClubSelect();
+      }
+
+      function tekenPloegenLijst() {
+        const filterReeksId = ploegenFilterReeks.value;
+        const gefilterd = filterReeksId
+          ? ploegenCache.filter((p) => p.reeks_id === filterReeksId)
+          : ploegenCache;
+
+        ploegenTeller.textContent = filterReeksId
+          ? `Ploegen (${gefilterd.length} van ${ploegenCache.length})`
+          : `Ploegen (${ploegenCache.length})`;
+
+        ploegenLijst.innerHTML = "";
+        if (gefilterd.length === 0) {
+          const li = document.createElement("li");
+          li.textContent = "Nog geen ploegen in deze selectie.";
+          ploegenLijst.appendChild(li);
           return;
         }
 
-        for (const club of data) {
+        const reeksNamen = new Map(reeksenCache.map((r) => [r.id, r.naam]));
+        const clubNamen = new Map(clubsCache.map((c) => [c.id, c.naam]));
+
+        for (const ploeg of gefilterd) {
+          const rNaam = reeksNamen.get(ploeg.reeks_id) ?? "Onbekende reeks";
+          const cNaam = clubNamen.get(ploeg.club_id) ?? "Onbekende club";
           const li = document.createElement("li");
-          li.textContent = club.slug ? `${club.naam} (${club.slug})` : club.naam;
-          clubsLijst.appendChild(li);
+          li.textContent = `${ploeg.naam} — ${rNaam} (club: ${cNaam})`;
+          ploegenLijst.appendChild(li);
         }
+      }
+
+      async function laadPloegen() {
+        if (!supabase) return;
+
+        const { data, error } = await supabase
+          .from("ploegen")
+          .select("id, naam, reeks_id, club_id")
+          .order("naam", { ascending: true });
+
+        if (error) {
+          toonMelding(`Kon ploegen niet laden: ${error.message}`, true);
+          return;
+        }
+
+        ploegenCache = (data ?? []) as PloegRij[];
+        tekenPloegenLijst();
       }
 
       async function laadAlleGegevens() {
         await laadSeizoenen();
         await laadReeksen();
         await laadClubs();
+        await laadPloegen();
+      }
+
+      function controleerCsvTekst() {
+        gevalideerdeRijen = [];
+        csvImportBtn.disabled = true;
+        csvImportBtn.style.opacity = "0.55";
+
+        const ruw = csvTextInput.value.replace(/^\uFEFF/, "").trim();
+        if (!ruw) {
+          csvPreviewBox.style.color = "#6b7280";
+          csvPreviewBox.textContent = "Kies eerst een CSV-bestand of plak regels in het vak hierboven.";
+          return;
+        }
+
+        const regels = ruw
+          .split(/\r?\n/)
+          .map((r) => r.trim())
+          .filter((r) => r.length > 0);
+
+        const reeksLookup = new Map<string, ReeksRij>();
+        const actieveSeizoenIds = new Set(
+          seizoenenCache.filter((s) => s.is_actief).map((s) => s.id)
+        );
+
+        for (const reeks of reeksenCache) {
+          const sleutel = maakSlug(reeks.slug || reeks.naam);
+          const bestaand = reeksLookup.get(sleutel);
+          if (!bestaand || actieveSeizoenIds.has(reeks.seizoen_id)) {
+            reeksLookup.set(sleutel, reeks);
+          }
+        }
+
+        const fouten: string[] = [];
+        const uniekeClubSlugs = new Set<string>();
+        const gezienePloegSleutels = new Set<string>();
+
+        regels.forEach((regel, idx) => {
+          const scheiding = regel.includes(";") ? ";" : ",";
+          const delen = regel.split(scheiding).map((d) => d.trim().replace(/^"|"$/g, ""));
+
+          if (delen.length < 2) {
+            fouten.push(`Regel ${idx + 1}: geen scheidingsteken (; of ,) gevonden ("${regel}").`);
+            return;
+          }
+
+          const kolom1 = delen[0];
+          const kolom2 = delen[1];
+
+          // Sla kopregel over
+          if (
+            idx === 0 &&
+            kolom1.toLowerCase() === "reeks" &&
+            ["ploeg", "team", "naam"].includes(kolom2.toLowerCase())
+          ) {
+            return;
+          }
+
+          if (!kolom1 || !kolom2) {
+            fouten.push(`Regel ${idx + 1}: lege reeks- of ploegnaam.`);
+            return;
+          }
+
+          const reeksSleutel = maakSlug(kolom1);
+          const gekoppeldeReeks = reeksLookup.get(reeksSleutel);
+          if (!gekoppeldeReeks) {
+            fouten.push(`Regel ${idx + 1}: reeks "${kolom1}" niet gevonden in Supabase.`);
+            return;
+          }
+
+          const ploegSlug = maakSlug(kolom2);
+          const uniekPloegKey = `${gekoppeldeReeks.id}::${ploegSlug}`;
+          if (gezienePloegSleutels.has(uniekPloegKey)) {
+            return;
+          }
+          gezienePloegSleutels.add(uniekPloegKey);
+
+          const clubNaamAfgeleid = leidClubNaamAf(kolom2);
+          const clubSlugAfgeleid = maakSlug(clubNaamAfgeleid);
+          uniekeClubSlugs.add(clubSlugAfgeleid);
+
+          gevalideerdeRijen.push({
+            reeksId: gekoppeldeReeks.id,
+            reeksNaam: gekoppeldeReeks.naam,
+            ploegNaam: kolom2,
+            ploegSlug,
+            clubNaam: clubNaamAfgeleid,
+            clubSlug: clubSlugAfgeleid,
+          });
+        });
+
+        if (fouten.length > 0) {
+          csvPreviewBox.style.color = "#dc2626";
+          const voorbeelden = fouten.slice(0, 6).join(" | ");
+          csvPreviewBox.textContent = `${fouten.length} probleem/problemen gevonden: ${voorbeelden}`;
+          gevalideerdeRijen = [];
+          return;
+        }
+
+        if (gevalideerdeRijen.length === 0) {
+          csvPreviewBox.style.color = "#dc2626";
+          csvPreviewBox.textContent = "Geen geldige ploegregels gevonden.";
+          return;
+        }
+
+        const gekoppeldeReeksenAantal = new Set(gevalideerdeRijen.map((r) => r.reeksId)).size;
+        csvPreviewBox.style.color = "#15803d";
+        csvPreviewBox.textContent = `Controle geslaagd: ${gevalideerdeRijen.length} ploegen herkend • ${gekoppeldeReeksenAantal} reeksen gekoppeld • ${uniekeClubSlugs.size} unieke clubs • 0 fouten.`;
+
+        csvImportBtn.disabled = false;
+        csvImportBtn.style.opacity = "1";
+      }
+
+      async function voerBulkImportUit() {
+        if (!supabase || gevalideerdeRijen.length === 0) return;
+
+        csvImportBtn.disabled = true;
+        csvImportBtn.textContent = "Bezig met importeren...";
+        toonMelding("");
+
+        try {
+          // 1. Bestaande clubs ophalen en ontbrekende clubs toevoegen
+          const { data: bestaandeClubsData, error: clubsLeesFout } = await supabase
+            .from("clubs")
+            .select("id, naam, slug");
+
+          if (clubsLeesFout) {
+            throw new Error(`Clubs ophalen mislukt: ${clubsLeesFout.message}`);
+          }
+
+          const clubIdPerSlug = new Map<string, string>();
+          for (const c of bestaandeClubsData ?? []) {
+            const s = maakSlug(c.slug || c.naam);
+            if (s) clubIdPerSlug.set(s, c.id);
+          }
+
+          const nieuweClubsMap = new Map<string, { naam: string; slug: string }>();
+          for (const rij of gevalideerdeRijen) {
+            if (!clubIdPerSlug.has(rij.clubSlug) && !nieuweClubsMap.has(rij.clubSlug)) {
+              nieuweClubsMap.set(rij.clubSlug, {
+                naam: rij.clubNaam,
+                slug: rij.clubSlug,
+              });
+            }
+          }
+
+          const nieuweClubs = Array.from(nieuweClubsMap.values());
+          for (let i = 0; i < nieuweClubs.length; i += 50) {
+            const batch = nieuweClubs.slice(i, i + 50);
+            const { error } = await supabase.from("clubs").insert(batch);
+            if (error) {
+              throw new Error(`Clubs opslaan mislukt: ${error.message}`);
+            }
+          }
+
+          // 2. Alle clubs opnieuw ophalen zodat elk club_id exact bekend is
+          const { data: alleClubsData, error: clubsHerleesFout } = await supabase
+            .from("clubs")
+            .select("id, naam, slug");
+
+          if (clubsHerleesFout) {
+            throw new Error(`Clubs herladen mislukt: ${clubsHerleesFout.message}`);
+          }
+
+          clubIdPerSlug.clear();
+          for (const c of alleClubsData ?? []) {
+            const s = maakSlug(c.slug || c.naam);
+            if (s) clubIdPerSlug.set(s, c.id);
+          }
+
+          // 3. Bestaande ploegen ophalen zodat dubbele import nooit dubbels maakt
+          const { data: bestaandePloegenData, error: ploegenLeesFout } = await supabase
+            .from("ploegen")
+            .select("id, naam, reeks_id");
+
+          if (ploegenLeesFout) {
+            throw new Error(`Ploegen ophalen mislukt: ${ploegenLeesFout.message}`);
+          }
+
+          const bestaandePloegKeys = new Set<string>();
+          for (const p of bestaandePloegenData ?? []) {
+            bestaandePloegKeys.add(`${p.reeks_id}::${maakSlug(p.naam)}`);
+          }
+
+          const teInsertPloegen = gevalideerdeRijen
+            .filter((r) => !bestaandePloegKeys.has(`${r.reeksId}::${r.ploegSlug}`))
+            .map((r) => {
+              const clubId = clubIdPerSlug.get(r.clubSlug);
+              if (!clubId) {
+                throw new Error(`Geen club-ID gevonden voor "${r.clubNaam}" (${r.clubSlug}).`);
+              }
+              return {
+                reeks_id: r.reeksId,
+                club_id: clubId,
+                naam: r.ploegNaam,
+                slug: r.ploegSlug,
+              };
+            });
+
+          let gebruikSlugOpPloegen = true;
+
+          for (let i = 0; i < teInsertPloegen.length; i += 50) {
+            const batchMetSlug = teInsertPloegen.slice(i, i + 50);
+            const payload = gebruikSlugOpPloegen
+              ? batchMetSlug
+              : batchMetSlug.map(({ reeks_id, club_id, naam }) => ({
+                  reeks_id,
+                  club_id,
+                  naam,
+                }));
+
+            const { error } = await supabase.from("ploegen").insert(payload);
+
+            if (error) {
+              if (
+                gebruikSlugOpPloegen &&
+                error.message.toLowerCase().includes("slug") &&
+                (error.message.toLowerCase().includes("schema cache") ||
+                  error.message.toLowerCase().includes("does not exist"))
+              ) {
+                gebruikSlugOpPloegen = false;
+                const retryPayload = batchMetSlug.map(({ reeks_id, club_id, naam }) => ({
+                  reeks_id,
+                  club_id,
+                  naam,
+                }));
+                const { error: retryError } = await supabase
+                  .from("ploegen")
+                  .insert(retryPayload);
+                if (retryError) {
+                  throw new Error(`Ploegen opslaan mislukt: ${retryError.message}`);
+                }
+              } else {
+                throw new Error(`Ploegen opslaan mislukt: ${error.message}`);
+              }
+            }
+          }
+
+          await laadClubs();
+          await laadPloegen();
+
+          toonMelding(
+            `Import geslaagd! ${nieuweClubs.length} nieuwe clubs en ${teInsertPloegen.length} nieuwe ploegen opgeslagen in Supabase.`
+          );
+          csvPreviewBox.style.color = "#15803d";
+          csvPreviewBox.textContent = `Voltooid: ${nieuweClubs.length} clubs en ${teInsertPloegen.length} ploegen toegevoegd.`;
+        } catch (err) {
+          const boodschap = err instanceof Error ? err.message : String(err);
+          toonMelding(boodschap, true);
+        } finally {
+          csvImportBtn.disabled = false;
+          csvImportBtn.style.opacity = "1";
+          csvImportBtn.textContent = "Importeer clubs & ploegen in Supabase";
+        }
       }
 
       async function werkSchermBij() {
@@ -470,6 +961,50 @@
         await laadReeksen();
       });
 
+      ploegForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        toonMelding("");
+        if (!supabase) return;
+
+        const reeksId = ploegReeks.value;
+        const clubId = ploegClub.value;
+        const naam = ploegNaam.value.trim();
+        if (!reeksId || !clubId || !naam) return;
+
+        const slug = maakSlug(naam);
+        const { error } = await supabase.from("ploegen").insert({
+          reeks_id: reeksId,
+          club_id: clubId,
+          naam,
+          slug,
+        });
+
+        if (error) {
+          if (
+            error.message.toLowerCase().includes("slug") &&
+            (error.message.toLowerCase().includes("schema cache") ||
+              error.message.toLowerCase().includes("does not exist"))
+          ) {
+            const { error: retryError } = await supabase.from("ploegen").insert({
+              reeks_id: reeksId,
+              club_id: clubId,
+              naam,
+            });
+            if (retryError) {
+              toonMelding(`Ploeg opslaan mislukt: ${retryError.message}`, true);
+              return;
+            }
+          } else {
+            toonMelding(`Ploeg opslaan mislukt: ${error.message}`, true);
+            return;
+          }
+        }
+
+        ploegNaam.value = "";
+        toonMelding(`Ploeg "${naam}" is toegevoegd.`);
+        await laadPloegen();
+      });
+
       clubForm.addEventListener("submit", async (event) => {
         event.preventDefault();
         toonMelding("");
@@ -494,6 +1029,26 @@
         clubSlug.value = "";
         toonMelding(`Club "${naam}" is toegevoegd.`);
         await laadClubs();
+      });
+
+      csvFileInput.addEventListener("change", async () => {
+        const bestand = csvFileInput.files?.[0];
+        if (!bestand) return;
+        const tekst = await bestand.text();
+        csvTextInput.value = tekst;
+        controleerCsvTekst();
+      });
+
+      csvCheckBtn.addEventListener("click", () => {
+        controleerCsvTekst();
+      });
+
+      csvImportBtn.addEventListener("click", () => {
+        void voerBulkImportUit();
+      });
+
+      ploegenFilterReeks.addEventListener("change", () => {
+        tekenPloegenLijst();
       });
 
       supabase?.auth.onAuthStateChange(() => {
