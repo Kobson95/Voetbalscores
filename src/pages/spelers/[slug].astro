@@ -14,6 +14,13 @@ interface Props {
 }
 
 export async function getStaticPaths() {
+  // Tijdelijke rem voor preview-builds (zoals supabase-admin):
+  // voorkomt dat elke test-deploy duizenden statische spelerpagina's bouwt en opslag vreet.
+  // Op productie (main) blijft alles gewoon normaal werken.
+  if (process.env.VERCEL_ENV === "preview") {
+    return [];
+  }
+
   const data = await loadVoetbalscoresData();
   const profielen = bouwAlleSpelersProfielen(data);
 
