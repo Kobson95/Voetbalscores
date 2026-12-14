@@ -78,7 +78,7 @@
     </section>
 
     <!-- Admin-dashboard -->
-    <div id="dashboard-section" style="display:none; display:grid; gap:1.5rem;">
+    <div id="dashboard-section" style="display:none; gap:1.5rem;">
       <section style="border:1px solid #e5e7eb; border-radius:12px; padding:1.5rem; background:#fff; box-shadow: 0 1px 2px rgba(0,0,0,0.04);">
         <p id="user-info" style="margin:0 0 1.25rem; color:#374151; font-size:0.95rem;"></p>
 
@@ -121,7 +121,7 @@
             id="reeks-naam"
             type="text"
             required
-            placeholder="bv. 1e Provinciale A"
+            placeholder="bv. 1e Provinciale Antwerpen"
             style="padding:0.6rem 0.8rem; border:1px solid #d1d5db; border-radius:8px; min-width:220px; font-size:0.95rem;"
           />
           <button
@@ -281,7 +281,7 @@
 
         const { data, error } = await supabase
           .from("reeksen")
-          .select("id, naam, seizoen_id")
+          .select("id, naam, slug, seizoen_id")
           .order("created_at", { ascending: false });
 
         if (error) {
@@ -304,8 +304,11 @@
 
         for (const reeks of data) {
           const seizoenLabel = seizoenNamen.get(reeks.seizoen_id);
+          const slugLabel = reeks.slug ? ` [${reeks.slug}]` : "";
           const li = document.createElement("li");
-          li.textContent = seizoenLabel ? `${reeks.naam} — ${seizoenLabel}` : reeks.naam;
+          li.textContent = seizoenLabel
+            ? `${reeks.naam} — ${seizoenLabel}${slugLabel}`
+            : `${reeks.naam}${slugLabel}`;
           reeksenLijst.appendChild(li);
         }
       }
@@ -449,9 +452,12 @@
         const naam = reeksNaam.value.trim();
         if (!seizoenId || !naam) return;
 
+        const slug = maakSlug(naam);
+
         const { error } = await supabase.from("reeksen").insert({
           seizoen_id: seizoenId,
           naam,
+          slug,
         });
 
         if (error) {
