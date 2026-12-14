@@ -256,7 +256,10 @@ function parseCsvRows(csvText: string): string[][] {
 export async function fetchSheetTable(
   url: string
 ): Promise<{ headers: string[]; records: Record<string, string>[] }> {
-  const response = await fetch(url);
+  const separator = url.includes("?") ? "&" : "?";
+  const freshUrl = `${url}${separator}_t=${Date.now()}`;
+
+  const response = await fetch(freshUrl, { cache: "no-store" });
   if (!response.ok) {
     throw new Error(`Fout bij ophalen CSV (${response.status}): ${url}`);
   }
