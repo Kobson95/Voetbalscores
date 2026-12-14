@@ -45,7 +45,7 @@ export type ReeksNaam = (typeof REEKSEN)[number];
 
 export const STANDAARD_REEKS: ReeksNaam = "1e Provinciale Antwerpen";
 
-const SHEET_ID = "1eUZ9JYIZjl5_e0GUaN44ADchjd_WrSdUbZvkjKFysjk";
+const SHEET_ID = "1eUZ9JYIZjl5_e0GUaM44ADchjd_WrSdUbZvkjKFysjk";
 const GVIZ_CSV_BASE_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&headers=1`;
 
 export const SHEET_URLS: SheetUrls = {
