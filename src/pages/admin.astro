@@ -1,0 +1,268 @@
+---
+---
+
+<html lang="nl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Admin — Voetbalscores</title>
+  </head>
+  <body style="font-family: system-ui, sans-serif; max-width: 780px; margin: 2rem auto; padding: 0 1rem; color: #111827; background: #f9fafb;">
+    <header style="display:flex; justify-content:space-between; align-items:center; gap:1rem; margin-bottom:1.5rem;">
+      <div>
+        <h1 style="margin:0; font-size:1.75rem;">Voetbalscores Admin</h1>
+        <p style="margin:0.25rem 0 0; color:#6b7280; font-size:0.95rem;">
+          Testomgeving op <code>supabase-admin</code> gekoppeld aan Supabase
+        </p>
+      </div>
+      <button
+        id="logout-btn"
+        type="button"
+        style="display:none; padding:0.55rem 0.95rem; border:1px solid #d1d5db; border-radius:8px; background:#fff; color:#111827; font-weight:500; cursor:pointer;"
+      >
+        Uitloggen
+      </button>
+    </header>
+
+    <div
+      id="status-banner"
+      style="padding:0.8rem 1rem; border-radius:8px; background:#f3f4f6; color:#374151; margin-bottom:1.5rem; font-size:0.92rem;"
+    >
+      Verbinding met Supabase controleren...
+    </div>
+
+    <!-- Inlogscherm -->
+    <section
+      id="login-section"
+      style="border:1px solid #e5e7eb; border-radius:12px; padding:1.5rem; background:#fff; box-shadow: 0 1px 2px rgba(0,0,0,0.04);"
+    >
+      <h2 style="margin-top:0; font-size:1.25rem;">Beheerderslogin</h2>
+      <p style="color:#6b7280; margin-top:0; font-size:0.95rem;">
+        Log in met het account dat je in Supabase Authentication hebt aangemaakt.
+      </p>
+
+      <form id="login-form" style="display:grid; gap:1rem; max-width:420px;">
+        <label style="display:grid; gap:0.35rem; font-size:0.92rem; font-weight:500;">
+          <span>E-mailadres</span>
+          <input
+            id="login-email"
+            type="email"
+            required
+            autocomplete="email"
+            placeholder="admin@voetbalscores.be"
+            style="padding:0.65rem 0.8rem; border:1px solid #d1d5db; border-radius:8px; font-size:1rem;"
+          />
+        </label>
+
+        <label style="display:grid; gap:0.35rem; font-size:0.92rem; font-weight:500;">
+          <span>Wachtwoord</span>
+          <input
+            id="login-password"
+            type="password"
+            required
+            autocomplete="current-password"
+            style="padding:0.65rem 0.8rem; border:1px solid #d1d5db; border-radius:8px; font-size:1rem;"
+          />
+        </label>
+
+        <button
+          id="login-submit"
+          type="submit"
+          style="padding:0.7rem 1.1rem; border:0; border-radius:8px; background:#16a34a; color:#fff; font-weight:600; font-size:1rem; cursor:pointer;"
+        >
+          Inloggen
+        </button>
+      </form>
+
+      <p id="login-error" style="color:#dc2626; margin:0.85rem 0 0; min-height:1.25rem; font-size:0.92rem;"></p>
+    </section>
+
+    <!-- Admin-dashboard -->
+    <section
+      id="dashboard-section"
+      style="display:none; border:1px solid #e5e7eb; border-radius:12px; padding:1.5rem; background:#fff; box-shadow: 0 1px 2px rgba(0,0,0,0.04);"
+    >
+      <p id="user-info" style="margin:0 0 1.25rem; color:#374151; font-size:0.95rem;"></p>
+
+      <h2 style="margin:0 0 0.75rem; font-size:1.2rem;">Seizoenen</h2>
+      <form id="seizoen-form" style="display:flex; gap:0.6rem; flex-wrap:wrap; align-items:center; margin-bottom:1.25rem;">
+        <input
+          id="seizoen-naam"
+          type="text"
+          required
+          placeholder="bv. 2026-2027"
+          style="padding:0.6rem 0.8rem; border:1px solid #d1d5db; border-radius:8px; min-width:200px; font-size:0.95rem;"
+        />
+        <label style="display:flex; align-items:center; gap:0.4rem; font-size:0.92rem; color:#374151;">
+          <input id="seizoen-actief" type="checkbox" checked />
+          Actief seizoen
+        </label>
+        <button
+          type="submit"
+          style="padding:0.6rem 1.05rem; border:0; border-radius:8px; background:#16a34a; color:#fff; font-weight:600; font-size:0.95rem; cursor:pointer;"
+        >
+          Seizoen opslaan
+        </button>
+      </form>
+
+      <ul id="seizoenen-lijst" style="padding-left:1.25rem; margin:0; display:grid; gap:0.4rem;"></ul>
+      <p id="dashboard-msg" style="margin:0.9rem 0 0; min-height:1.25rem; font-size:0.92rem;"></p>
+    </section>
+
+    <script>
+      import { supabase, hasSupabaseConfig } from "../lib/supabase";
+
+      const statusBanner = document.getElementById("status-banner") as HTMLDivElement;
+      const loginSection = document.getElementById("login-section") as HTMLElement;
+      const dashboardSection = document.getElementById("dashboard-section") as HTMLElement;
+      const loginForm = document.getElementById("login-form") as HTMLFormElement;
+      const loginEmail = document.getElementById("login-email") as HTMLInputElement;
+      const loginPassword = document.getElementById("login-password") as HTMLInputElement;
+      const loginSubmit = document.getElementById("login-submit") as HTMLButtonElement;
+      const loginError = document.getElementById("login-error") as HTMLParagraphElement;
+      const logoutBtn = document.getElementById("logout-btn") as HTMLButtonElement;
+      const userInfo = document.getElementById("user-info") as HTMLParagraphElement;
+      const seizoenForm = document.getElementById("seizoen-form") as HTMLFormElement;
+      const seizoenNaam = document.getElementById("seizoen-naam") as HTMLInputElement;
+      const seizoenActief = document.getElementById("seizoen-actief") as HTMLInputElement;
+      const seizoenenLijst = document.getElementById("seizoenen-lijst") as HTMLUListElement;
+      const dashboardMsg = document.getElementById("dashboard-msg") as HTMLParagraphElement;
+
+      function toonMelding(tekst: string, isFout = false) {
+        dashboardMsg.style.color = isFout ? "#dc2626" : "#15803d";
+        dashboardMsg.textContent = tekst;
+      }
+
+      async function laadSeizoenen() {
+        if (!supabase) return;
+
+        const { data, error } = await supabase
+          .from("seizoenen")
+          .select("id, naam, is_actief")
+          .order("created_at", { ascending: false });
+
+        if (error) {
+          toonMelding(`Kon seizoenen niet laden: ${error.message}`, true);
+          return;
+        }
+
+        seizoenenLijst.innerHTML = "";
+        if (!data || data.length === 0) {
+          const li = document.createElement("li");
+          li.textContent = "Nog geen seizoenen toegevoegd.";
+          seizoenenLijst.appendChild(li);
+          return;
+        }
+
+        for (const seizoen of data) {
+          const li = document.createElement("li");
+          li.textContent = seizoen.is_actief
+            ? `${seizoen.naam} (actief)`
+            : seizoen.naam;
+          seizoenenLijst.appendChild(li);
+        }
+      }
+
+      async function werkSchermBij() {
+        if (!hasSupabaseConfig || !supabase) {
+          statusBanner.style.background = "#fef2f2";
+          statusBanner.style.color = "#991b1b";
+          statusBanner.textContent =
+            "Supabase-variabelen ontbreken. Controleer PUBLIC_SUPABASE_URL en PUBLIC_SUPABASE_PUBLISHABLE_KEY.";
+          loginSection.style.display = "none";
+          dashboardSection.style.display = "none";
+          logoutBtn.style.display = "none";
+          return;
+        }
+
+        const { data, error } = await supabase.auth.getSession();
+        if (error) {
+          statusBanner.style.background = "#fef2f2";
+          statusBanner.style.color = "#991b1b";
+          statusBanner.textContent = `Sessiecontrole mislukt: ${error.message}`;
+          return;
+        }
+
+        const user = data.session?.user;
+        if (user) {
+          statusBanner.style.background = "#f0fdf4";
+          statusBanner.style.color = "#166534";
+          statusBanner.textContent = "Verbonden met Supabase — ingelogd als beheerder.";
+          loginSection.style.display = "none";
+          dashboardSection.style.display = "block";
+          logoutBtn.style.display = "inline-block";
+          userInfo.textContent = `Ingelogd als: ${user.email ?? "beheerder"}`;
+          await laadSeizoenen();
+        } else {
+          statusBanner.style.background = "#eff6ff";
+          statusBanner.style.color = "#1e40af";
+          statusBanner.textContent = "Verbonden met Supabase — log in om het nieuwe seizoen te beheren.";
+          loginSection.style.display = "block";
+          dashboardSection.style.display = "none";
+          logoutBtn.style.display = "none";
+        }
+      }
+
+      loginForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        loginError.textContent = "";
+        if (!supabase) return;
+
+        loginSubmit.disabled = true;
+        loginSubmit.textContent = "Bezig met inloggen...";
+
+        const { error } = await supabase.auth.signInWithPassword({
+          email: loginEmail.value.trim(),
+          password: loginPassword.value,
+        });
+
+        loginSubmit.disabled = false;
+        loginSubmit.textContent = "Inloggen";
+
+        if (error) {
+          loginError.textContent = `Inloggen mislukt: ${error.message}`;
+          return;
+        }
+
+        loginPassword.value = "";
+        await werkSchermBij();
+      });
+
+      logoutBtn.addEventListener("click", async () => {
+        if (!supabase) return;
+        await supabase.auth.signOut();
+        toonMelding("");
+        await werkSchermBij();
+      });
+
+      seizoenForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        toonMelding("");
+        if (!supabase) return;
+
+        const naam = seizoenNaam.value.trim();
+        if (!naam) return;
+
+        const { error } = await supabase.from("seizoenen").insert({
+          naam,
+          is_actief: seizoenActief.checked,
+        });
+
+        if (error) {
+          toonMelding(`Seizoen opslaan mislukt: ${error.message}`, true);
+          return;
+        }
+
+        seizoenNaam.value = "";
+        toonMelding(`Seizoen "${naam}" is opgeslagen.`);
+        await laadSeizoenen();
+      });
+
+      supabase?.auth.onAuthStateChange(() => {
+        void werkSchermBij();
+      });
+
+      void werkSchermBij();
+    </script>
+  </body>
+</html>
