@@ -343,6 +343,92 @@
         <ul id="wedstrijden-lijst" style="padding-left:1.25rem; margin:0; display:grid; gap:0.35rem; max-height:340px; overflow-y:auto;"></ul>
       </section>
 
+      <!-- Topschutters importeren (CSV) -->
+      <section style="border:1px solid #e5e7eb; border-radius:12px; padding:1.5rem; background:#fff; box-shadow: 0 1px 2px rgba(0,0,0,0.04);">
+        <h2 style="margin:0 0 0.35rem; font-size:1.2rem;">Topschutters importeren (CSV)</h2>
+        <p style="margin:0 0 1rem; color:#6b7280; font-size:0.92rem;">
+          Upload of plak <code>topschutters_import_klaar.csv</code> met kolommen <code>Reeks;Ploeg;Speler;Doelpunten</code>. Spelers en clubs worden automatisch gekoppeld of aangemaakt.
+        </p>
+
+        <div style="display:grid; gap:0.75rem; padding:1rem; border:1px solid #e5e7eb; border-radius:10px; background:#f9fafb;">
+          <div style="display:flex; gap:0.75rem; flex-wrap:wrap; align-items:center;">
+            <input
+              id="topschutters-csv-file"
+              type="file"
+              accept=".csv,.txt,text/csv"
+              style="font-size:0.92rem;"
+            />
+            <button
+              id="topschutters-csv-check-btn"
+              type="button"
+              style="padding:0.55rem 0.95rem; border:1px solid #d1d5db; border-radius:8px; background:#fff; color:#111827; font-weight:600; font-size:0.92rem; cursor:pointer;"
+            >
+              Controleer topschutters-CSV
+            </button>
+            <button
+              id="topschutters-csv-import-btn"
+              type="button"
+              disabled
+              style="padding:0.55rem 1.05rem; border:0; border-radius:8px; background:#16a34a; color:#fff; font-weight:600; font-size:0.92rem; cursor:pointer; opacity:0.55;"
+            >
+              Importeer topschutters in Supabase
+            </button>
+          </div>
+
+          <textarea
+            id="topschutters-csv-text"
+            rows="5"
+            placeholder="Reeks;Ploeg;Speler;Doelpunten&#10;1e Provinciale Antwerpen;KFC Zwarte Leeuw A;Budts Maro;1"
+            style="width:100%; box-sizing:border-box; padding:0.65rem 0.8rem; border:1px solid #d1d5db; border-radius:8px; font-family: ui-monospace, monospace; font-size:0.88rem; background:#fff;"
+          ></textarea>
+
+          <div id="topschutters-csv-preview" style="font-size:0.92rem; color:#374151;"></div>
+        </div>
+      </section>
+
+      <!-- Kaarten importeren (CSV) -->
+      <section style="border:1px solid #e5e7eb; border-radius:12px; padding:1.5rem; background:#fff; box-shadow: 0 1px 2px rgba(0,0,0,0.04);">
+        <h2 style="margin:0 0 0.35rem; font-size:1.2rem;">Kaarten importeren (CSV)</h2>
+        <p style="margin:0 0 1rem; color:#6b7280; font-size:0.92rem;">
+          Upload of plak <code>kaarten_import_klaar.csv</code> met kolommen <code>Reeks;Speler;Ploeg;Geel;Rood;Laatste Gele Kaart</code>. Spelers en clubs worden automatisch gekoppeld of aangemaakt.
+        </p>
+
+        <div style="display:grid; gap:0.75rem; padding:1rem; border:1px solid #e5e7eb; border-radius:10px; background:#f9fafb;">
+          <div style="display:flex; gap:0.75rem; flex-wrap:wrap; align-items:center;">
+            <input
+              id="kaarten-csv-file"
+              type="file"
+              accept=".csv,.txt,text/csv"
+              style="font-size:0.92rem;"
+            />
+            <button
+              id="kaarten-csv-check-btn"
+              type="button"
+              style="padding:0.55rem 0.95rem; border:1px solid #d1d5db; border-radius:8px; background:#fff; color:#111827; font-weight:600; font-size:0.92rem; cursor:pointer;"
+            >
+              Controleer kaarten-CSV
+            </button>
+            <button
+              id="kaarten-csv-import-btn"
+              type="button"
+              disabled
+              style="padding:0.55rem 1.05rem; border:0; border-radius:8px; background:#16a34a; color:#fff; font-weight:600; font-size:0.92rem; cursor:pointer; opacity:0.55;"
+            >
+              Importeer kaarten in Supabase
+            </button>
+          </div>
+
+          <textarea
+            id="kaarten-csv-text"
+            rows="5"
+            placeholder="Reeks;Speler;Ploeg;Geel;Rood;Laatste Gele Kaart&#10;1e Provinciale Antwerpen;Budts Maro;KFC Zwarte Leeuw A;2;1;12-dec"
+            style="width:100%; box-sizing:border-box; padding:0.65rem 0.8rem; border:1px solid #d1d5db; border-radius:8px; font-family: ui-monospace, monospace; font-size:0.88rem; background:#fff;"
+          ></textarea>
+
+          <div id="kaarten-csv-preview" style="font-size:0.92rem; color:#374151;"></div>
+        </div>
+      </section>
+
       <!-- Clubs -->
       <section style="border:1px solid #e5e7eb; border-radius:12px; padding:1.5rem; background:#fff; box-shadow: 0 1px 2px rgba(0,0,0,0.04);">
         <h2 id="clubs-titel" style="margin:0 0 0.75rem; font-size:1.2rem;">Clubs (0)</h2>
@@ -415,6 +501,18 @@
       const wedstrijdenCsvCheckBtn = document.getElementById("wedstrijden-csv-check-btn") as HTMLButtonElement;
       const wedstrijdenCsvImportBtn = document.getElementById("wedstrijden-csv-import-btn") as HTMLButtonElement;
       const wedstrijdenCsvPreview = document.getElementById("wedstrijden-csv-preview") as HTMLDivElement;
+
+      const topschuttersCsvFile = document.getElementById("topschutters-csv-file") as HTMLInputElement;
+      const topschuttersCsvText = document.getElementById("topschutters-csv-text") as HTMLTextAreaElement;
+      const topschuttersCsvCheckBtn = document.getElementById("topschutters-csv-check-btn") as HTMLButtonElement;
+      const topschuttersCsvImportBtn = document.getElementById("topschutters-csv-import-btn") as HTMLButtonElement;
+      const topschuttersCsvPreview = document.getElementById("topschutters-csv-preview") as HTMLDivElement;
+
+      const kaartenCsvFile = document.getElementById("kaarten-csv-file") as HTMLInputElement;
+      const kaartenCsvText = document.getElementById("kaarten-csv-text") as HTMLTextAreaElement;
+      const kaartenCsvCheckBtn = document.getElementById("kaarten-csv-check-btn") as HTMLButtonElement;
+      const kaartenCsvImportBtn = document.getElementById("kaarten-csv-import-btn") as HTMLButtonElement;
+      const kaartenCsvPreview = document.getElementById("kaarten-csv-preview") as HTMLDivElement;
 
       const wedstrijdForm = document.getElementById("wedstrijd-form") as HTMLFormElement;
       const wedstrijdSpeeldag = document.getElementById("wedstrijd-speeldag") as HTMLInputElement;
@@ -501,6 +599,32 @@
         goalsUit: number | null;
       }
 
+      interface GevalideerdeTopschutterRij {
+        reeksNaam: string;
+        ploegNaam: string;
+        clubNaam: string;
+        clubSlug: string;
+        spelerVolledig: string;
+        voornaam: string;
+        achternaam: string;
+        spelerSlug: string;
+        doelpunten: number;
+      }
+
+      interface GevalideerdeKaartRij {
+        reeksNaam: string;
+        ploegNaam: string;
+        clubNaam: string;
+        clubSlug: string;
+        spelerVolledig: string;
+        voornaam: string;
+        achternaam: string;
+        spelerSlug: string;
+        geel: number;
+        rood: number;
+        laatsteGeleKaart: string;
+      }
+
       let seizoenenCache: SeizoenRij[] = [];
       let reeksenCache: ReeksRij[] = [];
       let clubsCache: ClubRij[] = [];
@@ -508,6 +632,8 @@
       let wedstrijdenCache: WedstrijdRij[] = [];
       let gevalideerdePloegen: GevalideerdePloegRij[] = [];
       let gevalideerdeWedstrijden: GevalideerdeWedstrijdRij[] = [];
+      let gevalideerdeTopschutters: GevalideerdeTopschutterRij[] = [];
+      let gevalideerdeKaarten: GevalideerdeKaartRij[] = [];
 
       function toonMelding(tekst: string, isFout = false) {
         dashboardMsg.style.color = isFout ? "#dc2626" : "#15803d";
@@ -530,6 +656,19 @@
 
       function leidClubNaamAf(ploegNaamWaarde: string): string {
         return schoonNaam(ploegNaamWaarde).replace(/\s+[A-Z]$/, "").trim();
+      }
+
+      function splitsSpelerNaam(volledigeNaam: string): { voornaam: string; achternaam: string } {
+        const clean = schoonNaam(volledigeNaam);
+        if (!clean) return { voornaam: "", achternaam: "" };
+        const delen = clean.split(" ");
+        if (delen.length === 1) {
+          return { voornaam: delen[0], achternaam: "" };
+        }
+        return {
+          voornaam: delen[0],
+          achternaam: delen.slice(1).join(" "),
+        };
       }
 
       function parseDatumNaarIso(ruweDatum: string): string | null {
@@ -1513,6 +1652,526 @@
         }
       }
 
+      function controleerTopschuttersCsv() {
+        gevalideerdeTopschutters = [];
+        topschuttersCsvImportBtn.disabled = true;
+        topschuttersCsvImportBtn.style.opacity = "0.55";
+
+        const ruw = topschuttersCsvText.value.replace(/^\uFEFF/, "").trim();
+        if (!ruw) {
+          topschuttersCsvPreview.style.color = "#6b7280";
+          topschuttersCsvPreview.textContent = "Kies eerst een topschutters-CSV of plak regels in het vak hierboven.";
+          return;
+        }
+
+        const regels = ruw
+          .split(/\r?\n/)
+          .map((r) => r.trim())
+          .filter((r) => r.length > 0);
+
+        const fouten: string[] = [];
+        let totaalGoals = 0;
+
+        regels.forEach((regel, idx) => {
+          const scheiding = regel.includes(";") ? ";" : ",";
+          const delen = regel.split(scheiding).map((d) => schoonNaam(d.replace(/^"|"$/g, "")));
+
+          if (delen.length < 4) {
+            fouten.push(`Regel ${idx + 1}: verwacht 4 kolommen (Reeks;Ploeg;Speler;Doelpunten), kreeg "${regel}".`);
+            return;
+          }
+
+          const k0 = delen[0].toLowerCase();
+          const k2 = delen[2].toLowerCase();
+          const k3 = delen[3].toLowerCase();
+          if (
+            idx === 0 &&
+            k0 === "reeks" &&
+            (k2 === "speler" || k3.includes("doelpunt") || k3.includes("goal"))
+          ) {
+            return;
+          }
+
+          const reeksNaam = delen[0];
+          const ploegNaam = delen[1];
+          const spelerVolledig = delen[2];
+          const goalsRaw = delen[3];
+
+          if (!reeksNaam || !ploegNaam || !spelerVolledig) {
+            fouten.push(`Regel ${idx + 1}: ontbrekende reeks-, ploeg- of spelersnaam.`);
+            return;
+          }
+
+          const goalsNum = Number(goalsRaw);
+          if (goalsRaw === "" || !Number.isFinite(goalsNum) || goalsNum < 0) {
+            fouten.push(`Regel ${idx + 1}: ongeldig aantal doelpunten "${goalsRaw}".`);
+            return;
+          }
+
+          const doelpunten = Math.trunc(goalsNum);
+          totaalGoals += doelpunten;
+
+          const { voornaam, achternaam } = splitsSpelerNaam(spelerVolledig);
+          const clubNaam = leidClubNaamAf(ploegNaam);
+          const clubSlug = maakSlug(clubNaam);
+          const spelerSlug = maakSlug(`${spelerVolledig}-${ploegNaam}`);
+
+          gevalideerdeTopschutters.push({
+            reeksNaam,
+            ploegNaam,
+            clubNaam,
+            clubSlug,
+            spelerVolledig,
+            voornaam,
+            achternaam,
+            spelerSlug,
+            doelpunten,
+          });
+        });
+
+        if (fouten.length > 0) {
+          topschuttersCsvPreview.style.color = "#dc2626";
+          topschuttersCsvPreview.textContent = `${fouten.length} probleem/problemen gevonden: ${fouten.slice(0, 6).join(" | ")}`;
+          gevalideerdeTopschutters = [];
+          return;
+        }
+
+        if (gevalideerdeTopschutters.length === 0) {
+          topschuttersCsvPreview.style.color = "#dc2626";
+          topschuttersCsvPreview.textContent = "Geen geldige topschuttersregels gevonden.";
+          return;
+        }
+
+        topschuttersCsvPreview.style.color = "#15803d";
+        topschuttersCsvPreview.textContent = `Controle geslaagd: ${gevalideerdeTopschutters.length} spelersregels herkend (${totaalGoals} doelpunten totaal) • 0 fouten.`;
+
+        topschuttersCsvImportBtn.disabled = false;
+        topschuttersCsvImportBtn.style.opacity = "1";
+      }
+
+      function controleerKaartenCsv() {
+        gevalideerdeKaarten = [];
+        kaartenCsvImportBtn.disabled = true;
+        kaartenCsvImportBtn.style.opacity = "0.55";
+
+        const ruw = kaartenCsvText.value.replace(/^\uFEFF/, "").trim();
+        if (!ruw) {
+          kaartenCsvPreview.style.color = "#6b7280";
+          kaartenCsvPreview.textContent = "Kies eerst een kaarten-CSV of plak regels in het vak hierboven.";
+          return;
+        }
+
+        const regels = ruw
+          .split(/\r?\n/)
+          .map((r) => r.trim())
+          .filter((r) => r.length > 0);
+
+        const fouten: string[] = [];
+        let totaalGeel = 0;
+        let totaalRood = 0;
+
+        regels.forEach((regel, idx) => {
+          const scheiding = regel.includes(";") ? ";" : ",";
+          const delen = regel.split(scheiding).map((d) => schoonNaam(d.replace(/^"|"$/g, "")));
+
+          if (delen.length < 5) {
+            fouten.push(`Regel ${idx + 1}: verwacht minstens 5 kolommen (Reeks;Speler;Ploeg;Geel;Rood;Laatste Gele Kaart), kreeg "${regel}".`);
+            return;
+          }
+
+          const k0 = delen[0].toLowerCase();
+          const k1 = delen[1].toLowerCase();
+          const k3 = delen[3].toLowerCase();
+          if (idx === 0 && k0 === "reeks" && (k1 === "speler" || k3 === "geel")) {
+            return;
+          }
+
+          const reeksNaam = delen[0];
+          const spelerVolledig = delen[1];
+          const ploegNaam = delen[2];
+          const geelRaw = delen[3];
+          const roodRaw = delen[4];
+          const laatsteGeleKaart = delen[5] ?? "";
+
+          if (!reeksNaam || !ploegNaam || !spelerVolledig) {
+            fouten.push(`Regel ${idx + 1}: ontbrekende reeks-, ploeg- of spelersnaam.`);
+            return;
+          }
+
+          const geelNum = Number(geelRaw);
+          const roodNum = Number(roodRaw);
+          if (
+            geelRaw === "" ||
+            roodRaw === "" ||
+            !Number.isFinite(geelNum) ||
+            !Number.isFinite(roodNum) ||
+            geelNum < 0 ||
+            roodNum < 0
+          ) {
+            fouten.push(`Regel ${idx + 1}: ongeldig aantal kaarten ("${geelRaw}" / "${roodRaw}").`);
+            return;
+          }
+
+          const geel = Math.trunc(geelNum);
+          const rood = Math.trunc(roodNum);
+          totaalGeel += geel;
+          totaalRood += rood;
+
+          const { voornaam, achternaam } = splitsSpelerNaam(spelerVolledig);
+          const clubNaam = leidClubNaamAf(ploegNaam);
+          const clubSlug = maakSlug(clubNaam);
+          const spelerSlug = maakSlug(`${spelerVolledig}-${ploegNaam}`);
+
+          gevalideerdeKaarten.push({
+            reeksNaam,
+            ploegNaam,
+            clubNaam,
+            clubSlug,
+            spelerVolledig,
+            voornaam,
+            achternaam,
+            spelerSlug,
+            geel,
+            rood,
+            laatsteGeleKaart,
+          });
+        });
+
+        if (fouten.length > 0) {
+          kaartenCsvPreview.style.color = "#dc2626";
+          kaartenCsvPreview.textContent = `${fouten.length} probleem/problemen gevonden: ${fouten.slice(0, 6).join(" | ")}`;
+          gevalideerdeKaarten = [];
+          return;
+        }
+
+        if (gevalideerdeKaarten.length === 0) {
+          kaartenCsvPreview.style.color = "#dc2626";
+          kaartenCsvPreview.textContent = "Geen geldige kaartenregels gevonden.";
+          return;
+        }
+
+        kaartenCsvPreview.style.color = "#15803d";
+        kaartenCsvPreview.textContent = `Controle geslaagd: ${gevalideerdeKaarten.length} spelersregels herkend (${totaalGeel} geel, ${totaalRood} rood) • 0 fouten.`;
+
+        kaartenCsvImportBtn.disabled = false;
+        kaartenCsvImportBtn.style.opacity = "1";
+      }
+
+      interface SpelerBestaandRij {
+        id: string;
+        club_id: string | null;
+        voornaam: string | null;
+        achternaam: string | null;
+        slug: string | null;
+        goals?: number | null;
+        geel?: number | null;
+        rood?: number | null;
+        laatste_gele_kaart?: string | null;
+        reeks_naam?: string | null;
+      }
+
+      async function laadAlleSpelersVeilig(): Promise<SpelerBestaandRij[]> {
+        if (!supabase) return [];
+        const pageSize = 1000;
+        let from = 0;
+        const alle: SpelerBestaandRij[] = [];
+
+        while (true) {
+          const { data, error } = await supabase
+            .from("spelers")
+            .select("*")
+            .range(from, from + pageSize - 1);
+
+          if (error) {
+            throw new Error(`Spelers ophalen mislukt: ${error.message}`);
+          }
+
+          const batch = (data ?? []) as SpelerBestaandRij[];
+          alle.push(...batch);
+          if (batch.length < pageSize) break;
+          from += pageSize;
+        }
+
+        return alle;
+      }
+
+      async function zorgVoorClubIdVoorRijen(
+        rijen: Array<{ clubNaam: string; clubSlug: string }>
+      ): Promise> {
+        if (!supabase) throw new Error("Geen Supabase-verbinding.");
+
+        const { data: bestaandeClubs, error: leesFout } = await supabase
+          .from("clubs")
+          .select("id, naam, slug");
+
+        if (leesFout) {
+          throw new Error(`Clubs ophalen mislukt: ${leesFout.message}`);
+        }
+
+        const clubIdPerSlug = new Map<string, string>();
+        for (const c of bestaandeClubs ?? []) {
+          const s = maakSlug(c.slug || c.naam);
+          if (s) clubIdPerSlug.set(s, c.id);
+        }
+
+        const nieuweClubsMap = new Map<string, { naam: string; slug: string }>();
+        for (const r of rijen) {
+          if (r.clubSlug && !clubIdPerSlug.has(r.clubSlug) && !nieuweClubsMap.has(r.clubSlug)) {
+            nieuweClubsMap.set(r.clubSlug, {
+              naam: r.clubNaam || r.clubSlug,
+              slug: r.clubSlug,
+            });
+          }
+        }
+
+        const nieuweClubs = Array.from(nieuweClubsMap.values());
+        for (let i = 0; i < nieuweClubs.length; i += 50) {
+          const batch = nieuweClubs.slice(i, i + 50);
+          const { error } = await supabase.from("clubs").insert(batch);
+          if (error) {
+            throw new Error(`Ontbrekende clubs aanmaken mislukt: ${error.message}`);
+          }
+        }
+
+        if (nieuweClubs.length > 0) {
+          const { data: herladenClubs, error: herleesFout } = await supabase
+            .from("clubs")
+            .select("id, naam, slug");
+          if (herleesFout) {
+            throw new Error(`Clubs herladen mislukt: ${herleesFout.message}`);
+          }
+          clubIdPerSlug.clear();
+          for (const c of herladenClubs ?? []) {
+            const s = maakSlug(c.slug || c.naam);
+            if (s) clubIdPerSlug.set(s, c.id);
+          }
+          await laadClubs();
+        }
+
+        return clubIdPerSlug;
+      }
+
+      async function schrijfSpelerPayloadMetSchemaFallback(
+        bestaandeId: string | null,
+        basisPayload: {
+          club_id: string | null;
+          voornaam: string;
+          achternaam: string;
+          slug: string;
+        },
+        extraVelden: {
+          goals?: number;
+          geel?: number;
+          rood?: number;
+          laatste_gele_kaart?: string;
+          reeks_naam?: string;
+        }
+      ) {
+        if (!supabase) throw new Error("Geen Supabase-verbinding.");
+
+        let gebruikGoals = extraVelden.goals !== undefined;
+        let gebruikGeel = extraVelden.geel !== undefined;
+        let gebruikRood = extraVelden.rood !== undefined;
+        let gebruikLaatsteGeel = extraVelden.laatste_gele_kaart !== undefined;
+        let gebruikReeksNaam = extraVelden.reeks_naam !== undefined;
+
+        for (let poging = 0; poging < 10; poging++) {
+          const payload: Record<string, unknown> = {
+            club_id: basisPayload.club_id,
+            voornaam: basisPayload.voornaam,
+            achternaam: basisPayload.achternaam,
+            slug: basisPayload.slug,
+          };
+          if (gebruikGoals) payload.goals = extraVelden.goals;
+          if (gebruikGeel) payload.geel = extraVelden.geel;
+          if (gebruikRood) payload.rood = extraVelden.rood;
+          if (gebruikLaatsteGeel) payload.laatste_gele_kaart = extraVelden.laatste_gele_kaart;
+          if (gebruikReeksNaam) payload.reeks_naam = extraVelden.reeks_naam;
+
+          const res = bestaandeId
+            ? await supabase.from("spelers").update(payload).eq("id", bestaandeId)
+            : await supabase.from("spelers").insert(payload);
+
+          if (!res.error) return;
+
+          const msg = res.error.message.toLowerCase();
+          if (msg.includes("goals") && gebruikGoals) {
+            gebruikGoals = false;
+          } else if (msg.includes("geel") && gebruikGeel) {
+            gebruikGeel = false;
+          } else if (msg.includes("rood") && gebruikRood) {
+            gebruikRood = false;
+          } else if (msg.includes("laatste_gele_kaart") && gebruikLaatsteGeel) {
+            gebruikLaatsteGeel = false;
+          } else if (msg.includes("reeks_naam") && gebruikReeksNaam) {
+            gebruikReeksNaam = false;
+          } else {
+            throw new Error(`Speler opslaan mislukt: ${res.error.message}`);
+          }
+        }
+
+        throw new Error("Speler opslaan mislukt na schema-aanpassingen.");
+      }
+
+      async function voerTopschuttersBulkImportUit() {
+        if (!supabase || gevalideerdeTopschutters.length === 0) return;
+
+        topschuttersCsvImportBtn.disabled = true;
+        topschuttersCsvImportBtn.textContent = "Bezig met importeren...";
+        toonMelding("");
+
+        try {
+          const clubIdPerSlug = await zorgVoorClubIdVoorRijen(gevalideerdeTopschutters);
+          const bestaandeSpelers = await laadAlleSpelersVeilig();
+
+          const spelerPerSlug = new Map<string, SpelerBestaandRij>();
+          const spelerPerClubNaam = new Map<string, SpelerBestaandRij>();
+
+          for (const s of bestaandeSpelers) {
+            if (s.slug) spelerPerSlug.set(s.slug, s);
+            const naamSleutel = `${s.club_id ?? ""}::${maakSlug(`${s.voornaam ?? ""} ${s.achternaam ?? ""}`)}`;
+            if (naamSleutel !== "::") spelerPerClubNaam.set(naamSleutel, s);
+          }
+
+          let aangemaakt = 0;
+          let bijgewerkt = 0;
+
+          for (const rij of gevalideerdeTopschutters) {
+            const clubId = clubIdPerSlug.get(rij.clubSlug) ?? null;
+            const naamSleutel = `${clubId ?? ""}::${maakSlug(rij.spelerVolledig)}`;
+            const bestaand = spelerPerSlug.get(rij.spelerSlug) ?? spelerPerClubNaam.get(naamSleutel);
+
+            if (bestaand) {
+              await schrijfSpelerPayloadMetSchemaFallback(
+                bestaand.id,
+                {
+                  club_id: clubId ?? bestaand.club_id,
+                  voornaam: rij.voornaam || (bestaand.voornaam ?? ""),
+                  achternaam: rij.achternaam || (bestaand.achternaam ?? ""),
+                  slug: bestaand.slug || rij.spelerSlug,
+                },
+                {
+                  goals: rij.doelpunten,
+                  reeks_naam: rij.reeksNaam,
+                }
+              );
+              bijgewerkt += 1;
+            } else {
+              await schrijfSpelerPayloadMetSchemaFallback(
+                null,
+                {
+                  club_id: clubId,
+                  voornaam: rij.voornaam,
+                  achternaam: rij.achternaam,
+                  slug: rij.spelerSlug,
+                },
+                {
+                  goals: rij.doelpunten,
+                  geel: 0,
+                  rood: 0,
+                  reeks_naam: rij.reeksNaam,
+                }
+              );
+              aangemaakt += 1;
+            }
+          }
+
+          toonMelding(
+            `Topschutters-import geslaagd! ${aangemaakt} spelers aangemaakt en ${bijgewerkt} spelers bijgewerkt.`
+          );
+          topschuttersCsvPreview.style.color = "#15803d";
+          topschuttersCsvPreview.textContent = `Voltooid: ${aangemaakt} nieuw, ${bijgewerkt} bijgewerkt (${gevalideerdeTopschutters.length} regels verwerkt).`;
+        } catch (err) {
+          const boodschap = err instanceof Error ? err.message : String(err);
+          toonMelding(boodschap, true);
+        } finally {
+          topschuttersCsvImportBtn.disabled = false;
+          topschuttersCsvImportBtn.style.opacity = "1";
+          topschuttersCsvImportBtn.textContent = "Importeer topschutters in Supabase";
+        }
+      }
+
+      async function voerKaartenBulkImportUit() {
+        if (!supabase || gevalideerdeKaarten.length === 0) return;
+
+        kaartenCsvImportBtn.disabled = true;
+        kaartenCsvImportBtn.textContent = "Bezig met importeren...";
+        toonMelding("");
+
+        try {
+          const clubIdPerSlug = await zorgVoorClubIdVoorRijen(gevalideerdeKaarten);
+          const bestaandeSpelers = await laadAlleSpelersVeilig();
+
+          const spelerPerSlug = new Map<string, SpelerBestaandRij>();
+          const spelerPerClubNaam = new Map<string, SpelerBestaandRij>();
+
+          for (const s of bestaandeSpelers) {
+            if (s.slug) spelerPerSlug.set(s.slug, s);
+            const naamSleutel = `${s.club_id ?? ""}::${maakSlug(`${s.voornaam ?? ""} ${s.achternaam ?? ""}`)}`;
+            if (naamSleutel !== "::") spelerPerClubNaam.set(naamSleutel, s);
+          }
+
+          let aangemaakt = 0;
+          let bijgewerkt = 0;
+
+          for (const rij of gevalideerdeKaarten) {
+            const clubId = clubIdPerSlug.get(rij.clubSlug) ?? null;
+            const naamSleutel = `${clubId ?? ""}::${maakSlug(rij.spelerVolledig)}`;
+            const bestaand = spelerPerSlug.get(rij.spelerSlug) ?? spelerPerClubNaam.get(naamSleutel);
+
+            if (bestaand) {
+              await schrijfSpelerPayloadMetSchemaFallback(
+                bestaand.id,
+                {
+                  club_id: clubId ?? bestaand.club_id,
+                  voornaam: rij.voornaam || (bestaand.voornaam ?? ""),
+                  achternaam: rij.achternaam || (bestaand.achternaam ?? ""),
+                  slug: bestaand.slug || rij.spelerSlug,
+                },
+                {
+                  geel: rij.geel,
+                  rood: rij.rood,
+                  laatste_gele_kaart: rij.laatsteGeleKaart || (bestaand.laatste_gele_kaart ?? ""),
+                  reeks_naam: rij.reeksNaam || (bestaand.reeks_naam ?? ""),
+                }
+              );
+              bijgewerkt += 1;
+            } else {
+              await schrijfSpelerPayloadMetSchemaFallback(
+                null,
+                {
+                  club_id: clubId,
+                  voornaam: rij.voornaam,
+                  achternaam: rij.achternaam,
+                  slug: rij.spelerSlug,
+                },
+                {
+                  goals: 0,
+                  geel: rij.geel,
+                  rood: rij.rood,
+                  laatste_gele_kaart: rij.laatsteGeleKaart,
+                  reeks_naam: rij.reeksNaam,
+                }
+              );
+              aangemaakt += 1;
+            }
+          }
+
+          toonMelding(
+            `Kaarten-import geslaagd! ${aangemaakt} spelers aangemaakt en ${bijgewerkt} spelers bijgewerkt.`
+          );
+          kaartenCsvPreview.style.color = "#15803d";
+          kaartenCsvPreview.textContent = `Voltooid: ${aangemaakt} nieuw, ${bijgewerkt} bijgewerkt (${gevalideerdeKaarten.length} regels verwerkt).`;
+        } catch (err) {
+          const boodschap = err instanceof Error ? err.message : String(err);
+          toonMelding(boodschap, true);
+        } finally {
+          kaartenCsvImportBtn.disabled = false;
+          kaartenCsvImportBtn.style.opacity = "1";
+          kaartenCsvImportBtn.textContent = "Importeer kaarten in Supabase";
+        }
+      }
+
       async function werkSchermBij() {
         if (!hasSupabaseConfig || !supabase) {
           statusBanner.style.background = "#fef2f2";
@@ -1788,6 +2447,36 @@
 
       wedstrijdenCsvImportBtn.addEventListener("click", () => {
         void voerWedstrijdenBulkImportUit();
+      });
+
+      topschuttersCsvFile.addEventListener("change", async () => {
+        const bestand = topschuttersCsvFile.files?.[0];
+        if (!bestand) return;
+        topschuttersCsvText.value = await bestand.text();
+        controleerTopschuttersCsv();
+      });
+
+      topschuttersCsvCheckBtn.addEventListener("click", () => {
+        controleerTopschuttersCsv();
+      });
+
+      topschuttersCsvImportBtn.addEventListener("click", () => {
+        void voerTopschuttersBulkImportUit();
+      });
+
+      kaartenCsvFile.addEventListener("change", async () => {
+        const bestand = kaartenCsvFile.files?.[0];
+        if (!bestand) return;
+        kaartenCsvText.value = await bestand.text();
+        controleerKaartenCsv();
+      });
+
+      kaartenCsvCheckBtn.addEventListener("click", () => {
+        controleerKaartenCsv();
+      });
+
+      kaartenCsvImportBtn.addEventListener("click", () => {
+        void voerKaartenBulkImportUit();
       });
 
       wedstrijdReeks.addEventListener("change", () => {
