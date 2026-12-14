@@ -560,6 +560,8 @@ const routeUrl = maakGoogleMapsRouteUrl(clubAdres, clubNaam);
 const reeksSlug = clubReeks ? slugifyReeks(clubReeks) : "";
 const heeftLocatieData =
   Boolean(clubAdres.trim()) || (clubLat !== null && clubLng !== null);
+const kaartenPubCsvUrl =
+  "https://docs.google.com/spreadsheets/d/e/2PACX-1vRQOLP-AwfMgOE5RF0zNsBJiMveYqEi1iMjK1ZNn_Gz68WNJVF-DlTDTOVAJN15gxElMoFtrDXRVFDm/pub?single=true&output=csv&gid=1352217337";
 ---
 
 <BaseLayout
@@ -785,45 +787,47 @@ const heeftLocatieData =
         <div class="panel">
           <div class="panel-head">
             <h2>Kaarten</h2>
-            <span class="panel-sub">{clubKaarten.length} spelers</span>
+            <span class="panel-sub" data-club-kaarten-count>{clubKaarten.length} spelers</span>
           </div>
 
-          {clubKaarten.length > 0 ? (
-            <div style="overflow-x: auto;">
-              <table class="list-table">
-                <thead>
-                  <tr>
-                    <th>Speler</th>
-                    <th>Geel</th>
-                    <th>Rood</th>
-                    <th>Laatste geel</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {clubKaarten.map((k) => (
+          <div data-club-kaarten-container>
+            {clubKaarten.length > 0 ? (
+              <div style="overflow-x: auto;">
+                <table class="list-table">
+                  <thead>
                     <tr>
-                      <td>
-                        <a href={maakSpelerUrl(k.speler, clubNaam)} class="club-team-link">
-                          {k.speler}
-                        </a>
-                      </td>
-                      <td>
-                        <span class="club-kaart-geel">{k.geel}</span>
-                      </td>
-                      <td>
-                        <span class="club-kaart-rood">{k.rood}</span>
-                      </td>
-                      <td>
-                        <span class="club-datum-neutraal">{k.laatsteGeel || "—"}</span>
-                      </td>
+                      <th>Speler</th>
+                      <th>Geel</th>
+                      <th>Rood</th>
+                      <th>Laatste geel</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <p class="muted-note">Geen kaarten geregistreerd voor deze club.</p>
-          )}
+                  </thead>
+                  <tbody data-club-kaarten-body>
+                    {clubKaarten.map((k) => (
+                      <tr>
+                        <td>
+                          <a href={maakSpelerUrl(k.speler, clubNaam)} class="club-team-link">
+                            {k.speler}
+                          </a>
+                        </td>
+                        <td>
+                          <span class="club-kaart-geel">{k.geel}</span>
+                        </td>
+                        <td>
+                          <span class="club-kaart-rood">{k.rood}</span>
+                        </td>
+                        <td>
+                          <span class="club-datum-neutraal">{k.laatsteGeel || "—"}</span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p class="muted-note" data-club-kaarten-empty>Geen kaarten geregistreerd voor deze club.</p>
+            )}
+          </div>
         </div>
       </div>
 
@@ -1457,14 +1461,212 @@ const heeftLocatieData =
   <script
     is:inline
     define:vars={{
+      clubSlug,
       clubNaam,
+      clubReeks,
       clubAdres,
       clubLat,
       clubLng,
       heeftLocatieData,
+      kaartenPubCsvUrl,
     }}
   >
     (function () {
+      function escapeHtml(value) {
+        return String(value ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      function slugifyClient(naam) {
+        return String(naam || "")
+          .toLowerCase()
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .replace(/\b(\d+)(de|ste|e)\b/g, "$1e")
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-+|-+$/g, "");
+      }
+
+      function parseCsvClient(csvText) {
+        const rows = [];
+        let row = [];
+        let cell = "";
+        let inQuotes = false;
+
+        for (let i = 0; i < csvText.length; i++) {
+          const char = csvText[i];
+          const nextChar = csvText[i + 1];
+
+          if (inQuotes) {
+            if (char === '"' && nextChar === '"') {
+              cell += '"';
+              i++;
+            } else if (char === '"') {
+              inQuotes = false;
+            } else {
+              cell += char;
+            }
+          } else if (char === '"') {
+            inQuotes = true;
+          } else if (char === "," && !inQuotes) {
+            row.push(cell.trim());
+            cell = "";
+          } else if (char === "\n" || (char === "\r" && nextChar === "\n")) {
+            row.push(cell.trim());
+            if (row.some((c) => c !== "")) rows.push(row);
+            row = [];
+            cell = "";
+            if (char === "\r") i++;
+          } else if (char !== "\r") {
+            cell += char;
+          }
+        }
+
+        if (cell.length > 0 || row.length > 0) {
+          row.push(cell.trim());
+          if (row.some((c) => c !== "")) rows.push(row);
+        }
+
+        if (rows.length === 0) return [];
+        const headers = rows[0].map((h) => h.replace(/^\uFEFF/, "").trim());
+        return rows.slice(1).map((r) => {
+          const item = {};
+          headers.forEach((header, idx) => {
+            item[header] = r[idx] ?? "";
+          });
+          return item;
+        });
+      }
+
+      function pickFieldClient(record, candidates, fallback = "") {
+        const entries = Object.entries(record || {}).map(([k, v]) => [
+          k.toLowerCase().trim(),
+          v,
+        ]);
+        for (const cand of candidates) {
+          const found = entries.find(([k]) => k === cand.toLowerCase().trim());
+          if (found && String(found[1] ?? "").trim() !== "") {
+            return String(found[1]);
+          }
+        }
+        return fallback;
+      }
+
+      function toNumberClient(val, fallback = 0) {
+        const cleaned = String(val ?? "").replace(",", ".").trim();
+        if (!cleaned || cleaned.toUpperCase() === "NIET GEVONDEN") return fallback;
+        const parsed = Number(cleaned);
+        return Number.isFinite(parsed) ? parsed : fallback;
+      }
+
+      function maakSpelerUrlClient(spelerNaam, ploegNaam) {
+        const naamSlug = slugifyClient(spelerNaam);
+        const ploegSlug = slugifyClient(ploegNaam);
+        const slug = ploegSlug ? `${naamSlug}-${ploegSlug}` : naamSlug;
+        return `/spelers/${encodeURIComponent(slug || "speler")}`;
+      }
+
+      async function verversClubKaartenLive() {
+        if (!kaartenPubCsvUrl || !clubSlug) return;
+        const countEl = document.querySelector("[data-club-kaarten-count]");
+        const containerEl = document.querySelector("[data-club-kaarten-container]");
+        if (!containerEl) return;
+
+        try {
+          const sep = kaartenPubCsvUrl.includes("?") ? "&" : "?";
+          const url = `${kaartenPubCsvUrl}${sep}_cb=${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+          const res = await fetch(url, { cache: "no-store" });
+          if (!res.ok) return;
+          const csvText = await res.text();
+          const rows = parseCsvClient(csvText);
+
+          const spelers = rows
+            .filter((row) => {
+              const ploegVeld = pickFieldClient(
+                row,
+                ["ploeg", "team", "club", "vereniging"],
+                ""
+              ).trim();
+              return ploegVeld && slugifyClient(ploegVeld) === clubSlug;
+            })
+            .map((row) => ({
+              speler: pickFieldClient(row, ["speler", "naam", "player"], "").trim(),
+              geel: toNumberClient(pickFieldClient(row, ["geel", "gele kaarten", "yellow"], "0"), 0),
+              rood: toNumberClient(pickFieldClient(row, ["rood", "rode kaarten", "red"], "0"), 0),
+              laatsteGeel: pickFieldClient(
+                row,
+                ["laatste gele kaart", "laatste geel", "datum laatste gele kaart", "datum geel"],
+                ""
+              ).trim(),
+            }))
+            .filter((k) => k.speler !== "" && (k.geel > 0 || k.rood > 0))
+            .sort((a, b) => {
+              if (b.rood !== a.rood) return b.rood - a.rood;
+              if (b.geel !== a.geel) return b.geel - a.geel;
+              return a.speler.localeCompare(b.speler, "nl");
+            });
+
+          if (countEl) {
+            countEl.textContent = `${spelers.length} spelers`;
+          }
+
+          if (spelers.length === 0) {
+            containerEl.innerHTML = `<p class="muted-note" data-club-kaarten-empty>Geen kaarten geregistreerd voor deze club.</p>`;
+            return;
+          }
+
+          containerEl.innerHTML = `<div style="overflow-x: auto;">
+            <table class="list-table">
+              <thead>
+                <tr>
+                  <th>Speler</th>
+                  <th>Geel</th>
+                  <th>Rood</th>
+                  <th>Laatste geel</th>
+                </tr>
+              </thead>
+              <tbody data-club-kaarten-body>
+                ${spelers
+                  .map(
+                    (k) => `<tr>
+                      <td>
+                        <a href="${escapeHtml(maakSpelerUrlClient(k.speler, clubNaam))}" class="club-team-link">
+                          ${escapeHtml(k.speler)}
+                        </a>
+                      </td>
+                      <td>
+                        <span class="club-kaart-geel">${k.geel}</span>
+                      </td>
+                      <td>
+                        <span class="club-kaart-rood">${k.rood}</span>
+                      </td>
+                      <td>
+                        <span class="club-datum-neutraal">${k.laatsteGeel ? escapeHtml(k.laatsteGeel) : "—"}</span>
+                      </td>
+                    </tr>`
+                  )
+                  .join("")}
+              </tbody>
+            </table>
+          </div>`;
+        } catch {}
+      }
+
+      verversClubKaartenLive();
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") {
+          verversClubKaartenLive();
+        }
+      });
+      setInterval(() => {
+        if (document.visibilityState === "visible") {
+          verversClubKaartenLive();
+        }
+      }, 30000);
+
       if (!heeftLocatieData) return;
 
       const mapContainer = document.getElementById("club-map");
@@ -1474,14 +1676,6 @@ const heeftLocatieData =
       let statusTimer = null;
       let resizeTimer = null;
       let mapInitialized = false;
-
-      function escapeHtml(value) {
-        return String(value ?? "")
-          .replace(/&/g, "&amp;")
-          .replace(/</g, "&lt;")
-          .replace(/>/g, "&gt;")
-          .replace(/"/g, "&quot;");
-      }
 
       function setStatus(msg, hideAfterMs = 0) {
         if (!statusEl) return;
