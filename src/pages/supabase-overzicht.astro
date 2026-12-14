@@ -172,8 +172,8 @@
 
         for (const w of zichtbareWedstrijden) {
           const score =
-            w.isGespeeld && w.goals_thuis !== null && w.goals_uit !== null
-              ? `<strong>${w.goals_thuis} - ${w.goals_uit}</strong>`
+            w.isGespeeld && w.thuis_score !== null && w.uit_score !== null
+              ? `<strong>${w.thuis_score} - ${w.uit_score}</strong>`
               : `<span style="color:#6b7280;">nog te spelen</span>`;
           const meta = [w.speeldagLabel, w.datum ?? ""].filter(Boolean).join(" • ");
           const li = document.createElement("li");
