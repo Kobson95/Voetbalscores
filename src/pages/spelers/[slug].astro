@@ -242,6 +242,25 @@ export async function getStaticPaths() {
     return Number.isFinite(num) ? Math.round(num) : 0;
   }
 
+  async function fetchAlleRijen<T>(tabel: string): Promise<T[]> {
+    if (!supabase) return [];
+    const pageSize = 1000;
+    let from = 0;
+    const alles: T[] = [];
+    while (true) {
+      const { data: batch, error } = await supabase
+        .from(tabel)
+        .select("*")
+        .order("id", { ascending: true })
+        .range(from, from + pageSize - 1);
+      if (error || !Array.isArray(batch) || batch.length === 0) break;
+      alles.push(...(batch as T[]));
+      if (batch.length < pageSize) break;
+      from += pageSize;
+    }
+    return alles;
+  }
+
   const huidigSeizoenLabel = bepaalHuidigSeizoen();
   const data = await loadVoetbalscoresData();
   const basisProfielen = bouwAlleSpelersProfielen({
@@ -279,46 +298,32 @@ export async function getStaticPaths() {
 
   if (hasSupabaseConfig && supabase) {
     try {
-      const [
-        { data: sbClubsData },
-        { data: sbPloegenData },
-        { data: sbWedstrijdenData },
-        { data: sbSpelersData },
-      ] = await Promise.all([
-        supabase.from("clubs").select("*").limit(2000),
-        supabase.from("ploegen").select("*").limit(2000),
-        supabase.from("wedstrijden").select("*").limit(10000),
-        supabase.from("spelers").select("*").limit(5000),
-      ]);
+      const [sbClubsData, sbPloegenData, sbWedstrijdenData, sbSpelersData] =
+        await Promise.all([
+          fetchAlleRijen<SupabaseClubRij>("clubs"),
+          fetchAlleRijen<SupabasePloegRij>("ploegen"),
+          fetchAlleRijen<SupabaseWedstrijdRij>("wedstrijden"),
+          fetchAlleRijen<SupabaseSpelerRij>("spelers"),
+        ]);
 
-      if (Array.isArray(sbClubsData)) {
-        for (const c of sbClubsData as SupabaseClubRij[]) {
-          if (c.id) clubsById.set(String(c.id), c);
-          const k1 = normaliseerSlug(c.slug || "");
-          const k2 = normaliseerSlug(c.naam || "");
-          const k3 = basisClubSleutel(c.naam || "");
-          const stam =
-            c.stamnummer !== null && c.stamnummer !== undefined
-              ? `stam-${normaliseerSlug(String(c.stamnummer))}`
-              : "";
-          if (k1 && !clubsByKey.has(k1)) clubsByKey.set(k1, c);
-          if (k2 && !clubsByKey.has(k2)) clubsByKey.set(k2, c);
-          if (k3 && !clubsByKey.has(k3)) clubsByKey.set(k3, c);
-          if (stam && !clubsByKey.has(stam)) clubsByKey.set(stam, c);
-        }
+      for (const c of sbClubsData) {
+        if (c.id) clubsById.set(String(c.id), c);
+        const k1 = normaliseerSlug(c.slug || "");
+        const k2 = normaliseerSlug(c.naam || "");
+        const k3 = basisClubSleutel(c.naam || "");
+        const stam =
+          c.stamnummer !== null && c.stamnummer !== undefined
+            ? `stam-${normaliseerSlug(String(c.stamnummer))}`
+            : "";
+        if (k1 && !clubsByKey.has(k1)) clubsByKey.set(k1, c);
+        if (k2 && !clubsByKey.has(k2)) clubsByKey.set(k2, c);
+        if (k3 && !clubsByKey.has(k3)) clubsByKey.set(k3, c);
+        if (stam && !clubsByKey.has(stam)) clubsByKey.set(stam, c);
       }
 
-      if (Array.isArray(sbPloegenData)) {
-        sbPloegen = sbPloegenData as SupabasePloegRij[];
-      }
-
-      if (Array.isArray(sbWedstrijdenData)) {
-        sbWedstrijden = sbWedstrijdenData as SupabaseWedstrijdRij[];
-      }
-
-      if (Array.isArray(sbSpelersData)) {
-        sbSpelers = sbSpelersData as SupabaseSpelerRij[];
-      }
+      sbPloegen = sbPloegenData;
+      sbWedstrijden = sbWedstrijdenData;
+      sbSpelers = sbSpelersData;
     } catch {
       // Gebruik sheet-profielen als fallback
     }
@@ -389,6 +394,7 @@ export async function getStaticPaths() {
 
   const profielenMap = new Map<string, UitgebreidSpelerProfiel>();
   const spelerClubIdPerSlug = new Map<string, string>();
+  const aliasSlugsPerPrimarySlug = new Map<string, Set<string>>();
 
   for (const p of basisProfielen) {
     if (p.slug) {
@@ -425,11 +431,21 @@ export async function getStaticPaths() {
     const geel = geelAanwezig ? toIntLocal(sp.geel) : 0;
     const rood = roodAanwezig ? toIntLocal(sp.rood) : 0;
 
-    const berekendeSlug = normaliseerSlug(
-      String(sp.slug || "").trim() ||
-        maakSpelerUrl(naam, ploegNaam).replace(/^\/spelers\//, "")
+    const urlSlug = normaliseerSlug(
+      maakSpelerUrl(naam, ploegNaam).replace(/^\/spelers\//, "")
     );
+    const dbSlug = normaliseerSlug(String(sp.slug || "").trim());
+    const berekendeSlug = urlSlug || dbSlug;
     if (!berekendeSlug) continue;
+
+    if (dbSlug && dbSlug !== berekendeSlug) {
+      let set = aliasSlugsPerPrimarySlug.get(berekendeSlug);
+      if (!set) {
+        set = new Set<string>();
+        aliasSlugsPerPrimarySlug.set(berekendeSlug, set);
+      }
+      set.add(dbSlug);
+    }
 
     if (sp.club_id) {
       spelerClubIdPerSlug.set(berekendeSlug, String(sp.club_id));
@@ -523,8 +539,10 @@ export async function getStaticPaths() {
   }
 
   const alleProfielen = Array.from(profielenMap.values());
+  const routes: { params: { slug: string }; props: Props }[] = [];
+  const gebruikteRouteSlugs = new Set<string>();
 
-  return alleProfielen.map((speler) => {
+  for (const speler of alleProfielen) {
     const clubSlugStandaard = maakClubSlug(speler.ploeg);
     const clubMatch =
       clubsByKey.get(normaliseerSlug(clubSlugStandaard)) ??
@@ -570,20 +588,40 @@ export async function getStaticPaths() {
               rood: ander.rood,
             }));
 
-    return {
-      params: { slug: speler.slug },
-      props: {
-        speler: {
-          ...speler,
-          kaartStatus,
-          ploegmaats,
-        },
-        reeksen: data.reeksen,
-        clubUrl: `/clubs/${resolvedClubSlug || clubSlugStandaard}`,
-        clubStamnummer: stamnummer,
+    const baseProps: Props = {
+      speler: {
+        ...speler,
+        kaartStatus,
+        ploegmaats,
       },
+      reeksen: data.reeksen,
+      clubUrl: `/clubs/${resolvedClubSlug || clubSlugStandaard}`,
+      clubStamnummer: stamnummer,
     };
-  });
+
+    if (!gebruikteRouteSlugs.has(speler.slug)) {
+      gebruikteRouteSlugs.add(speler.slug);
+      routes.push({
+        params: { slug: speler.slug },
+        props: baseProps,
+      });
+    }
+
+    const aliassen = aliasSlugsPerPrimarySlug.get(speler.slug);
+    if (aliassen) {
+      for (const aliasSlug of aliassen) {
+        if (!gebruikteRouteSlugs.has(aliasSlug)) {
+          gebruikteRouteSlugs.add(aliasSlug);
+          routes.push({
+            params: { slug: aliasSlug },
+            props: baseProps,
+          });
+        }
+      }
+    }
+  }
+
+  return routes;
 }
 
 const { speler, reeksen, clubUrl, clubStamnummer } = Astro.props as Props;
@@ -1078,9 +1116,8 @@ const totalen = gesorteerdeSeizoenen.reduce(
                   String(gekoppeldeClub?.naam || "").trim() ||
                   "Onbekende ploeg";
                 const reeksNaam = String(sp.reeks_naam || "").trim();
-                const berekendeSlug = normaliseerSlugClient(
-                  String(sp.slug || "").trim() || `${naam}-${ploegNaam}`
-                );
+                const berekendeSlug = normaliseerSlugClient(`${naam}-${ploegNaam}`);
+                const dbSlug = normaliseerSlugClient(String(sp.slug || "").trim());
                 return {
                   id: sp.id,
                   clubId: sp.club_id ? String(sp.club_id) : null,
@@ -1090,7 +1127,8 @@ const totalen = gesorteerdeSeizoenen.reduce(
                   ploegSlug: normaliseerSlugClient(ploegNaam),
                   basisClub: basisClubSleutelClient(ploegNaam),
                   reeksNaam,
-                  slug: berekendeSlug,
+                  slug: berekendeSlug || dbSlug,
+                  dbSlug,
                   goals: Math.max(0, Math.round(Number(sp.goals ?? sp.doelpunten ?? 0) || 0)),
                   geel: Math.max(0, Math.round(Number(sp.geel ?? 0) || 0)),
                   rood: Math.max(0, Math.round(Number(sp.rood ?? 0) || 0)),
@@ -1100,7 +1138,9 @@ const totalen = gesorteerdeSeizoenen.reduce(
               .filter(Boolean);
 
             const match =
-              verrijkteSpelers.find((s) => s.slug === doelSpelerSlug) ||
+              verrijkteSpelers.find(
+                (s) => s.slug === doelSpelerSlug || (s.dbSlug && s.dbSlug === doelSpelerSlug)
+              ) ||
               verrijkteSpelers.find(
                 (s) =>
                   s.naamSlug === doelNaamSlug &&
