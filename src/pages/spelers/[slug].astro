@@ -37,6 +37,12 @@ interface Props {
   clubStamnummer: string;
 }
 
+interface SupabaseReeksRij {
+  id: string;
+  naam: string | null;
+  slug?: string | null;
+}
+
 interface SupabaseClubRij {
   id: string;
   naam: string | null;
@@ -290,21 +296,33 @@ export async function getStaticPaths() {
     }
   }
 
+  const reeksenById = new Map<string, SupabaseReeksRij>();
   const clubsById = new Map<string, SupabaseClubRij>();
   const clubsByKey = new Map<string, SupabaseClubRij>();
+  const ploegenByClubId = new Map<string, SupabasePloegRij[]>();
   let sbPloegen: SupabasePloegRij[] = [];
   let sbWedstrijden: SupabaseWedstrijdRij[] = [];
   let sbSpelers: SupabaseSpelerRij[] = [];
 
   if (hasSupabaseConfig && supabase) {
     try {
-      const [sbClubsData, sbPloegenData, sbWedstrijdenData, sbSpelersData] =
-        await Promise.all([
-          fetchAlleRijen<SupabaseClubRij>("clubs"),
-          fetchAlleRijen<SupabasePloegRij>("ploegen"),
-          fetchAlleRijen<SupabaseWedstrijdRij>("wedstrijden"),
-          fetchAlleRijen<SupabaseSpelerRij>("spelers"),
-        ]);
+      const [
+        sbReeksenData,
+        sbClubsData,
+        sbPloegenData,
+        sbWedstrijdenData,
+        sbSpelersData,
+      ] = await Promise.all([
+        fetchAlleRijen<SupabaseReeksRij>("reeksen"),
+        fetchAlleRijen<SupabaseClubRij>("clubs"),
+        fetchAlleRijen<SupabasePloegRij>("ploegen"),
+        fetchAlleRijen<SupabaseWedstrijdRij>("wedstrijden"),
+        fetchAlleRijen<SupabaseSpelerRij>("spelers"),
+      ]);
+
+      for (const r of sbReeksenData) {
+        if (r.id) reeksenById.set(String(r.id), r);
+      }
 
       for (const c of sbClubsData) {
         if (c.id) clubsById.set(String(c.id), c);
@@ -319,6 +337,15 @@ export async function getStaticPaths() {
         if (k2 && !clubsByKey.has(k2)) clubsByKey.set(k2, c);
         if (k3 && !clubsByKey.has(k3)) clubsByKey.set(k3, c);
         if (stam && !clubsByKey.has(stam)) clubsByKey.set(stam, c);
+      }
+
+      for (const p of sbPloegenData) {
+        if (p.club_id) {
+          const cid = String(p.club_id);
+          const lijst = ploegenByClubId.get(cid) ?? [];
+          lijst.push(p);
+          ploegenByClubId.set(cid, lijst);
+        }
       }
 
       sbPloegen = sbPloegenData;
@@ -396,6 +423,16 @@ export async function getStaticPaths() {
   const spelerClubIdPerSlug = new Map<string, string>();
   const aliasSlugsPerPrimarySlug = new Map<string, Set<string>>();
 
+  function voegAliasToe(primarySlug: string, aliasSlug: string) {
+    if (!primarySlug || !aliasSlug || primarySlug === aliasSlug) return;
+    let set = aliasSlugsPerPrimarySlug.get(primarySlug);
+    if (!set) {
+      set = new Set<string>();
+      aliasSlugsPerPrimarySlug.set(primarySlug, set);
+    }
+    set.add(aliasSlug);
+  }
+
   for (const p of basisProfielen) {
     if (p.slug) {
       const laatsteGeel = sheetLaatsteGeelPerSlug.get(p.slug) ?? "";
@@ -410,17 +447,32 @@ export async function getStaticPaths() {
   }
 
   for (const sp of sbSpelers) {
-    const naam =
-      String(sp.speler || sp.naam || "").trim() ||
-      `${String(sp.voornaam || "").trim()} ${String(sp.achternaam || "").trim()}`.trim();
+    const voorAchter = `${String(sp.voornaam || "").trim()} ${String(sp.achternaam || "").trim()}`.trim();
+    const achterVoor = `${String(sp.achternaam || "").trim()} ${String(sp.voornaam || "").trim()}`.trim();
+    const naam = String(sp.speler || sp.naam || "").trim() || voorAchter;
     if (!naam) continue;
 
     const gekoppeldeClub = sp.club_id ? clubsById.get(String(sp.club_id)) : undefined;
+    const clubPloegen = sp.club_id ? ploegenByClubId.get(String(sp.club_id)) ?? [] : [];
+    const reeksNaam = String(sp.reeks_naam || "").trim();
+    const reeksNorm = normaliseerSlug(reeksNaam);
+
+    // Zoek de exacte ploegnaam (bv. "KFC Antonia A") op basis van ploeg_naam of reeks_naam
+    let matchedClubPloeg: SupabasePloegRij | undefined;
+    if (clubPloegen.length === 1) {
+      matchedClubPloeg = clubPloegen[0];
+    } else if (clubPloegen.length > 1 && reeksNorm) {
+      matchedClubPloeg = clubPloegen.find((cp) => {
+        const rObj = cp.reeks_id ? reeksenById.get(String(cp.reeks_id)) : undefined;
+        return rObj && normaliseerSlug(rObj.naam || "") === reeksNorm;
+      });
+    }
+
     const ploegNaam =
       String(sp.ploeg_naam || "").trim() ||
+      String(matchedClubPloeg?.naam || "").trim() ||
       String(gekoppeldeClub?.naam || "").trim() ||
       "Onbekende ploeg";
-    const reeksNaam = String(sp.reeks_naam || "").trim();
 
     const goalsAanwezig = hasValue(sp.goals ?? sp.doelpunten);
     const geelAanwezig = hasValue(sp.geel);
@@ -438,13 +490,35 @@ export async function getStaticPaths() {
     const berekendeSlug = urlSlug || dbSlug;
     if (!berekendeSlug) continue;
 
-    if (dbSlug && dbSlug !== berekendeSlug) {
-      let set = aliasSlugsPerPrimarySlug.get(berekendeSlug);
-      if (!set) {
-        set = new Set<string>();
-        aliasSlugsPerPrimarySlug.set(berekendeSlug, set);
+    // Registreer alle mogelijke slug-varianten (bv. met en zonder A/B, clubnaam, voor/achternaam)
+    voegAliasToe(berekendeSlug, dbSlug);
+    if (gekoppeldeClub?.naam) {
+      voegAliasToe(
+        berekendeSlug,
+        normaliseerSlug(
+          maakSpelerUrl(naam, gekoppeldeClub.naam).replace(/^\/spelers\//, "")
+        )
+      );
+    }
+    for (const cp of clubPloegen) {
+      if (cp.naam) {
+        voegAliasToe(
+          berekendeSlug,
+          normaliseerSlug(maakSpelerUrl(naam, cp.naam).replace(/^\/spelers\//, ""))
+        );
       }
-      set.add(dbSlug);
+    }
+    if (voorAchter && voorAchter !== naam) {
+      voegAliasToe(
+        berekendeSlug,
+        normaliseerSlug(maakSpelerUrl(voorAchter, ploegNaam).replace(/^\/spelers\//, ""))
+      );
+    }
+    if (achterVoor && achterVoor !== naam) {
+      voegAliasToe(
+        berekendeSlug,
+        normaliseerSlug(maakSpelerUrl(achterVoor, ploegNaam).replace(/^\/spelers\//, ""))
+      );
     }
 
     if (sp.club_id) {
@@ -458,7 +532,7 @@ export async function getStaticPaths() {
       const nieuweRood = roodAanwezig ? rood : bestaand.rood;
       const nieuweLaatsteGeel =
         sbLaatsteGeel || (nieuweGeel > 0 ? bestaand.laatsteGeleKaart : "");
-      const nieuwePloeg = String(sp.ploeg_naam || "").trim() || bestaand.ploeg;
+      const nieuwePloeg = ploegNaam || bestaand.ploeg;
       const nieuweReeks = reeksNaam || bestaand.reeks;
       const doelSeizoen = bestaand.seizoen || huidigSeizoenLabel;
 
