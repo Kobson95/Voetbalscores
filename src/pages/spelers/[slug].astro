@@ -148,7 +148,7 @@ export async function getStaticPaths() {
       return new Date(Date.UTC(jaar, maand, Number(num[1])));
     }
 
-    const tekst = schoon.match(/^(\d{1,2})[\s-]+([a-zà-ÿ]+)(?:[\s-]+(\d{2,4}))?$/);
+    const tekst = schoon.match(/^(\d{1,2})[\s\-/]+([a-zà-ÿ]+)(?:[\s\-/]+(\d{2,4}))?$/);
     if (tekst) {
       const maand = NL_MAANDEN[tekst[2]];
       if (typeof maand === "number") {
@@ -168,7 +168,7 @@ export async function getStaticPaths() {
 
   function isSupabaseWedstrijdGespeeld(w: SupabaseWedstrijdRij): boolean {
     const status = String(w.status || "").toLowerCase().trim();
-    if (status === "uitgesteld" || status === "gepland") return false;
+    if (status === "uitgesteld" || status === "gepland" || status === "afgelast") return false;
     if (status === "forfait_thuis" || status === "forfait_uit") return true;
     const heeftThuis =
       w.thuis_score !== null &&
@@ -197,12 +197,15 @@ export async function getStaticPaths() {
     if (geel % 3 === 0 && laatsteGeel.trim()) {
       const kaartDt = parseDatumObj(laatsteGeel);
       if (kaartDt && !Number.isNaN(kaartDt.getTime())) {
-        const ingangMs = kaartDt.getTime() + 5 * 24 * 60 * 60 * 1000;
-        const gespeeldeMatchNaKaart = gespeeldeMatchTijdenMs.some(
-          (wMs) => Number.isFinite(wMs) && wMs < Number.MAX_SAFE_INTEGER && wMs >= ingangMs
+        const geldigeMatchTijden = gespeeldeMatchTijdenMs.filter(
+          (wMs) => Number.isFinite(wMs) && wMs < Number.MAX_SAFE_INTEGER
         );
-        if (!gespeeldeMatchNaKaart) {
-          return "geschorst";
+        if (geldigeMatchTijden.length > 0) {
+          const laatsteGespeeldeMs = Math.max(...geldigeMatchTijden);
+          const dagMs = 24 * 60 * 60 * 1000;
+          if (kaartDt.getTime() >= laatsteGespeeldeMs - 2 * dagMs) {
+            return "geschorst";
+          }
         }
       }
     }
@@ -950,7 +953,7 @@ const totalen = gesorteerdeSeizoenen.reduce(
             return Date.UTC(jaar, maand, Number(num[1]));
           }
 
-          const tekst = schoon.match(/^(\d{1,2})[\s-]+([a-zà-ÿ]+)(?:[\s-]+(\d{2,4}))?$/);
+          const tekst = schoon.match(/^(\d{1,2})[\s\-/]+([a-zà-ÿ]+)(?:[\s\-/]+(\d{2,4}))?$/);
           if (tekst && typeof NL_MAANDEN_CLIENT[tekst[2]] === "number") {
             const maand = NL_MAANDEN_CLIENT[tekst[2]];
             let jaar = tekst[3] ? Number(tekst[3]) : inferSeizoenJaarClient(maand);
@@ -966,10 +969,12 @@ const totalen = gesorteerdeSeizoenen.reduce(
           if (geel % 3 === 2) return "op-scherp";
           if (geel % 3 === 0 && laatsteGeel) {
             const kaartMs = parseDatumMsClient(laatsteGeel);
-            if (kaartMs !== null) {
-              const ingangMs = kaartMs + 5 * 24 * 60 * 60 * 1000;
-              const gespeeldNaKaart = gespeeldeMatchTijden.some((wMs) => wMs >= ingangMs);
-              if (!gespeeldNaKaart) return "geschorst";
+            if (kaartMs !== null && Array.isArray(gespeeldeMatchTijden) && gespeeldeMatchTijden.length > 0) {
+              const laatsteGespeeldeMs = Math.max(...gespeeldeMatchTijden);
+              const dagMs = 24 * 60 * 60 * 1000;
+              if (kaartMs >= laatsteGespeeldeMs - 2 * dagMs) {
+                return "geschorst";
+              }
             }
           }
           return null;
@@ -977,7 +982,7 @@ const totalen = gesorteerdeSeizoenen.reduce(
 
         function isWedstrijdGespeeldClient(w) {
           const status = String(w.status || "").toLowerCase().trim();
-          if (status === "uitgesteld" || status === "gepland") return false;
+          if (status === "uitgesteld" || status === "gepland" || status === "afgelast") return false;
           if (status === "forfait_thuis" || status === "forfait_uit") return true;
           const gt =
             w.thuis_score !== null &&
@@ -1106,7 +1111,6 @@ const totalen = gesorteerdeSeizoenen.reduce(
 
             if (!match) return;
 
-            // Zoek ploeg IDs en gespeelde wedstrijden voor schorsingsstatus & ploeggoals
             const exactePloegIds = new Set(
               ploegen
                 .filter((p) => {
@@ -1178,7 +1182,6 @@ const totalen = gesorteerdeSeizoenen.reduce(
               }
             }
 
-            // Update kaartData voor Deel spelerskaart
             kaartData.goals = match.goals;
             kaartData.geel = match.geel;
             kaartData.rood = match.rood;
@@ -1186,7 +1189,6 @@ const totalen = gesorteerdeSeizoenen.reduce(
             kaartData.aandeelPct = nieuwAandeelPct;
             if (nieuweTopRang !== null) kaartData.rang = nieuweTopRang;
 
-            // Update Hero Badges
             const badgesEl = document.querySelector("[data-speler-badges]");
             if (badgesEl) {
               badgesEl.innerHTML = [
@@ -1210,7 +1212,6 @@ const totalen = gesorteerdeSeizoenen.reduce(
                 .join("");
             }
 
-            // Update 3 Hoofdstatistieken
             const goalsEl = document.querySelector("[data-speler-goals]");
             if (goalsEl) goalsEl.textContent = String(match.goals);
 
@@ -1248,7 +1249,6 @@ const totalen = gesorteerdeSeizoenen.reduce(
               roodValEl.innerHTML = `<span class="kaart-icoon kaart-icoon--rood" aria-hidden="true"></span> ${match.rood}`;
             }
 
-            // Update Slimme context
             const contextSec = document.querySelector("[data-speler-context-section]");
             const contextGrid = document.querySelector("[data-speler-context-grid]");
             const effectieveRang = nieuweTopRang !== null ? nieuweTopRang : kaartData.rang;
@@ -1289,7 +1289,6 @@ const totalen = gesorteerdeSeizoenen.reduce(
               }
             }
 
-            // Update Carrièrelijn per seizoen
             if (Array.isArray(gesorteerdeSeizoenen) && gesorteerdeSeizoenen.length > 0) {
               const bijgewerkt = gesorteerdeSeizoenen.map((rij, idx) =>
                 idx === 0
@@ -1336,7 +1335,6 @@ const totalen = gesorteerdeSeizoenen.reduce(
               }
             }
 
-            // Update Ploegmaats
             const ploegmaatsGrid = document.querySelector("[data-speler-ploegmaats-grid]");
             if (ploegmaatsGrid) {
               const maats = verrijkteSpelers

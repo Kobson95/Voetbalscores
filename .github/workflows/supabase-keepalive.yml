@@ -1,0 +1,33 @@
+name: Supabase Keep-Alive
+
+on:
+  schedule:
+    # Draait elke 5 dagen om 08:00 UTC (ruim binnen de 7-dagen-limiet)
+    - cron: "0 8 */5 * *"
+  workflow_dispatch:
+
+jobs:
+  ping-supabase:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Supabase database
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_KEY" ]; then
+            echo "Fout: SUPABASE_URL of SUPABASE_KEY ontbreekt in GitHub Secrets."
+            exit 1
+          fi
+
+          STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
+            "${SUPABASE_URL}/rest/v1/seizoenen?select=id&limit=1" \
+            -H "apikey: ${SUPABASE_KEY}" \
+            -H "Authorization: Bearer ${SUPABASE_KEY}")
+
+          echo "HTTP status van Supabase: $STATUS"
+          if [ "$STATUS" != "200" ]; then
+            echo "Ping mislukt!"
+            exit 1
+          fi
+          echo "Supabase is wakker gebleven!"

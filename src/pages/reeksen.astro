@@ -78,7 +78,6 @@ try {
       ])
     );
 
-    // Bouw standen en wedstrijden voor alle 13 Supabase-reeksen op (voor direct wisselen in de browser)
     for (const reeksObj of supabaseReeksen) {
       const rNaam = String(reeksObj.naam || "").trim();
       if (!rNaam) continue;
@@ -1790,8 +1789,14 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
             .map((w) => {
               const thuisId = w.thuis_ploeg_id ?? w.thuisploeg_id ?? "";
               const uitId = w.uit_ploeg_id ?? w.uitploeg_id ?? "";
+              const status = String(w.status ?? "").trim().toLowerCase();
+              const isNietGespeeldStatus =
+                status === "uitgesteld" ||
+                status === "afgelast" ||
+                status === "gepland";
               const { thuis, uit } = parseLiveScores(w);
-              const isGespeeld = thuis !== null && uit !== null;
+              const isGespeeld =
+                !isNietGespeeldStatus && thuis !== null && uit !== null;
               return {
                 id: w.id,
                 speeldagNummer: parseLiveSpeeldagNummer(w.speeldag),
@@ -1800,8 +1805,8 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
                 uitPloegId: uitId,
                 thuisNaam: ploegNamen[thuisId] ?? "Onbekende ploeg",
                 uitNaam: ploegNamen[uitId] ?? "Onbekende ploeg",
-                thuis_score: thuis,
-                uit_score: uit,
+                thuis_score: isGespeeld ? thuis : null,
+                uit_score: isGespeeld ? uit : null,
                 isGespeeld,
               };
             })
@@ -1909,6 +1914,7 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
             }))
             .sort((a, b) => {
               if (b.punten !== a.punten) return b.punten - a.punten;
+              if (b.winst !== a.winst) return b.winst - a.winst;
               if (b.doelsaldo !== a.doelsaldo) return b.doelsaldo - a.doelsaldo;
               if (b.doelpuntenVoor !== a.doelpuntenVoor) {
                 return b.doelpuntenVoor - a.doelpuntenVoor;
@@ -2106,13 +2112,14 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
           };
         }
 
-        const match = clean.match(/^(\d{1,2})\s+([a-zà-ÿ]+)(?:\s+(\d{4}))?$/i);
+        const match = clean.match(/^(\d{1,2})[\s\-/]+([a-zà-ÿ]+)(?:[\s\-/]+(\d{2,4}))?$/i);
         if (match) {
           const dag = parseInt(match[1], 10);
           const maandIdx = MAANDEN_NL[match[2].toLowerCase()];
-          const jaar = match[3]
+          let jaar = match[3]
             ? parseInt(match[3], 10)
             : inferSeizoenJaarClient(maandIdx);
+          if (jaar < 100) jaar += 2000;
           if (Number.isFinite(dag) && maandIdx !== undefined && Number.isFinite(jaar)) {
             return {
               raw: clean,
@@ -2276,23 +2283,30 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         if (geel % 3 === 0 && String(laatsteGeelDatum || "").trim()) {
           const parsed = parseDatumObj(laatsteGeelDatum);
           if (parsed && Number.isFinite(parsed.ts)) {
-            const ingangTs = parsed.ts + 5 * 24 * 60 * 60 * 1000;
             const ploegSlug = slugifyClient(ploegNaam);
-            const heeftGespeeldeWedstrijdNaKaart = (wedstrijdenVerrijkt || []).some(
-              (w) => {
-                if (!w || !w.gespeeld || w.goalsThuis === null || w.goalsUit === null) {
-                  return false;
-                }
-                const raaktPloeg =
-                  slugifyClient(w.thuis) === ploegSlug ||
-                  slugifyClient(w.uit) === ploegSlug;
-                if (!raaktPloeg) return false;
-                const wTs = parseDatumObj(w.datum)?.ts;
-                return typeof wTs === "number" && Number.isFinite(wTs) && wTs >= ingangTs;
-              }
-            );
+            const dagMs = 24 * 60 * 60 * 1000;
 
-            if (!heeftGespeeldeWedstrijdNaKaart) {
+            let laatsteGespeeldeTs = null;
+            for (const w of wedstrijdenVerrijkt || []) {
+              if (!w || !w.gespeeld || w.goalsThuis === null || w.goalsUit === null) {
+                continue;
+              }
+              const raaktPloeg =
+                slugifyClient(w.thuis) === ploegSlug ||
+                slugifyClient(w.uit) === ploegSlug;
+              if (!raaktPloeg) continue;
+              const wTs = parseDatumObj(w.datum)?.ts;
+              if (typeof wTs === "number" && Number.isFinite(wTs)) {
+                if (laatsteGespeeldeTs === null || wTs > laatsteGespeeldeTs) {
+                  laatsteGespeeldeTs = wTs;
+                }
+              }
+            }
+
+            if (
+              laatsteGespeeldeTs !== null &&
+              parsed.ts >= laatsteGespeeldeTs - 2 * dagMs
+            ) {
               return `<span class="kaart-status-badge is-geschorst" title="Geschorst tot na de eerstvolgende gespeelde wedstrijd van de ploeg">⛔ Geschorst</span>`;
             }
           }

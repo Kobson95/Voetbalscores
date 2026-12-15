@@ -212,7 +212,7 @@ export async function getStaticPaths() {
       return new Date(Date.UTC(jaar, maand, Number(num[1])));
     }
 
-    const tekst = schoon.match(/^(\d{1,2})[\s-]+([a-zà-ÿ]+)(?:[\s-]+(\d{2,4}))?$/);
+    const tekst = schoon.match(/^(\d{1,2})[\s\-/]+([a-zà-ÿ]+)(?:[\s\-/]+(\d{2,4}))?$/);
     if (tekst) {
       const maand = NL_MAANDEN[tekst[2]];
       if (typeof maand === "number") {
@@ -239,7 +239,7 @@ export async function getStaticPaths() {
 
   function isSupabaseWedstrijdGespeeld(w: SupabaseWedstrijdRij): boolean {
     const status = String(w.status || "").toLowerCase().trim();
-    if (status === "uitgesteld" || status === "gepland") return false;
+    if (status === "uitgesteld" || status === "gepland" || status === "afgelast") return false;
     if (status === "forfait_thuis" || status === "forfait_uit") return true;
     const heeftThuis =
       w.thuis_score !== null &&
@@ -268,12 +268,15 @@ export async function getStaticPaths() {
     if (geel % 3 === 0 && laatsteGeel.trim()) {
       const kaartDt = parseDatumObj(laatsteGeel);
       if (kaartDt && !Number.isNaN(kaartDt.getTime())) {
-        const ingangMs = kaartDt.getTime() + 5 * 24 * 60 * 60 * 1000;
-        const gespeeldeMatchNaKaart = gespeeldeMatchTijdenMs.some(
-          (wMs) => Number.isFinite(wMs) && wMs < Number.MAX_SAFE_INTEGER && wMs >= ingangMs
+        const geldigeMatchTijden = gespeeldeMatchTijdenMs.filter(
+          (wMs) => Number.isFinite(wMs) && wMs < Number.MAX_SAFE_INTEGER
         );
-        if (!gespeeldeMatchNaKaart) {
-          return "geschorst";
+        if (geldigeMatchTijden.length > 0) {
+          const laatsteGespeeldeMs = Math.max(...geldigeMatchTijden);
+          const dagMs = 24 * 60 * 60 * 1000;
+          if (kaartDt.getTime() >= laatsteGespeeldeMs - 2 * dagMs) {
+            return "geschorst";
+          }
         }
       }
     }
@@ -636,7 +639,6 @@ export async function getStaticPaths() {
       if (rObj?.naam) clubReeks = String(rObj.naam).trim();
     }
 
-    // Bouw verrijkte wedstrijden uit Supabase indien aanwezig, anders Sheets
     const sbClubWedstrijdenRaw =
       clubPloegIds.size > 0 && supabaseWedstrijden.length > 0
         ? supabaseWedstrijden.filter(
@@ -713,7 +715,6 @@ export async function getStaticPaths() {
     let doelsaldoFormatted = "—";
     let puntenAantal: string | number = "—";
 
-    // Bereken stand vanuit Supabase indien de reeks in Supabase zit
     const doelReeksId =
       actieveSbPloeg?.reeks_id ||
       Array.from(supabaseReeksenById.values()).find((r) =>
@@ -2177,7 +2178,7 @@ const heeftLocatieData =
           return Date.UTC(jaar, maand, Number(num[1]));
         }
 
-        const tekst = schoon.match(/^(\d{1,2})[\s-]+([a-zà-ÿ]+)(?:[\s-]+(\d{2,4}))?$/);
+        const tekst = schoon.match(/^(\d{1,2})[\s\-/]+([a-zà-ÿ]+)(?:[\s\-/]+(\d{2,4}))?$/);
         if (tekst && typeof NL_MAANDEN_CLIENT[tekst[2]] === "number") {
           const maand = NL_MAANDEN_CLIENT[tekst[2]];
           let jaar = tekst[3] ? Number(tekst[3]) : inferSeizoenJaarClient(maand);
@@ -2207,10 +2208,10 @@ const heeftLocatieData =
         }
         if (geel % 3 === 0 && laatsteGeel) {
           const kaartMs = parseDatumMsClient(laatsteGeel);
-          if (kaartMs !== null) {
-            const ingangMs = kaartMs + 5 * 24 * 60 * 60 * 1000;
-            const gespeeldNaKaart = gespeeldeMatchTijden.some((wMs) => wMs >= ingangMs);
-            if (!gespeeldNaKaart) {
+          if (kaartMs !== null && Array.isArray(gespeeldeMatchTijden) && gespeeldeMatchTijden.length > 0) {
+            const laatsteGespeeldeMs = Math.max(...gespeeldeMatchTijden);
+            const dagMs = 24 * 60 * 60 * 1000;
+            if (kaartMs >= laatsteGespeeldeMs - 2 * dagMs) {
               return `<span class="kaart-status-badge is-geschorst">⛔ Geschorst</span>`;
             }
           }
@@ -2220,7 +2221,7 @@ const heeftLocatieData =
 
       function isWedstrijdGespeeldClient(w) {
         const status = String(w.status || "").toLowerCase().trim();
-        if (status === "uitgesteld" || status === "gepland") return false;
+        if (status === "uitgesteld" || status === "gepland" || status === "afgelast") return false;
         if (status === "forfait_thuis" || status === "forfait_uit") return true;
         const gt =
           w.thuis_score !== null &&
@@ -2368,7 +2369,6 @@ const heeftLocatieData =
             actieveReeksObj?.naam || clubReeks || ""
           ).trim();
 
-          // 1. Stand herberekenen
           let berekendeRang = null;
           if (actievePloeg?.reeks_id) {
             const reeksPloegen = ploegen.filter(
@@ -2483,7 +2483,6 @@ const heeftLocatieData =
             }
           }
 
-          // 2. Clubwedstrijden, vormreeks & vorige/volgende wedstrijd
           const clubMatchen = wedstrijden
             .filter(
               (w) =>
@@ -2642,7 +2641,6 @@ const heeftLocatieData =
             }
           }
 
-          // 3. Topschutters & Kaarten van deze club
           const clubSpelers = spelers.filter((sp) => {
             if (matchedClub?.id && sp.club_id && String(sp.club_id) === String(matchedClub.id)) {
               return true;
