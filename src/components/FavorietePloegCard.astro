@@ -807,6 +807,19 @@ const {
       );
     }
 
+    function wisZoekveld() {
+      actieveMatches = [];
+      actieveIndex = -1;
+      if (input) {
+        input.value = "";
+        input.blur();
+      }
+      if (suggestionsBox) {
+        suggestionsBox.innerHTML = "";
+        suggestionsBox.hidden = true;
+      }
+    }
+
     function sluitSuggesties() {
       actieveMatches = [];
       actieveIndex = -1;
@@ -821,18 +834,15 @@ const {
       selectedView.hidden = true;
       headActions.hidden = true;
       pickerFooter.hidden = !metAnnuleer;
-      if (input) {
-        input.value = "";
-        sluitSuggesties();
-      }
+      wisZoekveld();
     }
 
     function toonFavoriet(club) {
       huidigeFavoriet = club;
+      wisZoekveld();
       pickerView.hidden = true;
       selectedView.hidden = false;
       headActions.hidden = false;
-      sluitSuggesties();
 
       nameEl.textContent = club.naam;
       nameEl.setAttribute("href", club.clubUrl || "#");
