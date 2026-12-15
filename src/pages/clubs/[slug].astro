@@ -239,7 +239,7 @@ export async function getStaticPaths() {
 
   function isSupabaseWedstrijdGespeeld(w: SupabaseWedstrijdRij): boolean {
     const status = String(w.status || "").toLowerCase().trim();
-    if (status === "uitgesteld" || status === "gepland" || status === "afgelast") return false;
+    if (status === "uitgesteld" || status === "afgelast") return false;
     if (status === "forfait_thuis" || status === "forfait_uit") return true;
     const heeftThuis =
       w.thuis_score !== null &&
@@ -2221,7 +2221,7 @@ const heeftLocatieData =
 
       function isWedstrijdGespeeldClient(w) {
         const status = String(w.status || "").toLowerCase().trim();
-        if (status === "uitgesteld" || status === "gepland" || status === "afgelast") return false;
+        if (status === "uitgesteld" || status === "afgelast") return false;
         if (status === "forfait_thuis" || status === "forfait_uit") return true;
         const gt =
           w.thuis_score !== null &&
