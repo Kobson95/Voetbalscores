@@ -1,20 +1,19 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
-interface ViteImportMetaEnv {
-  PUBLIC_SUPABASE_URL?: string;
-  PUBLIC_SUPABASE_PUBLISHABLE_KEY?: string;
+declare global {
+  interface ImportMetaEnv {
+    readonly PUBLIC_SUPABASE_URL?: string;
+    readonly PUBLIC_SUPABASE_PUBLISHABLE_KEY?: string;
+  }
+
+  interface ImportMeta {
+    readonly env: ImportMetaEnv;
+  }
 }
 
-function leesPubliekeEnv(): ViteImportMetaEnv {
-  const meta = import.meta as ImportMeta & { env?: ViteImportMetaEnv };
-  return meta.env ?? {};
-}
-
-const env = leesPubliekeEnv();
-
-const supabaseUrl = String(env.PUBLIC_SUPABASE_URL ?? "").trim();
+const supabaseUrl = String(import.meta.env.PUBLIC_SUPABASE_URL ?? "").trim();
 const supabasePublishableKey = String(
-  env.PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? ""
+  import.meta.env.PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? ""
 ).trim();
 
 export const hasSupabaseConfig = Boolean(supabaseUrl && supabasePublishableKey);
