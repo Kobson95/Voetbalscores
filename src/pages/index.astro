@@ -879,7 +879,7 @@ const wedstrijdenSheetUrl = "";
           .toLowerCase()
           .normalize("NFD")
           .replace(/[\u0300-\u036f]/g, "")
-          .replace(/\b(\d+)(de|ste|e)\b/g, "$1e")
+          .replace(/\b(\d+)(?:de|ste|e)\b/g, "$1e")
           .replace(/[^a-z0-9]+/g, "-")
           .replace(/^-+|-+$/g, "");
       }
@@ -907,9 +907,6 @@ const wedstrijdenSheetUrl = "";
         if (!clean) return "";
         const slug = slugifyClient(clean);
         if (!slug) return "";
-        if (clean === "zwaneven" && !slug.startsWith("rfc-")) {
-          return "/clubs/rfc-zwaneven";
-        }
         return `/clubs/${encodeURIComponent(slug)}`;
       }
 
