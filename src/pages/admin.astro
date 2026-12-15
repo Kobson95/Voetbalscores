@@ -2255,7 +2255,6 @@ const supabaseKey = String(
             ploegNaam,
             clubNaam,
             clubSlug: maakSlug(clubNaam),
-            ploegSlug: maakSlug(ploegNaam),
           });
         }
 
@@ -2320,7 +2319,6 @@ const supabaseKey = String(
             if (!bestaand) {
               await supabase.from("ploegen").insert({
                 naam: item.ploegNaam,
-                slug: item.ploegSlug,
                 club_id: club.id,
                 reeks_id: reeks.id,
               });
