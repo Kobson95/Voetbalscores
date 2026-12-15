@@ -512,11 +512,19 @@ const supabaseKey = String(
                     <input id="new-seizoen-naam" type="text" placeholder="bv. 2026-2027" />
                     <button type="button" id="add-seizoen-btn" class="btn btn-emerald">+ Toevoegen</button>
                   </div>
+                  <label class="switch-label">
+                    <input id="new-seizoen-actief" type="checkbox" checked />
+                    <span>Instellen als actief seizoen</span>
+                  </label>
                   <ul id="seizoenen-list" class="simple-list"></ul>
                 </div>
 
                 <div class="stack-sm">
                   <h3>Nieuwe reeks</h3>
+                  <div class="field">
+                    <label for="new-reeks-seizoen">Seizoen</label>
+                    <select id="new-reeks-seizoen"></select>
+                  </div>
                   <div class="inline-form">
                     <input id="new-reeks-naam" type="text" placeholder="bv. 1e Provinciale Antwerpen" />
                     <button type="button" id="add-reeks-btn" class="btn btn-emerald">+ Toevoegen</button>
@@ -565,6 +573,8 @@ const supabaseKey = String(
       };
 
       const saveTimers = new Map();
+      let initieelGeladen = false;
+      let actiefLaden = false;
 
       // =========================================================================
       // ALGEMENE HELPERS
@@ -700,8 +710,13 @@ const supabaseKey = String(
         return idx === -1 ? 99 : idx;
       }
 
+      function getStandaardSeizoenId() {
+        const actief = state.seizoenen.find((s) => s.is_actief);
+        return actief?.id || state.seizoenen[0]?.id || null;
+      }
+
       // =========================================================================
-      // SCHORSING & KAARTDATUM HELPERS (WINTERSTOP-PROOF)
+      // SCHORSING & KAARTDATUM HELPERS (WINTERSTOP-PROOF & REEKS-SPECIFIEK)
       // =========================================================================
       function parseKaartDatumNaarDate(rawDatum) {
         const s = schoonTekst(rawDatum || "");
@@ -772,11 +787,21 @@ const supabaseKey = String(
           const kaartDt = parseKaartDatumNaarDate(speler.laatste_gele_kaart);
           if (kaartDt) {
             const ingangMs = kaartDt.getTime() + 5 * 24 * 60 * 60 * 1000;
-            const clubPloegIds = new Set(
-              state.ploegen
-                .filter((p) => speler.club_id && String(p.club_id) === String(speler.club_id))
-                .map((p) => String(p.id))
+            const reeksMap = new Map(state.reeksen.map((r) => [String(r.id), r]));
+            const alleClubPloegen = state.ploegen.filter(
+              (p) => speler.club_id && String(p.club_id) === String(speler.club_id)
             );
+
+            // Filter op reeks van de speler zodat een B-ploeg geen schorsing van een A-ploeg opheft
+            const spelerReeksNorm = normNaam(speler.reeks_naam || "");
+            const gerichtePloegen = spelerReeksNorm
+              ? alleClubPloegen.filter(
+                  (p) => normNaam(reeksMap.get(String(p.reeks_id))?.naam || "") === spelerReeksNorm
+                )
+              : [];
+
+            const relevantePloegen = gerichtePloegen.length > 0 ? gerichtePloegen : alleClubPloegen;
+            const clubPloegIds = new Set(relevantePloegen.map((p) => String(p.id)));
 
             const gespeeldeMatchNaKaart = state.wedstrijden.some((w) => {
               if (!isWedstrijdEffectiefGespeeld(w)) return false;
@@ -878,33 +903,38 @@ const supabaseKey = String(
       }
 
       async function herlaadAlles(isEersteKeer = false) {
-        if (!supabase) return;
-        const [seizoenen, reeksen, clubs, ploegen, wedstrijden, spelers] = await Promise.all([
-          fetchAlleRijen("seizoenen", "naam", false),
-          fetchAlleRijen("reeksen", "naam", true),
-          fetchAlleRijen("clubs", "naam", true),
-          fetchAlleRijen("ploegen", "naam", true),
-          fetchAlleRijen("wedstrijden", "datum", true),
-          fetchAlleRijen("spelers", "achternaam", true),
-        ]);
+        if (!supabase || actiefLaden) return;
+        actiefLaden = true;
+        try {
+          const [seizoenen, reeksen, clubs, ploegen, wedstrijden, spelers] = await Promise.all([
+            fetchAlleRijen("seizoenen", "naam", false),
+            fetchAlleRijen("reeksen", "naam", true),
+            fetchAlleRijen("clubs", "naam", true),
+            fetchAlleRijen("ploegen", "naam", true),
+            fetchAlleRijen("wedstrijden", "datum", true),
+            fetchAlleRijen("spelers", "achternaam", true),
+          ]);
 
-        state.seizoenen = seizoenen;
-        state.reeksen = reeksen;
-        state.clubs = clubs;
-        state.ploegen = ploegen;
+          state.seizoenen = seizoenen;
+          state.reeksen = reeksen;
+          state.clubs = clubs;
+          state.ploegen = ploegen;
 
-        const reeksMap = new Map(reeksen.map((r) => [String(r.id), r]));
-        state.wedstrijden = wedstrijden.map((w) => ({
-          ...w,
-          reeks_naam: reeksMap.get(String(w.reeks_id))?.naam || w.reeks_naam || "Overige",
-        }));
-        state.spelers = spelers;
+          const reeksMap = new Map(reeksen.map((r) => [String(r.id), r]));
+          state.wedstrijden = wedstrijden.map((w) => ({
+            ...w,
+            reeks_naam: reeksMap.get(String(w.reeks_id))?.naam || w.reeks_naam || "Overige",
+          }));
+          state.spelers = spelers;
 
-        updateDatabaseStats();
-        vulFilterDropdowns(isEersteKeer);
-        vulBeheerDropdowns();
-        renderSeizoenenEnReeksenLijsten();
-        renderUitslagenTab();
+          updateDatabaseStats();
+          vulFilterDropdowns(isEersteKeer);
+          vulBeheerDropdowns();
+          renderSeizoenenEnReeksenLijsten();
+          renderUitslagenTab();
+        } finally {
+          actiefLaden = false;
+        }
       }
 
       function updateDatabaseStats() {
@@ -927,7 +957,6 @@ const supabaseKey = String(
         if (!speeldagen.length) return "alle";
         const vandaagIso = new Date().toISOString().slice(0, 10);
 
-        // Zoek eerstvolgende speeldag die nog ongespeelde matchen heeft rond of na vandaag
         for (const sd of speeldagen) {
           const matchen = state.wedstrijden.filter(
             (w) => String(parseSpeeldagNummer(w.speeldag)) === String(sd)
@@ -1427,14 +1456,18 @@ const supabaseKey = String(
       function leesEnSlaCardScoreOp(matchId) {
         const card = document.querySelector(`.match-card[data-match-id="${matchId}"]`);
         if (!card) return;
-        const tRaw = card.querySelector('.score-input[data-side="thuis"]')?.value.trim() ?? "";
-        const uRaw = card.querySelector('.score-input[data-side="uit"]')?.value.trim() ?? "";
+        const tRaw = (card.querySelector('.score-input[data-side="thuis"]')?.value ?? "").replace(/\D+/g, "");
+        const uRaw = (card.querySelector('.score-input[data-side="uit"]')?.value ?? "").replace(/\D+/g, "");
 
+        if (tRaw === "" && uRaw === "") {
+          slaWedstrijdUpdateOp(matchId, null, null, "gepland");
+          return;
+        }
         if (tRaw === "" || uRaw === "") {
           toonToast("Vul zowel de thuis- als uitscore in.", "warn");
           return;
         }
-        slaWedstrijdUpdateOp(matchId, Number(tRaw), Number(uRaw), "gespeeld");
+        slaWedstrijdUpdateOp(matchId, parseInt(tRaw, 10), parseInt(uRaw, 10), "afgelopen");
       }
 
       async function slaWedstrijdUpdateOp(matchId, thuisScore, uitScore, gewensteStatus) {
@@ -1451,10 +1484,14 @@ const supabaseKey = String(
             ? null
             : Number(uitScore);
 
+        const geldigeStatus =
+          gewensteStatus ||
+          (schoneThuis !== null && schoneUit !== null ? "afgelopen" : "gepland");
+
         const payload = {
           thuis_score: schoneThuis,
           uit_score: schoneUit,
-          status: gewensteStatus || null,
+          status: geldigeStatus,
         };
 
         let res = await supabase
@@ -1464,10 +1501,11 @@ const supabaseKey = String(
           .select("id, thuis_score, uit_score, status")
           .maybeSingle();
 
-        if (res.error && gewensteStatus) {
+        // Fallback alleen als check-constraint 'gespeeld' verwacht i.p.v. 'afgelopen' (nooit null!)
+        if (res.error && geldigeStatus === "afgelopen") {
           res = await supabase
             .from("wedstrijden")
-            .update({ ...payload, status: null })
+            .update({ ...payload, status: "gespeeld" })
             .eq("id", matchId)
             .select("id, thuis_score, uit_score, status")
             .maybeSingle();
@@ -1484,7 +1522,7 @@ const supabaseKey = String(
         if (idx !== -1) {
           state.wedstrijden[idx].thuis_score = opgeslagen.thuis_score ?? null;
           state.wedstrijden[idx].uit_score = opgeslagen.uit_score ?? null;
-          state.wedstrijden[idx].status = opgeslagen.status ?? null;
+          state.wedstrijden[idx].status = opgeslagen.status ?? geldigeStatus;
         }
 
         if (indEl) {
@@ -1534,7 +1572,7 @@ const supabaseKey = String(
         renderEventsDrawer(matchId, side);
       }
 
-      async function verwerkSpelerEvent(spelerId, matchId, ploegId, evtType, side) {
+      async function verwerkSpelerEvent(spelerId, matchId, ploegId, evtType, side, triggerBtn = null) {
         if (!supabase || !spelerId) return;
 
         const spIdx = state.spelers.findIndex((s) => String(s.id) === String(spelerId));
@@ -1553,86 +1591,92 @@ const supabaseKey = String(
           return;
         }
 
-        const nieuwAantal = isMin ? Math.max(0, huidigAantal - 1) : huidigAantal + 1;
-        const updatePayload = {
-          [veld]: nieuwAantal,
-        };
+        if (triggerBtn) triggerBtn.disabled = true;
 
-        if (basisType === "geel") {
-          if (!isMin) {
-            const autoDatum = formatDatumKaartBadge(match?.datum || "");
-            if (autoDatum) {
-              updatePayload.laatste_gele_kaart = autoDatum;
-            }
-          } else if (nieuwAantal === 0) {
-            updatePayload.laatste_gele_kaart = null;
-          }
-        }
-
-        const { error } = await supabase
-          .from("spelers")
-          .update(updatePayload)
-          .eq("id", spelerId);
-
-        if (error) {
-          toonToast(`Fout bij bijwerken: ${error.message}`, "error");
-          return;
-        }
-
-        // Detailtabellen synchroon houden (foutbestendig)
         try {
-          if (!isMin) {
-            if (basisType === "goal") {
-              await supabase.from("doelpunten").insert({
-                speler_id: spelerId,
-                wedstrijd_id: matchId || null,
-                ploeg_id: ploegId || null,
-              });
-            } else if (basisType === "geel" || basisType === "rood") {
-              await supabase.from("kaarten").insert({
-                speler_id: spelerId,
-                wedstrijd_id: matchId || null,
-                ploeg_id: ploegId || null,
-                type: basisType,
-              });
-            }
-          } else {
-            if (basisType === "goal") {
-              const { data: rijen } = await supabase
-                .from("doelpunten")
-                .select("id")
-                .eq("speler_id", spelerId)
-                .order("id", { ascending: false })
-                .limit(1);
-              if (rijen?.[0]?.id) {
-                await supabase.from("doelpunten").delete().eq("id", rijen[0].id);
+          const nieuwAantal = isMin ? Math.max(0, huidigAantal - 1) : huidigAantal + 1;
+          const updatePayload = {
+            [veld]: nieuwAantal,
+          };
+
+          if (basisType === "geel") {
+            if (!isMin) {
+              const autoDatum = formatDatumKaartBadge(match?.datum || "");
+              if (autoDatum) {
+                updatePayload.laatste_gele_kaart = autoDatum;
               }
-            } else if (basisType === "geel" || basisType === "rood") {
-              const { data: rijen } = await supabase
-                .from("kaarten")
-                .select("id")
-                .eq("speler_id", spelerId)
-                .eq("type", basisType)
-                .order("id", { ascending: false })
-                .limit(1);
-              if (rijen?.[0]?.id) {
-                await supabase.from("kaarten").delete().eq("id", rijen[0].id);
-              }
+            } else if (nieuwAantal === 0) {
+              updatePayload.laatste_gele_kaart = null;
             }
           }
-        } catch (detailErr) {
-          console.warn("Detailtabel sync melding:", detailErr);
+
+          const { error } = await supabase
+            .from("spelers")
+            .update(updatePayload)
+            .eq("id", spelerId);
+
+          if (error) {
+            toonToast(`Fout bij bijwerken: ${error.message}`, "error");
+            return;
+          }
+
+          // Detailtabellen synchroon houden (foutbestendig)
+          try {
+            if (!isMin && matchId && ploegId) {
+              if (basisType === "goal") {
+                await supabase.from("doelpunten").insert({
+                  speler_id: spelerId,
+                  wedstrijd_id: matchId,
+                  ploeg_id: ploegId,
+                });
+              } else if (basisType === "geel" || basisType === "rood") {
+                await supabase.from("kaarten").insert({
+                  speler_id: spelerId,
+                  wedstrijd_id: matchId,
+                  ploeg_id: ploegId,
+                  type: basisType,
+                });
+              }
+            } else if (isMin) {
+              if (basisType === "goal") {
+                const { data: rijen } = await supabase
+                  .from("doelpunten")
+                  .select("id")
+                  .eq("speler_id", spelerId)
+                  .order("created_at", { ascending: false })
+                  .limit(1);
+                if (rijen?.[0]?.id) {
+                  await supabase.from("doelpunten").delete().eq("id", rijen[0].id);
+                }
+              } else if (basisType === "geel" || basisType === "rood") {
+                const { data: rijen } = await supabase
+                  .from("kaarten")
+                  .select("id")
+                  .eq("speler_id", spelerId)
+                  .eq("type", basisType)
+                  .order("created_at", { ascending: false })
+                  .limit(1);
+                if (rijen?.[0]?.id) {
+                  await supabase.from("kaarten").delete().eq("id", rijen[0].id);
+                }
+              }
+            }
+          } catch (detailErr) {
+            console.warn("Detailtabel sync melding:", detailErr);
+          }
+
+          state.spelers[spIdx] = {
+            ...sp,
+            ...updatePayload,
+          };
+
+          const label =
+            basisType === "goal" ? "Doelpunt" : basisType === "geel" ? "Gele kaart" : "Rode kaart";
+          toonToast(isMin ? `${label} weggehaald ✓` : `${label} toegevoegd ✓`);
+          renderEventsDrawer(matchId, side);
+        } finally {
+          if (triggerBtn) triggerBtn.disabled = false;
         }
-
-        state.spelers[spIdx] = {
-          ...sp,
-          ...updatePayload,
-        };
-
-        const label =
-          basisType === "goal" ? "Doelpunt" : basisType === "geel" ? "Gele kaart" : "Rode kaart";
-        toonToast(isMin ? `${label} weggehaald ✓` : `${label} toegevoegd ✓`);
-        renderEventsDrawer(matchId, side);
       }
 
       // =========================================================================
@@ -1703,7 +1747,7 @@ const supabaseKey = String(
           const thuisPloeg = vindPloegOpNaamEnReeks(thuisNaam, reeks?.id);
           const uitPloeg = vindPloegOpNaamEnReeks(uitNaam, reeks?.id);
 
-          const ok = Boolean(sd && reeks && thuisPloeg && uitPloeg);
+          const ok = Boolean(sd && reeks && thuisPloeg && uitPloeg && datumIso);
           if (!ok) fouten++;
 
           gevalideerd.push({
@@ -1735,7 +1779,7 @@ const supabaseKey = String(
                 <td>${escapeHtml(item.thuisNaam)}</td>
                 <td>${escapeHtml(item.uitNaam)}</td>
                 <td>${item.thuisScore !== null && item.uitScore !== null ? `${item.thuisScore} - ${item.uitScore}` : "—"}</td>
-                <td>${item.ok ? '<span class="status-tag tag-ok">OK</span>' : '<span class="status-tag tag-err">Onbekende reeks/ploeg</span>'}</td>
+                <td>${item.ok ? '<span class="status-tag tag-ok">OK</span>' : '<span class="status-tag tag-err">Onbekende reeks/ploeg/datum</span>'}</td>
               </tr>
             `
             )
@@ -1771,10 +1815,10 @@ const supabaseKey = String(
           const key = `${r.reeksId}|${r.speeldag}|${r.thuisPloegId}|${r.uitPloegId}`;
           const bestaand = bestaandeMap.get(key);
           const status =
-            r.thuisScore !== null && r.uitScore !== null ? "gespeeld" : "gepland";
+            r.thuisScore !== null && r.uitScore !== null ? "afgelopen" : "gepland";
 
           if (bestaand) {
-            await supabase
+            const { error } = await supabase
               .from("wedstrijden")
               .update({
                 datum: r.datum,
@@ -1783,6 +1827,11 @@ const supabaseKey = String(
                 status,
               })
               .eq("id", bestaand.id);
+            if (error) {
+              zetMelding("wedstrijd-csv-status", `Fout bij bijwerken: ${error.message}`, "error");
+              if (btn) btn.disabled = false;
+              return;
+            }
             bijgewerkt++;
           } else {
             teInserten.push({
@@ -1828,6 +1877,22 @@ const supabaseKey = String(
         };
       }
 
+      function vindBestaandeSpeler(clubId, volledigeNaam, reeksNaam = "") {
+        const naamNorm = normNaam(volledigeNaam);
+        const reeksNorm = normNaam(reeksNaam);
+        const kandidaten = state.spelers.filter(
+          (s) =>
+            String(s.club_id) === String(clubId) &&
+            normNaam(`${s.voornaam} ${s.achternaam}`) === naamNorm
+        );
+        if (kandidaten.length === 0) return null;
+        if (reeksNorm) {
+          const exact = kandidaten.find((s) => normNaam(s.reeks_naam || "") === reeksNorm);
+          if (exact) return exact;
+        }
+        return kandidaten[0];
+      }
+
       function controleerTopschuttersCsv() {
         const tekst = document.getElementById("top-csv-text")?.value || "";
         const rows = parseCsv(tekst);
@@ -1858,7 +1923,9 @@ const supabaseKey = String(
 
           const reeks = vindReeksOpNaam(reeksNaam);
           const ploeg = vindPloegOpNaamEnReeks(ploegNaam, reeks?.id);
-          const club = ploeg ? state.clubs.find((c) => String(c.id) === String(ploeg.club_id)) : vindClubOpNaam(ploegNaam);
+          const club = ploeg
+            ? state.clubs.find((c) => String(c.id) === String(ploeg.club_id))
+            : vindClubOpNaam(ploegNaam);
 
           const ok = Boolean(spelerNaam && club);
           if (!ok) fouten++;
@@ -1906,16 +1973,11 @@ const supabaseKey = String(
         if (btn) btn.disabled = true;
         zetMelding("top-csv-status", "Topschutters opslaan in Supabase...", "info");
 
-        const spelerMap = new Map(
-          state.spelers.map((s) => [`${s.club_id}|${normNaam(`${s.voornaam} ${s.achternaam}`)}`, s])
-        );
-
         let nieuwCount = 0;
         let updCount = 0;
 
         for (const r of state.gevalideerdeTopschutters) {
-          const key = `${r.clubId}|${normNaam(r.spelerNaam)}`;
-          const bestaand = spelerMap.get(key);
+          const bestaand = vindBestaandeSpeler(r.clubId, r.spelerNaam, r.reeksNaam);
           if (bestaand) {
             await supabase
               .from("spelers")
@@ -1938,7 +2000,7 @@ const supabaseKey = String(
               })
               .select("*")
               .maybeSingle();
-            if (data) spelerMap.set(key, data);
+            if (data) state.spelers.push(data);
             nieuwCount++;
           }
         }
@@ -1985,7 +2047,9 @@ const supabaseKey = String(
 
           const reeks = vindReeksOpNaam(reeksNaam);
           const ploeg = vindPloegOpNaamEnReeks(ploegNaam, reeks?.id);
-          const club = ploeg ? state.clubs.find((c) => String(c.id) === String(ploeg.club_id)) : vindClubOpNaam(ploegNaam);
+          const club = ploeg
+            ? state.clubs.find((c) => String(c.id) === String(ploeg.club_id))
+            : vindClubOpNaam(ploegNaam);
 
           const ok = Boolean(spelerNaam && club);
           if (!ok) fouten++;
@@ -2036,16 +2100,11 @@ const supabaseKey = String(
         if (btn) btn.disabled = true;
         zetMelding("kaart-csv-status", "Kaarten opslaan in Supabase...", "info");
 
-        const spelerMap = new Map(
-          state.spelers.map((s) => [`${s.club_id}|${normNaam(`${s.voornaam} ${s.achternaam}`)}`, s])
-        );
-
         let nieuwCount = 0;
         let updCount = 0;
 
         for (const r of state.gevalideerdeKaarten) {
-          const key = `${r.clubId}|${normNaam(r.spelerNaam)}`;
-          const bestaand = spelerMap.get(key);
+          const bestaand = vindBestaandeSpeler(r.clubId, r.spelerNaam, r.reeksNaam);
           if (bestaand) {
             await supabase
               .from("spelers")
@@ -2074,7 +2133,7 @@ const supabaseKey = String(
               })
               .select("*")
               .maybeSingle();
-            if (data) spelerMap.set(key, data);
+            if (data) state.spelers.push(data);
             nieuwCount++;
           }
         }
@@ -2225,13 +2284,16 @@ const supabaseKey = String(
       async function importeerPloegenInSupabase() {
         if (!supabase || !state.gevalideerdePloegen.length) return;
         zetMelding("ploeg-csv-status", "Clubs & ploegen opslaan...", "info");
+        const standaardSeizoenId = getStandaardSeizoenId();
 
         for (const item of state.gevalideerdePloegen) {
           let reeks = vindReeksOpNaam(item.reeksNaam);
           if (!reeks) {
+            const insertReeks = { naam: item.reeksNaam, slug: maakSlug(item.reeksNaam) };
+            if (standaardSeizoenId) insertReeks.seizoen_id = standaardSeizoenId;
             const { data } = await supabase
               .from("reeksen")
-              .insert({ naam: item.reeksNaam, slug: maakSlug(item.reeksNaam) })
+              .insert(insertReeks)
               .select("*")
               .maybeSingle();
             if (data) {
@@ -2270,23 +2332,56 @@ const supabaseKey = String(
         await herlaadAlles();
       }
 
-      // --- Beheer dropdowns & Seizoenen/Reeksen ---
-      function vulBeheerDropdowns() {
-        const reeksOpts = state.reeksen
-          .map((r) => `<option value="${escapeHtml(r.id)}">${escapeHtml(r.naam)}</option>`)
-          .join("");
-        const ploegOpts = state.ploegen
+      // --- Beheer dropdowns (gefilterd op gekozen reeks) & Seizoenen/Reeksen ---
+      function vulPloegDropdownVoorReeks(selectIds, reeksId) {
+        const gefilterd = reeksId
+          ? state.ploegen.filter((p) => String(p.reeks_id) === String(reeksId))
+          : state.ploegen;
+        const bron = gefilterd.length > 0 ? gefilterd : state.ploegen;
+        const opts = bron
           .map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.naam)}</option>`)
+          .join("");
+        selectIds.forEach((id) => {
+          const el = document.getElementById(id);
+          if (el) el.innerHTML = opts;
+        });
+      }
+
+      function vulBeheerDropdowns() {
+        const gesorteerdeReeksen = [...state.reeksen].sort(
+          (a, b) =>
+            reeksVolgordeIndex(a.naam) - reeksVolgordeIndex(b.naam) ||
+            a.naam.localeCompare(b.naam, "nl")
+        );
+        const reeksOpts = gesorteerdeReeksen
+          .map((r) => `<option value="${escapeHtml(r.id)}">${escapeHtml(r.naam)}</option>`)
           .join("");
 
         ["lw-reeks", "ls-reeks"].forEach((id) => {
           const el = document.getElementById(id);
-          if (el) el.innerHTML = reeksOpts;
+          if (el) {
+            const huidige = el.value;
+            el.innerHTML = reeksOpts;
+            if (huidige && Array.from(el.options).some((o) => o.value === huidige)) {
+              el.value = huidige;
+            }
+          }
         });
-        ["lw-thuis", "lw-uit", "ls-ploeg"].forEach((id) => {
-          const el = document.getElementById(id);
-          if (el) el.innerHTML = ploegOpts;
-        });
+
+        const lwReeksId = document.getElementById("lw-reeks")?.value || "";
+        const lsReeksId = document.getElementById("ls-reeks")?.value || "";
+        vulPloegDropdownVoorReeks(["lw-thuis", "lw-uit"], lwReeksId);
+        vulPloegDropdownVoorReeks(["ls-ploeg"], lsReeksId);
+
+        const seizoenSelect = document.getElementById("new-reeks-seizoen");
+        if (seizoenSelect) {
+          seizoenSelect.innerHTML = state.seizoenen
+            .map(
+              (s) =>
+                `<option value="${escapeHtml(s.id)}" ${s.is_actief ? "selected" : ""}>${escapeHtml(s.naam)}${s.is_actief ? " (actief)" : ""}</option>`
+            )
+            .join("");
+        }
       }
 
       function renderSeizoenenEnReeksenLijsten() {
@@ -2294,11 +2389,19 @@ const supabaseKey = String(
         const rList = document.getElementById("reeksen-list");
         if (sList) {
           sList.innerHTML = state.seizoenen
-            .map((s) => `<li>${escapeHtml(s.naam)}</li>`)
+            .map(
+              (s) =>
+                `<li>${escapeHtml(s.naam)}${s.is_actief ? ' <span class="status-tag tag-ok">Actief</span>' : ""}</li>`
+            )
             .join("");
         }
         if (rList) {
-          rList.innerHTML = state.reeksen
+          const gesorteerd = [...state.reeksen].sort(
+            (a, b) =>
+              reeksVolgordeIndex(a.naam) - reeksVolgordeIndex(b.naam) ||
+              a.naam.localeCompare(b.naam, "nl")
+          );
+          rList.innerHTML = gesorteerd
             .map((r) => `<li>${escapeHtml(r.naam)}</li>`)
             .join("");
         }
@@ -2377,16 +2480,13 @@ const supabaseKey = String(
           return;
         }
 
-        const { data } = await supabase.auth.getSession();
-        toonIngelogdeStatus(data?.session || null);
-        if (data?.session) {
-          await herlaadAlles(true);
-        }
-
-        supabase.auth.onAuthStateChange(async (_event, session) => {
+        supabase.auth.onAuthStateChange(async (event, session) => {
           toonIngelogdeStatus(session);
-          if (session) {
+          if (session && !initieelGeladen) {
+            initieelGeladen = true;
             await herlaadAlles(true);
+          } else if (!session && event === "SIGNED_OUT") {
+            initieelGeladen = false;
           }
         });
 
@@ -2476,6 +2576,17 @@ const supabaseKey = String(
               leesEnSlaCardScoreOp(matchId);
             }, 900);
             saveTimers.set(matchId, timer);
+          }
+        });
+
+        uitslagenContainer?.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            const inp = e.target.closest(".score-input");
+            if (!inp) return;
+            e.preventDefault();
+            const matchId = inp.dataset.matchId;
+            clearTimeout(saveTimers.get(matchId));
+            leesEnSlaCardScoreOp(matchId);
           }
         });
 
@@ -2590,7 +2701,8 @@ const supabaseKey = String(
               evtBtn.dataset.matchId,
               evtBtn.dataset.ploegId,
               evtBtn.dataset.evt,
-              evtBtn.dataset.side
+              evtBtn.dataset.side,
+              evtBtn
             );
             return;
           }
@@ -2651,20 +2763,32 @@ const supabaseKey = String(
         document.getElementById("ploeg-csv-check-btn")?.addEventListener("click", controleerPloegenCsv);
         document.getElementById("ploeg-csv-import-btn")?.addEventListener("click", importeerPloegenInSupabase);
 
+        // Reeks-filter in losse wedstrijd & losse speler
+        document.getElementById("lw-reeks")?.addEventListener("change", (e) => {
+          vulPloegDropdownVoorReeks(["lw-thuis", "lw-uit"], e.target.value);
+        });
+        document.getElementById("ls-reeks")?.addEventListener("change", (e) => {
+          vulPloegDropdownVoorReeks(["ls-ploeg"], e.target.value);
+        });
+
         // Losse wedstrijd toevoegen
         document.getElementById("lw-add-btn")?.addEventListener("click", async () => {
           const reeksId = document.getElementById("lw-reeks")?.value;
           const speeldag = parseSpeeldagNummer(document.getElementById("lw-speeldag")?.value);
-          const datum = document.getElementById("lw-datum")?.value || null;
+          const datum = document.getElementById("lw-datum")?.value || "";
           const thuisId = document.getElementById("lw-thuis")?.value;
           const uitId = document.getElementById("lw-uit")?.value;
           if (!reeksId || !thuisId || !uitId || thuisId === uitId) {
             zetMelding("lw-status", "Kies een geldige reeks en twee verschillende ploegen.", "error");
             return;
           }
+          if (!datum) {
+            zetMelding("lw-status", "Kies een datum voor de wedstrijd.", "error");
+            return;
+          }
           const { error } = await supabase.from("wedstrijden").insert({
             reeks_id: reeksId,
-            speeldag,
+            speeldag: speeldag || 1,
             datum,
             thuis_ploeg_id: thuisId,
             uit_ploeg_id: uitId,
@@ -2678,7 +2802,7 @@ const supabaseKey = String(
           await herlaadAlles();
         });
 
-        // Losse speler toevoegen/bijwerken
+        // Losse speler toevoegen/bijwerken (voorkomt dubbels)
         document.getElementById("ls-save-btn")?.addEventListener("click", async () => {
           const reeksId = document.getElementById("ls-reeks")?.value;
           const ploegId = document.getElementById("ls-ploeg")?.value;
@@ -2697,30 +2821,58 @@ const supabaseKey = String(
             return;
           }
 
-          const { error } = await supabase.from("spelers").insert({
-            club_id: ploeg.club_id,
-            voornaam,
-            achternaam,
-            slug: maakSlug(`${voornaam}-${achternaam}`),
-            goals,
-            geel,
-            rood,
-            laatste_gele_kaart,
-            reeks_naam: reeks?.naam || null,
-          });
-          if (error) {
-            zetMelding("ls-status", error.message, "error");
-            return;
+          const bestaand = vindBestaandeSpeler(ploeg.club_id, `${voornaam} ${achternaam}`, reeks?.naam || "");
+          if (bestaand) {
+            const { error } = await supabase
+              .from("spelers")
+              .update({
+                goals,
+                geel,
+                rood,
+                laatste_gele_kaart,
+                reeks_naam: reeks?.naam || bestaand.reeks_naam || null,
+              })
+              .eq("id", bestaand.id);
+            if (error) {
+              zetMelding("ls-status", error.message, "error");
+              return;
+            }
+            zetMelding("ls-status", `${voornaam} ${achternaam} bijgewerkt ✓`, "ok");
+          } else {
+            const { error } = await supabase.from("spelers").insert({
+              club_id: ploeg.club_id,
+              voornaam,
+              achternaam,
+              slug: maakSlug(`${voornaam}-${achternaam}`),
+              goals,
+              geel,
+              rood,
+              laatste_gele_kaart,
+              reeks_naam: reeks?.naam || null,
+            });
+            if (error) {
+              zetMelding("ls-status", error.message, "error");
+              return;
+            }
+            zetMelding("ls-status", `${voornaam} ${achternaam} toegevoegd ✓`, "ok");
           }
-          zetMelding("ls-status", `${voornaam} ${achternaam} opgeslagen ✓`, "ok");
+
           await herlaadAlles();
         });
 
         // Nieuw seizoen & nieuwe reeks
         document.getElementById("add-seizoen-btn")?.addEventListener("click", async () => {
           const naam = schoonTekst(document.getElementById("new-seizoen-naam")?.value);
+          const isActief = Boolean(document.getElementById("new-seizoen-actief")?.checked);
           if (!naam) return;
-          const { error } = await supabase.from("seizoenen").insert({ naam });
+
+          if (isActief) {
+            await supabase.from("seizoenen").update({ is_actief: false }).neq("naam", naam);
+          }
+
+          const { error } = await supabase
+            .from("seizoenen")
+            .insert({ naam, is_actief: isActief });
           if (error) return toonToast(error.message, "error");
           document.getElementById("new-seizoen-naam").value = "";
           toonToast("Seizoen toegevoegd ✓");
@@ -2729,8 +2881,17 @@ const supabaseKey = String(
 
         document.getElementById("add-reeks-btn")?.addEventListener("click", async () => {
           const naam = schoonTekst(document.getElementById("new-reeks-naam")?.value);
+          const seizoenId = document.getElementById("new-reeks-seizoen")?.value || getStandaardSeizoenId();
           if (!naam) return;
-          const { error } = await supabase.from("reeksen").insert({ naam, slug: maakSlug(naam) });
+          if (!seizoenId) {
+            return toonToast("Maak eerst een seizoen aan voordat je een reeks toevoegt.", "error");
+          }
+
+          const { error } = await supabase.from("reeksen").insert({
+            seizoen_id: seizoenId,
+            naam,
+            slug: maakSlug(naam),
+          });
           if (error) return toonToast(error.message, "error");
           document.getElementById("new-reeks-naam").value = "";
           toonToast("Reeks toegevoegd ✓");
@@ -2816,6 +2977,13 @@ const supabaseKey = String(
         border-radius: 16px;
         padding: 1.15rem;
         margin-bottom: 1rem;
+      }
+
+      .empty-state {
+        text-align: center;
+        color: #94a3b8;
+        padding: 2rem 1rem;
+        font-weight: 600;
       }
 
       .login-card {
@@ -3388,7 +3556,6 @@ const supabaseKey = String(
         padding-right: 0.25rem;
       }
 
-      /* Desktop: strakke 3-koloms grid zodat elk datumvakje en elke knop exact uitlijnt */
       .speler-event-row {
         display: grid;
         grid-template-columns: minmax(190px, 1fr) auto auto;
@@ -3453,7 +3620,6 @@ const supabaseKey = String(
         color: #fca5a5;
       }
 
-      /* Gegroepeerde -1 / +1 pil-knoppen */
       .speler-btns {
         display: flex;
         align-items: center;
