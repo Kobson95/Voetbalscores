@@ -95,14 +95,6 @@ function maakGoogleMapsRouteUrl(adres: string, naam: string): string {
   return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(bestemming)}`;
 }
 
-function parseOptionalCoord(waarde: unknown): number | null {
-  if (waarde === null || waarde === undefined) return null;
-  const cleaned = String(waarde).replace(",", ".").trim();
-  if (!cleaned) return null;
-  const parsed = Number(cleaned);
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
 export async function getStaticPaths() {
   const NL_MAANDEN: Record<string, number> = {
     januari: 0,
@@ -130,6 +122,14 @@ export async function getStaticPaths() {
     december: 11,
     dec: 11,
   };
+
+  function parseOptionalCoord(waarde: unknown): number | null {
+    if (waarde === null || waarde === undefined) return null;
+    const cleaned = String(waarde).replace(",", ".").trim();
+    if (!cleaned) return null;
+    const parsed = Number(cleaned);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
 
   function inferSeizoenJaar(maandIndex: number, nu = new Date()): number {
     const huidigJaar = nu.getFullYear();
@@ -395,7 +395,10 @@ export async function getStaticPaths() {
       clubInfoMap.set(s, {
         naam: naam || s,
         reeks: "",
-        stamnummer: sbClub.stamnummer !== null && sbClub.stamnummer !== undefined ? String(sbClub.stamnummer).trim() : "",
+        stamnummer:
+          sbClub.stamnummer !== null && sbClub.stamnummer !== undefined
+            ? String(sbClub.stamnummer).trim()
+            : "",
       });
     }
   }
@@ -421,7 +424,11 @@ export async function getStaticPaths() {
       null;
 
     if (sbMatch) {
-      if (sbMatch.stamnummer !== null && sbMatch.stamnummer !== undefined && String(sbMatch.stamnummer).trim() !== "") {
+      if (
+        sbMatch.stamnummer !== null &&
+        sbMatch.stamnummer !== undefined &&
+        String(sbMatch.stamnummer).trim() !== ""
+      ) {
         clubStamnummer = String(sbMatch.stamnummer).trim();
       }
       if (sbMatch.adres && String(sbMatch.adres).trim() !== "") {
