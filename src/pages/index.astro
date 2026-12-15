@@ -8,13 +8,20 @@ import { ALLE_13_REEKSEN, maakClubUrl, maakReeksUrl } from "../lib/reeks-routing
 import {
   REEKSEN,
   STANDAARD_REEKS,
-  SHEET_URLS,
   loadVoetbalscoresData,
   pickField,
   toNumber,
   verrijkWedstrijdenMetSpeeldag,
   parseWedstrijdDatum,
 } from "../lib/sheets";
+import {
+  laadSupabaseBasisData,
+  berekenStandVoorReeks,
+  verrijkWedstrijdenVoorReeks,
+  type ReeksItem,
+  type PloegItem,
+  type WedstrijdRauw,
+} from "../lib/supabase-data";
 
 interface HomeTeksten {
   badge: string;
@@ -261,68 +268,207 @@ function bouwFavorietePloegenData(
   return resultaat.sort((a, b) => a.naam.localeCompare(b.naam, "nl"));
 }
 
-try {
-  const data = await loadVoetbalscoresData();
-  if (data) {
-    if (Array.isArray(data.reeksen) && data.reeksen.length > 0) {
-      actueleReeksen = Array.from(
-        new Set(
-          [...data.reeksen, ...ALLE_13_REEKSEN]
-            .map((r) => String(r).trim())
-            .filter(Boolean)
-        )
-      );
-    }
+function bouwFavorietePloegenUitSupabase(
+  reeksen: ReeksItem[],
+  ploegen: PloegItem[],
+  wedstrijden: WedstrijdRauw[]
+): { clubNamen: string[]; favorietePloegen: FavorietePloegItem[] } {
+  const now = new Date();
+  const vandaagMs = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const uniekeClubs = new Set<string>();
+  const resultaat: FavorietePloegItem[] = [];
 
-    const anyData = data as Record<string, unknown>;
-    const kvFromMap =
-      anyData.homepageTeksten && typeof anyData.homepageTeksten === "object"
-        ? Object.fromEntries(
-            Object.entries(anyData.homepageTeksten as Record<string, unknown>).map(([k, v]) => [
-              String(k).trim().toLowerCase().replace(/\s+/g, "_"),
-              String(v ?? "").trim(),
-            ])
-          )
-        : {};
+  for (const reeks of reeksen) {
+    const reeksNaam = String(reeks.naam || "").trim();
+    if (!reeksNaam) continue;
 
-    const rawHome = {
-      ...leesSleutelWaardeUitRecords(anyData.homepage),
-      ...leesSleutelWaardeUitRecords(anyData.homeTeksten),
-      ...leesSleutelWaardeUitRecords(anyData.home),
-      ...leesSleutelWaardeUitRecords(anyData.teksten),
-      ...kvFromMap,
-    };
-
-    (Object.keys(standaardTeksten) as (keyof HomeTeksten)[]).forEach((sleutel) => {
-      if (rawHome[sleutel]) {
-        teksten[sleutel] = poetsSheetTekst(rawHome[sleutel], sleutel);
+    const stand = berekenStandVoorReeks(reeks.id, ploegen, wedstrijden);
+    const verrijkt = verrijkWedstrijdenVoorReeks(reeks.id, ploegen, wedstrijden).map(
+      (w, idx) => {
+        const datumObj = parseWedstrijdDatum(w.datum ?? "");
+        return {
+          ...w,
+          thuisNorm: normaliseerNaam(w.thuisNaam),
+          uitNorm: normaliseerNaam(w.uitNaam),
+          datumMs: datumObj ? datumObj.getTime() : null,
+          speeldag: w.speeldagNummer ?? idx + 1,
+          idx,
+        };
       }
-    });
+    );
 
-    if (Array.isArray(data.ploegen)) {
-      const uniekeClubs = new Set<string>();
-      for (const p of data.ploegen) {
-        const naam = pickField(p, ["ploeg", "team", "naam"], "").trim();
-        if (naam) uniekeClubs.add(naam);
-      }
-      clubNamen = Array.from(uniekeClubs).sort((a, b) => a.localeCompare(b, "nl"));
+    for (const rij of stand) {
+      const naam = String(rij.ploegNaam || "").replace(/\s+/g, " ").trim();
+      if (!naam) continue;
+      uniekeClubs.add(naam);
 
-      favorietePloegenData = bouwFavorietePloegenData(
-        data.ploegen,
-        Array.isArray(data.wedstrijden) ? data.wedstrijden : []
+      const naamNorm = normaliseerNaam(naam);
+      const clubMatchen = verrijkt.filter(
+        (w) => w.thuisNorm === naamNorm || w.uitNorm === naamNorm
       );
+
+      const gespeeldeMatchen = clubMatchen
+        .filter((w) => w.isGespeeld && w.thuis_score !== null && w.uit_score !== null)
+        .sort((a, b) => {
+          if (a.datumMs !== null && b.datumMs !== null && b.datumMs !== a.datumMs) {
+            return b.datumMs - a.datumMs;
+          }
+          if (b.speeldag !== a.speeldag) return b.speeldag - a.speeldag;
+          return b.idx - a.idx;
+        });
+
+      const komendeMatchen = clubMatchen
+        .filter((w) => !w.isGespeeld)
+        .sort((a, b) => {
+          const aToekomst = a.datumMs !== null ? a.datumMs >= vandaagMs : true;
+          const bToekomst = b.datumMs !== null ? b.datumMs >= vandaagMs : true;
+          if (aToekomst !== bToekomst) return aToekomst ? -1 : 1;
+          if (a.datumMs !== null && b.datumMs !== null && a.datumMs !== b.datumMs) {
+            return a.datumMs - b.datumMs;
+          }
+          if (a.speeldag !== b.speeldag) return a.speeldag - b.speeldag;
+          return a.idx - b.idx;
+        });
+
+      const laatste = gespeeldeMatchen[0];
+      const volgende = komendeMatchen[0];
+
+      let laatsteMatch: FavorietePloegItem["laatsteMatch"] = null;
+      if (laatste && laatste.thuis_score !== null && laatste.uit_score !== null) {
+        const isThuis = laatste.thuisNorm === naamNorm;
+        const eigenGoals = isThuis ? laatste.thuis_score : laatste.uit_score;
+        const tegenGoals = isThuis ? laatste.uit_score : laatste.thuis_score;
+        const res =
+          eigenGoals > tegenGoals ? "W" : eigenGoals < tegenGoals ? "V" : "G";
+
+        laatsteMatch = {
+          tegenstander: isThuis ? laatste.uitNaam : laatste.thuisNaam,
+          thuis: isThuis,
+          score: `${laatste.thuis_score}-${laatste.uit_score}`,
+          resultaat: res,
+          datum: laatste.datum ?? "",
+        };
+      }
+
+      let volgendeMatch: FavorietePloegItem["volgendeMatch"] = null;
+      if (volgende) {
+        const isThuis = volgende.thuisNorm === naamNorm;
+        volgendeMatch = {
+          tegenstander: isThuis ? volgende.uitNaam : volgende.thuisNaam,
+          thuis: isThuis,
+          datum: volgende.datum ?? "",
+          uur: "",
+        };
+      }
+
+      resultaat.push({
+        naam,
+        reeks: reeksNaam,
+        clubUrl: maakClubUrl(naam),
+        reeksUrl: maakReeksUrl(reeksNaam),
+        positie: rij.positie,
+        punten: rij.punten,
+        laatsteMatch,
+        volgendeMatch,
+      });
     }
   }
+
+  return {
+    clubNamen: Array.from(uniekeClubs).sort((a, b) => a.localeCompare(b, "nl")),
+    favorietePloegen: resultaat.sort((a, b) => a.naam.localeCompare(b.naam, "nl")),
+  };
+}
+
+let heeftSupabaseData = false;
+
+try {
+  const sbData = await laadSupabaseBasisData();
+  if (sbData && Array.isArray(sbData.reeksen) && sbData.reeksen.length > 0) {
+    heeftSupabaseData = true;
+    actueleReeksen = Array.from(
+      new Set([
+        ...sbData.reeksen.map((r) => String(r.naam || "").trim()).filter(Boolean),
+        ...ALLE_13_REEKSEN,
+      ])
+    );
+
+    const sbOpgebouwd = bouwFavorietePloegenUitSupabase(
+      sbData.reeksen,
+      sbData.ploegen ?? [],
+      sbData.wedstrijden ?? []
+    );
+    clubNamen = sbOpgebouwd.clubNamen;
+    favorietePloegenData = sbOpgebouwd.favorietePloegen;
+  }
 } catch {
-  // Val netjes terug op standaardwaarden als het sheet tijdelijk niet bereikbaar is
+  // Val netjes terug op fallback
+}
+
+if (!heeftSupabaseData) {
+  try {
+    const data = await loadVoetbalscoresData();
+    if (data) {
+      if (Array.isArray(data.reeksen) && data.reeksen.length > 0) {
+        actueleReeksen = Array.from(
+          new Set(
+            [...data.reeksen, ...ALLE_13_REEKSEN]
+              .map((r) => String(r).trim())
+              .filter(Boolean)
+          )
+        );
+      }
+
+      const anyData = data as Record<string, unknown>;
+      const kvFromMap =
+        anyData.homepageTeksten && typeof anyData.homepageTeksten === "object"
+          ? Object.fromEntries(
+              Object.entries(anyData.homepageTeksten as Record<string, unknown>).map(([k, v]) => [
+                String(k).trim().toLowerCase().replace(/\s+/g, "_"),
+                String(v ?? "").trim(),
+              ])
+            )
+          : {};
+
+      const rawHome = {
+        ...leesSleutelWaardeUitRecords(anyData.homepage),
+        ...leesSleutelWaardeUitRecords(anyData.homeTeksten),
+        ...leesSleutelWaardeUitRecords(anyData.home),
+        ...leesSleutelWaardeUitRecords(anyData.teksten),
+        ...kvFromMap,
+      };
+
+      (Object.keys(standaardTeksten) as (keyof HomeTeksten)[]).forEach((sleutel) => {
+        if (rawHome[sleutel]) {
+          teksten[sleutel] = poetsSheetTekst(rawHome[sleutel], sleutel);
+        }
+      });
+
+      if (Array.isArray(data.ploegen)) {
+        const uniekeClubs = new Set<string>();
+        for (const p of data.ploegen) {
+          const naam = pickField(p, ["ploeg", "team", "naam"], "").trim();
+          if (naam) uniekeClubs.add(naam);
+        }
+        clubNamen = Array.from(uniekeClubs).sort((a, b) => a.localeCompare(b, "nl"));
+
+        favorietePloegenData = bouwFavorietePloegenData(
+          data.ploegen,
+          Array.isArray(data.wedstrijden) ? data.wedstrijden : []
+        );
+      }
+    }
+  } catch {
+    // Val netjes terug op standaardwaarden als het sheet tijdelijk niet bereikbaar is
+  }
 }
 
 const clubItems = clubNamen.map((naam) => ({
   naam,
   url: maakClubUrl(naam),
 }));
-const ploegenSheetUrl = SHEET_URLS?.ploegen || "";
-const wedstrijdenSheetUrl = SHEET_URLS?.wedstrijden || "";
+const ploegenSheetUrl = "";
+const wedstrijdenSheetUrl = "";
 ---
 
 <BaseLayout
