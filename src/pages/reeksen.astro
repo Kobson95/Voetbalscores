@@ -1377,6 +1377,7 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         wedstrijdenRowsAll,
         kaartenRowsAll,
         topschuttersRowsAll,
+        verrijkteWedstrijden,
       },
     }}
   >
@@ -1990,7 +1991,7 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
             const v = toNumberClient(pickFieldClient(rij, ["v", "verloren"], "0"));
             const dv = toNumberClient(pickFieldClient(rij, ["dv", "goals voor", "doelpunten voor"], "0"));
             const dt = toNumberClient(pickFieldClient(rij, ["dt", "goals tegen", "doelpunten tegen"], "0"));
-            const dsRaw = pickField(rij, ["ds", "doelsaldo", "saldo"], "");
+            const dsRaw = pickFieldClient(rij, ["ds", "doelsaldo", "saldo"], "");
             const ds = dsRaw !== "" ? toNumberClient(dsRaw) : dv - dt;
             const dsFormatted = ds > 0 ? `+${ds}` : String(ds);
             const punten = toNumberClient(pickFieldClient(rij, ["punten", "ptn", "pts"], "0"));
@@ -2473,12 +2474,26 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
       }
 
       function renderDataVoorReeks(doelReeks, parsedSheets) {
-        const { ploegenRowsAll, wedstrijdenRowsAll, kaartenRowsAll, topschuttersRowsAll } = parsedSheets;
+        const {
+          ploegenRowsAll,
+          wedstrijdenRowsAll,
+          kaartenRowsAll,
+          topschuttersRowsAll,
+          verrijkteWedstrijden: serverWedstrijden,
+        } = parsedSheets;
 
         const ploegenRows = filterRowsClient(ploegenRowsAll, doelReeks, "ploegen");
-        const wedstrijdenVerrijkt = verrijkWedstrijdenClient(
-          filterRowsClient(wedstrijdenRowsAll, doelReeks, "wedstrijden")
+        const gefilterdeSheetsWedstrijden = filterRowsClient(
+          wedstrijdenRowsAll,
+          doelReeks,
+          "wedstrijden"
         );
+        const wedstrijdenVerrijkt =
+          gefilterdeSheetsWedstrijden.length > 0
+            ? verrijkWedstrijdenClient(gefilterdeSheetsWedstrijden)
+            : Array.isArray(serverWedstrijden)
+              ? serverWedstrijden.filter((w) => reeksKomtOvereen(w.reeks, doelReeks))
+              : [];
         const vormMap = berekenVormMapClient(wedstrijdenVerrijkt, ploegenRows, 5);
 
         const standenTitel = document.querySelector("[data-standen-titel]");
@@ -2673,8 +2688,10 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
 
         const hasServerData =
           initieleBundel &&
-          Array.isArray(initieleBundel.ploegenRowsAll) &&
-          initieleBundel.ploegenRowsAll.length > 0;
+          ((Array.isArray(initieleBundel.ploegenRowsAll) &&
+            initieleBundel.ploegenRowsAll.length > 0) ||
+            (Array.isArray(initieleBundel.verrijkteWedstrijden) &&
+              initieleBundel.verrijkteWedstrijden.length > 0));
 
         if (hasServerData) {
           renderDataVoorReeks(doelReeks, initieleBundel);
