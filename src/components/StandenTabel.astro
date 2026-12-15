@@ -1,4 +1,10 @@
 ---
+import {
+  laadSupabaseBasisData,
+  berekenStandVoorReeks,
+  verrijkWedstrijdenVoorReeks,
+} from "../lib/supabase-data";
+
 export interface PloegRij {
   rang: number;
   ploeg: string;
@@ -22,11 +28,17 @@ export interface StandenVormItem {
 
 interface Props {
   reeks: string;
-  standen: PloegRij[];
+  reeksId?: string;
+  standen?: PloegRij[];
   vormPerPloeg?: Record<string, StandenVormItem[]>;
 }
 
-const { reeks, standen = [], vormPerPloeg = {} } = Astro.props;
+const {
+  reeks,
+  reeksId,
+  standen: aangeleverdeStanden,
+  vormPerPloeg: aangeleverdeVorm,
+} = Astro.props;
 
 function slugifyPloeg(naam: string): string {
   return String(naam || "")
@@ -36,6 +48,72 @@ function slugifyPloeg(naam: string): string {
     .replace(/\b(\d+)(?:de|ste|e)(?=\b|-|_|\s|$)/g, "$1e")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
+}
+
+let standen: PloegRij[] = Array.isArray(aangeleverdeStanden)
+  ? aangeleverdeStanden
+  : [];
+let vormPerPloeg: Record<string, StandenVormItem[]> =
+  aangeleverdeVorm && typeof aangeleverdeVorm === "object"
+    ? aangeleverdeVorm
+    : {};
+
+if (reeksId && (!aangeleverdeStanden || aangeleverdeStanden.length === 0)) {
+  try {
+    const basis = await laadSupabaseBasisData();
+    const berekend = berekenStandVoorReeks(
+      reeksId,
+      basis.ploegen,
+      basis.wedstrijden
+    );
+    const wedstrijdenReeks = verrijkWedstrijdenVoorReeks(
+      reeksId,
+      basis.ploegen,
+      basis.wedstrijden
+    ).filter((w) => w.isGespeeld);
+
+    standen = berekend.map((rij) => ({
+      rang: rij.positie,
+      ploeg: rij.ploegNaam,
+      gespeeld: rij.gespeeld,
+      g: rij.gespeeld,
+      w: rij.winst,
+      gl: rij.gelijk,
+      v: rij.verlies,
+      dv: rij.doelpuntenVoor,
+      dt: rij.doelpuntenTegen,
+      ds: rij.doelsaldo,
+      punten: rij.punten,
+    }));
+
+    const opgebouwdeVorm: Record<string, StandenVormItem[]> = {};
+    for (const rij of berekend) {
+      const laatsteWedstrijden = wedstrijdenReeks
+        .filter(
+          (w) => w.thuisPloegId === rij.ploegId || w.uitPloegId === rij.ploegId
+        )
+        .slice(-5);
+
+      opgebouwdeVorm[rij.ploegNaam] = laatsteWedstrijden.map((w) => {
+        const isThuis = w.thuisPloegId === rij.ploegId;
+        const eigenScore = isThuis ? (w.thuis_score ?? 0) : (w.uit_score ?? 0);
+        const tegenScore = isThuis ? (w.uit_score ?? 0) : (w.thuis_score ?? 0);
+        const resultaat: "W" | "G" | "V" =
+          eigenScore > tegenScore ? "W" : eigenScore < tegenScore ? "V" : "G";
+
+        return {
+          resultaat,
+          thuis: w.thuisNaam,
+          uit: w.uitNaam,
+          uitslag: `${w.thuis_score ?? 0}-${w.uit_score ?? 0}`,
+        };
+      });
+    }
+
+    vormPerPloeg = opgebouwdeVorm;
+  } catch {
+    standen = [];
+  }
 }
 
 function getVormVoorPloeg(ploeg: string): StandenVormItem[] {
