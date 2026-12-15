@@ -22,6 +22,7 @@ import {
 } from "../lib/sheets";
 import {
   laadSupabaseBasisData,
+  laadSpelersStatistieken,
   berekenStandVoorReeks,
   verrijkWedstrijdenVoorReeks,
   maakSlug,
@@ -33,6 +34,11 @@ import { berekenPeriodetitels, type PeriodeKlassement } from "../lib/stats";
 import { maakSpelerUrl, normaliseerSlug } from "../lib/spelers";
 
 Astro.response.headers.set("Cache-Control", "no-store, must-revalidate");
+
+const sbUrl = String(import.meta.env.PUBLIC_SUPABASE_URL ?? "").trim();
+const sbAnonKey = String(
+  import.meta.env.PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? ""
+).trim();
 
 function normalizeTeamServer(naam: string): string {
   return String(naam || "").replace(/\s+/g, " ").trim();
@@ -119,20 +125,11 @@ try {
       });
     }
 
-    const sbSpelers = Array.isArray((sbData as Record<string, unknown>).spelers)
-      ? ((sbData as Record<string, unknown>).spelers as Record<string, unknown>[])
-      : [];
-    const sbClubs = Array.isArray((sbData as Record<string, unknown>).clubs)
-      ? ((sbData as Record<string, unknown>).clubs as Record<string, unknown>[])
-      : [];
-
+    const sbSpelers = await laadSpelersStatistieken(sbData.clubs ?? []);
     if (sbSpelers.length > 0) {
-      const clubById = new Map<string, Record<string, unknown>>(
-        sbClubs.map((c) => [String(c.id ?? ""), c])
-      );
       const ploegenByClubId = new Map<string, PloegItem[]>();
       for (const p of supabasePloegen) {
-        const cid = String((p as unknown as Record<string, unknown>).club_id ?? "");
+        const cid = String(p.club_id ?? "");
         if (!cid) continue;
         if (!ploegenByClubId.has(cid)) ploegenByClubId.set(cid, []);
         ploegenByClubId.get(cid)!.push(p);
@@ -142,16 +139,12 @@ try {
       );
 
       for (const sp of sbSpelers) {
-        const voornaam = String(sp.voornaam ?? "").trim();
-        const achternaam = String(sp.achternaam ?? "").trim();
-        const spelerNaam =
-          `${voornaam} ${achternaam}`.trim() || String(sp.naam ?? "").trim();
+        const spelerNaam = String(sp.naam ?? "").trim();
         if (!spelerNaam) continue;
 
-        const cid = String(sp.club_id ?? "");
-        const club = clubById.get(cid);
+        const cid = String(sp.clubId ?? "");
         const clubPloegen = ploegenByClubId.get(cid) ?? [];
-        const spReeks = String(sp.reeks_naam ?? "").trim();
+        const spReeks = String(sp.reeksNaam ?? "").trim();
 
         const gekoppeldePloeg =
           clubPloegen.find(
@@ -161,46 +154,33 @@ try {
           ) ?? clubPloegen[0];
 
         const ploegNaam = normalizeTeamServer(
-          String(gekoppeldePloeg?.naam ?? club?.naam ?? sp.ploeg ?? "").trim()
+          String(gekoppeldePloeg?.naam ?? sp.clubNaam ?? "").trim()
         );
         const reeksNaam =
           spReeks ||
           String(
-            reeksNaamById.get(String(gekoppeldePloeg?.reeks_id ?? "")) ??
-              sp.reeks ??
-              ""
+            reeksNaamById.get(String(gekoppeldePloeg?.reeks_id ?? "")) ?? ""
           ).trim();
 
         if (!ploegNaam) continue;
 
-        const goals = Number(sp.goals ?? sp.doelpunten ?? 0);
-        const geel = Number(sp.geel ?? 0);
-        const rood = Number(sp.rood ?? 0);
-        const laatsteGeel = String(
-          sp.laatste_gele_kaart ?? sp["laatste gele kaart"] ?? ""
-        ).trim();
-
-        if (Number.isFinite(goals) && goals > 0) {
+        if (sp.goals > 0) {
           sbTopschuttersRows.push({
             reeks: reeksNaam,
             speler: spelerNaam,
             ploeg: ploegNaam,
-            goals: String(goals),
+            goals: String(sp.goals),
           });
         }
 
-        if (
-          (Number.isFinite(geel) && geel > 0) ||
-          (Number.isFinite(rood) && rood > 0) ||
-          laatsteGeel !== ""
-        ) {
+        if (sp.geel > 0 || sp.rood > 0 || sp.laatsteGeleKaart !== "") {
           sbKaartenRows.push({
             reeks: reeksNaam,
             speler: spelerNaam,
             ploeg: ploegNaam,
-            geel: String(Number.isFinite(geel) ? geel : 0),
-            rood: String(Number.isFinite(rood) ? rood : 0),
-            "laatste gele kaart": laatsteGeel,
+            geel: String(sp.geel),
+            rood: String(sp.rood),
+            "laatste gele kaart": sp.laatsteGeleKaart,
           });
         }
       }
@@ -1565,6 +1545,8 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
   <script
     is:inline
     define:vars={{
+      sbUrl,
+      sbAnonKey,
       startReeksLabel,
       actueleReeksen,
       initieleBundel: {
@@ -1623,12 +1605,15 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         "dec",
       ];
 
+      let actueleBundel = initieleBundel;
       let actueleSpeeldagGroepen = [];
       let geselecteerdeSpeeldag = null;
       let actueleSpeeldagNr = null;
       let actieveWedstrijdenFilter = "alle";
       let actieveWedstrijdenReeksLabel = startReeksLabel;
       let topschuttersUitgeklapt = false;
+      let isSupabaseSyncBezig = false;
+      let laatsteSupabaseSyncTs = 0;
 
       function slugifyClient(naam) {
         return String(naam || "")
@@ -1684,6 +1669,393 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
           .replace(/</g, "&lt;")
           .replace(/>/g, "&gt;")
           .replace(/"/g, "&quot;");
+      }
+
+      function updateBijgewerktKlok() {
+        try {
+          const tijdStr = new Date().toLocaleTimeString("nl-BE", {
+            hour: "2-digit",
+            minute: "2-digit",
+            timeZone: "Europe/Brussels",
+          });
+          document
+            .querySelectorAll("[data-bijgewerkt-tijd], [data-last-updated]")
+            .forEach((el) => {
+              el.textContent = tijdStr;
+            });
+        } catch {}
+      }
+
+      async function fetchSupabaseTabelLive(tabel, selectKolommen, orderKolom) {
+        const pageSize = 1000;
+        let offset = 0;
+        const resultaat = [];
+        const baseUrl = String(sbUrl || "").replace(/\/+$/, "");
+
+        while (true) {
+          const params = new URLSearchParams();
+          params.set("select", selectKolommen);
+          if (orderKolom) params.set("order", orderKolom);
+          params.set("offset", String(offset));
+          params.set("limit", String(pageSize));
+
+          const resp = await fetch(
+            `${baseUrl}/rest/v1/${encodeURIComponent(tabel)}?${params.toString()}`,
+            {
+              method: "GET",
+              cache: "no-store",
+              headers: {
+                apikey: sbAnonKey,
+                Authorization: `Bearer ${sbAnonKey}`,
+                Accept: "application/json",
+              },
+            }
+          );
+
+          if (!resp.ok) {
+            throw new Error(`Supabase fetch fout (${tabel}): ${resp.status}`);
+          }
+
+          const batch = await resp.json();
+          if (!Array.isArray(batch)) break;
+          resultaat.push(...batch);
+          if (batch.length < pageSize) break;
+          offset += pageSize;
+        }
+
+        return resultaat;
+      }
+
+      function parseLiveScores(w) {
+        const tRaw =
+          w.thuis_score !== undefined && w.thuis_score !== null
+            ? w.thuis_score
+            : w.goals_thuis;
+        const uRaw =
+          w.uit_score !== undefined && w.uit_score !== null
+            ? w.uit_score
+            : w.goals_uit;
+
+        const thuis =
+          tRaw === null || tRaw === undefined || String(tRaw).trim() === ""
+            ? null
+            : Number(tRaw);
+        const uit =
+          uRaw === null || uRaw === undefined || String(uRaw).trim() === ""
+            ? null
+            : Number(uRaw);
+
+        return {
+          thuis: thuis !== null && Number.isFinite(thuis) ? Math.trunc(thuis) : null,
+          uit: uit !== null && Number.isFinite(uit) ? Math.trunc(uit) : null,
+        };
+      }
+
+      function parseLiveSpeeldagNummer(raw) {
+        if (raw === null || raw === undefined) return null;
+        if (typeof raw === "number" && Number.isFinite(raw)) {
+          return Math.trunc(raw);
+        }
+        const match = String(raw).trim().match(/(\d+)/);
+        return match ? Number(match[1]) : null;
+      }
+
+      function bouwLiveBundelUitSupabase(reeksen, clubs, ploegen, wedstrijden, spelers) {
+        const ploegNamen = {};
+        const ploegenByClubId = new Map();
+        for (const p of ploegen) {
+          ploegNamen[p.id] = p.naam;
+          const cid = String(p.club_id ?? "");
+          if (cid) {
+            if (!ploegenByClubId.has(cid)) ploegenByClubId.set(cid, []);
+            ploegenByClubId.get(cid).push(p);
+          }
+        }
+
+        const clubById = new Map(clubs.map((c) => [String(c.id ?? ""), c]));
+        const reeksNaamById = new Map(
+          reeksen.map((r) => [String(r.id), String(r.naam || "")])
+        );
+
+        const nieuwePloegenRowsAll = [];
+        const nieuweVerrijkteWedstrijden = [];
+
+        for (const reeksObj of reeksen) {
+          const rNaam = String(reeksObj.naam || "").trim();
+          if (!rNaam) continue;
+
+          const reeksPloegen = ploegen.filter((p) => p.reeks_id === reeksObj.id);
+          const reeksWedstrijden = wedstrijden
+            .filter((w) => w.reeks_id === reeksObj.id)
+            .map((w) => {
+              const thuisId = w.thuis_ploeg_id ?? w.thuisploeg_id ?? "";
+              const uitId = w.uit_ploeg_id ?? w.uitploeg_id ?? "";
+              const { thuis, uit } = parseLiveScores(w);
+              const isGespeeld = thuis !== null && uit !== null;
+              return {
+                id: w.id,
+                speeldagNummer: parseLiveSpeeldagNummer(w.speeldag),
+                datum: w.datum ?? null,
+                thuisPloegId: thuisId,
+                uitPloegId: uitId,
+                thuisNaam: ploegNamen[thuisId] ?? "Onbekende ploeg",
+                uitNaam: ploegNamen[uitId] ?? "Onbekende ploeg",
+                thuis_score: thuis,
+                uit_score: uit,
+                isGespeeld,
+              };
+            })
+            .sort((a, b) => {
+              const sdA = a.speeldagNummer ?? 9999;
+              const sdB = b.speeldagNummer ?? 9999;
+              if (sdA !== sdB) return sdA - sdB;
+              const datA = a.datum ?? "";
+              const datB = b.datum ?? "";
+              if (datA !== datB) return datA.localeCompare(datB);
+              return a.thuisNaam.localeCompare(b.thuisNaam, "nl");
+            });
+
+          reeksWedstrijden.forEach((w, idx) => {
+            nieuweVerrijkteWedstrijden.push({
+              reeks: rNaam,
+              datum: w.datum ?? "",
+              speeldag:
+                typeof w.speeldagNummer === "number" && w.speeldagNummer > 0
+                  ? w.speeldagNummer
+                  : idx + 1,
+              thuis: normalizeTeamClient(w.thuisNaam),
+              uit: normalizeTeamClient(w.uitNaam),
+              goalsThuis: w.isGespeeld ? w.thuis_score : null,
+              goalsUit: w.isGespeeld ? w.uit_score : null,
+              gespeeld: w.isGespeeld,
+            });
+          });
+
+          const kaart = {};
+          for (const p of reeksPloegen) {
+            kaart[p.id] = {
+              ploegNaam: p.naam,
+              gespeeld: 0,
+              winst: 0,
+              gelijk: 0,
+              verlies: 0,
+              doelpuntenVoor: 0,
+              doelpuntenTegen: 0,
+              punten: 0,
+            };
+          }
+
+          for (const w of reeksWedstrijden) {
+            if (!w.isGespeeld || w.thuis_score === null || w.uit_score === null) {
+              continue;
+            }
+            if (!kaart[w.thuisPloegId]) {
+              kaart[w.thuisPloegId] = {
+                ploegNaam: w.thuisNaam,
+                gespeeld: 0,
+                winst: 0,
+                gelijk: 0,
+                verlies: 0,
+                doelpuntenVoor: 0,
+                doelpuntenTegen: 0,
+                punten: 0,
+              };
+            }
+            if (!kaart[w.uitPloegId]) {
+              kaart[w.uitPloegId] = {
+                ploegNaam: w.uitNaam,
+                gespeeld: 0,
+                winst: 0,
+                gelijk: 0,
+                verlies: 0,
+                doelpuntenVoor: 0,
+                doelpuntenTegen: 0,
+                punten: 0,
+              };
+            }
+
+            const thuis = kaart[w.thuisPloegId];
+            const uit = kaart[w.uitPloegId];
+            const gt = w.thuis_score;
+            const gu = w.uit_score;
+
+            thuis.gespeeld += 1;
+            uit.gespeeld += 1;
+            thuis.doelpuntenVoor += gt;
+            thuis.doelpuntenTegen += gu;
+            uit.doelpuntenVoor += gu;
+            uit.doelpuntenTegen += gt;
+
+            if (gt > gu) {
+              thuis.winst += 1;
+              thuis.punten += 3;
+              uit.verlies += 1;
+            } else if (gt < gu) {
+              uit.winst += 1;
+              uit.punten += 3;
+              thuis.verlies += 1;
+            } else {
+              thuis.gelijk += 1;
+              uit.gelijk += 1;
+              thuis.punten += 1;
+              uit.punten += 1;
+            }
+          }
+
+          const standRijen = Object.values(kaart)
+            .map((item) => ({
+              ...item,
+              doelsaldo: item.doelpuntenVoor - item.doelpuntenTegen,
+            }))
+            .sort((a, b) => {
+              if (b.punten !== a.punten) return b.punten - a.punten;
+              if (b.doelsaldo !== a.doelsaldo) return b.doelsaldo - a.doelsaldo;
+              if (b.doelpuntenVoor !== a.doelpuntenVoor) {
+                return b.doelpuntenVoor - a.doelpuntenVoor;
+              }
+              return a.ploegNaam.localeCompare(b.ploegNaam, "nl");
+            });
+
+          for (const rij of standRijen) {
+            nieuwePloegenRowsAll.push({
+              reeks: rNaam,
+              ploeg: normalizeTeamClient(rij.ploegNaam),
+              gs: String(rij.gespeeld),
+              w: String(rij.winst),
+              gl: String(rij.gelijk),
+              v: String(rij.verlies),
+              dv: String(rij.doelpuntenVoor),
+              dt: String(rij.doelpuntenTegen),
+              ds: String(rij.doelsaldo),
+              punten: String(rij.punten),
+            });
+          }
+        }
+
+        const nieuweTopschuttersRows = [];
+        const nieuweKaartenRows = [];
+
+        for (const sp of spelers) {
+          const voornaam = String(sp.voornaam ?? "").trim();
+          const achternaam = String(sp.achternaam ?? "").trim();
+          const spelerNaam =
+            `${voornaam} ${achternaam}`.trim() || String(sp.naam ?? "").trim();
+          if (!spelerNaam) continue;
+
+          const cid = String(sp.club_id ?? "");
+          const club = clubById.get(cid);
+          const clubPloegen = ploegenByClubId.get(cid) ?? [];
+          const spReeks = String(sp.reeks_naam ?? "").trim();
+
+          const gekoppeldePloeg =
+            clubPloegen.find(
+              (p) =>
+                reeksNaamById.get(String(p.reeks_id))?.trim().toLowerCase() ===
+                spReeks.toLowerCase()
+            ) ?? clubPloegen[0];
+
+          const ploegNaam = normalizeTeamClient(
+            String(gekoppeldePloeg?.naam ?? club?.naam ?? sp.ploeg ?? "").trim()
+          );
+          const reeksNaam =
+            spReeks ||
+            String(
+              reeksNaamById.get(String(gekoppeldePloeg?.reeks_id ?? "")) ??
+                sp.reeks ??
+                ""
+            ).trim();
+
+          if (!ploegNaam) continue;
+
+          const goals = Number(sp.goals ?? sp.doelpunten ?? 0);
+          const geel = Number(sp.geel ?? 0);
+          const rood = Number(sp.rood ?? 0);
+          const laatsteGeel = String(
+            sp.laatste_gele_kaart ?? sp["laatste gele kaart"] ?? ""
+          ).trim();
+
+          if (Number.isFinite(goals) && goals > 0) {
+            nieuweTopschuttersRows.push({
+              reeks: reeksNaam,
+              speler: spelerNaam,
+              ploeg: ploegNaam,
+              goals: String(Math.trunc(goals)),
+            });
+          }
+
+          if (
+            (Number.isFinite(geel) && geel > 0) ||
+            (Number.isFinite(rood) && rood > 0) ||
+            laatsteGeel !== ""
+          ) {
+            nieuweKaartenRows.push({
+              reeks: reeksNaam,
+              speler: spelerNaam,
+              ploeg: ploegNaam,
+              geel: String(Number.isFinite(geel) ? Math.trunc(geel) : 0),
+              rood: String(Number.isFinite(rood) ? Math.trunc(rood) : 0),
+              "laatste gele kaart": laatsteGeel,
+            });
+          }
+        }
+
+        return {
+          ploegenRowsAll:
+            nieuwePloegenRowsAll.length > 0
+              ? nieuwePloegenRowsAll
+              : actueleBundel.ploegenRowsAll,
+          wedstrijdenRowsAll: [],
+          kaartenRowsAll:
+            nieuweKaartenRows.length > 0
+              ? nieuweKaartenRows
+              : actueleBundel.kaartenRowsAll,
+          topschuttersRowsAll:
+            nieuweTopschuttersRows.length > 0
+              ? nieuweTopschuttersRows
+              : actueleBundel.topschuttersRowsAll,
+          verrijkteWedstrijden:
+            nieuweVerrijkteWedstrijden.length > 0
+              ? nieuweVerrijkteWedstrijden
+              : actueleBundel.verrijkteWedstrijden,
+        };
+      }
+
+      async function verversSupabaseLive(forceer = false) {
+        if (!sbUrl || !sbAnonKey) return;
+        if (isSupabaseSyncBezig) return;
+        const nu = Date.now();
+        if (!forceer && nu - laatsteSupabaseSyncTs < 3000) return;
+
+        isSupabaseSyncBezig = true;
+        try {
+          const [reeksen, clubs, ploegen, wedstrijden, spelers] = await Promise.all([
+            fetchSupabaseTabelLive("reeksen", "id,naam,slug,seizoen_id", "naam.asc"),
+            fetchSupabaseTabelLive("clubs", "id,naam,slug", "naam.asc"),
+            fetchSupabaseTabelLive("ploegen", "id,naam,reeks_id,club_id", "naam.asc"),
+            fetchSupabaseTabelLive("wedstrijden", "*", "datum.asc"),
+            fetchSupabaseTabelLive("spelers", "*", "id.asc"),
+          ]);
+
+          if (Array.isArray(reeksen) && reeksen.length > 0) {
+            actueleBundel = bouwLiveBundelUitSupabase(
+              reeksen,
+              clubs,
+              ploegen,
+              wedstrijden,
+              spelers
+            );
+            laatsteSupabaseSyncTs = Date.now();
+            renderDataVoorReeks(bepaalDoelReeks(), actueleBundel, true);
+            updateBijgewerktKlok();
+          }
+        } catch {
+          // Behoud bestaande data bij tijdelijke netwerkstoring
+        } finally {
+          isSupabaseSyncBezig = false;
+          try {
+            window.dispatchEvent(new CustomEvent("voetbalscores:sheets-refreshed"));
+          } catch {}
+        }
       }
 
       function inferSeizoenJaarClient(maandIdx) {
@@ -2566,7 +2938,11 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
           .join("");
       }
 
-      function updateSpeeldagSectieClient(wedstrijdenVerrijkt, reeksLabel = "") {
+      function updateSpeeldagSectieClient(
+        wedstrijdenVerrijkt,
+        reeksLabel = "",
+        behoudKeuze = false
+      ) {
         if (reeksLabel) actieveWedstrijdenReeksLabel = reeksLabel;
         const groepMap = new Map();
 
@@ -2601,9 +2977,20 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
             };
           });
 
+        const vorigeKeuze = geselecteerdeSpeeldag;
         actueleSpeeldagGroepen = gesorteerdeGroepen;
         actueleSpeeldagNr = bepaalActueleSpeeldagClient(actueleSpeeldagGroepen);
-        geselecteerdeSpeeldag = actueleSpeeldagNr;
+
+        if (
+          behoudKeuze &&
+          vorigeKeuze !== null &&
+          actueleSpeeldagGroepen.some((g) => g.speeldag === vorigeKeuze)
+        ) {
+          geselecteerdeSpeeldag = vorigeKeuze;
+        } else {
+          geselecteerdeSpeeldag = actueleSpeeldagNr;
+        }
+
         renderActieveSpeeldag();
         renderWedstrijdenTabOverzicht();
       }
@@ -2835,7 +3222,7 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         });
       }
 
-      function renderDataVoorReeks(doelReeks, parsedSheets) {
+      function renderDataVoorReeks(doelReeks, parsedSheets, behoudSpeeldag = false) {
         const {
           ploegenRowsAll,
           wedstrijdenRowsAll,
@@ -2873,7 +3260,7 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
           standenEmpty.hidden = ploegenRows.length > 0;
         }
 
-        updateSpeeldagSectieClient(wedstrijdenVerrijkt, doelReeks);
+        updateSpeeldagSectieClient(wedstrijdenVerrijkt, doelReeks, behoudSpeeldag);
 
         const actueleKaarten = filterRowsClient(kaartenRowsAll, doelReeks, "kaarten");
         rebuildPloegKaartenUI(ploegenRows, actueleKaarten, wedstrijdenVerrijkt);
@@ -3089,20 +3476,25 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         activateTab(leesUrlTab(), false);
 
         const hasServerData =
-          initieleBundel &&
-          ((Array.isArray(initieleBundel.ploegenRowsAll) &&
-            initieleBundel.ploegenRowsAll.length > 0) ||
-            (Array.isArray(initieleBundel.verrijkteWedstrijden) &&
-              initieleBundel.verrijkteWedstrijden.length > 0));
+          actueleBundel &&
+          ((Array.isArray(actueleBundel.ploegenRowsAll) &&
+            actueleBundel.ploegenRowsAll.length > 0) ||
+            (Array.isArray(actueleBundel.verrijkteWedstrijden) &&
+              actueleBundel.verrijkteWedstrijden.length > 0));
 
         if (hasServerData) {
-          renderDataVoorReeks(doelReeks, initieleBundel);
+          renderDataVoorReeks(doelReeks, actueleBundel, false);
         }
       }
 
       document.addEventListener("click", (event) => {
         const target = event.target;
         if (!target || typeof target.closest !== "function") return;
+
+        if (target.closest("[data-refresh-status], [data-header-refresh]")) {
+          verversSupabaseLive(true).catch(() => {});
+          return;
+        }
 
         const tabBtn = target.closest(".tab-btn[data-tab]");
         if (tabBtn) {
@@ -3208,7 +3600,24 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         laadGekozenReeks();
       });
 
+      window.addEventListener("voetbalscores:refresh-sheets", () => {
+        verversSupabaseLive(true).catch(() => {});
+      });
+
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") {
+          verversSupabaseLive(false).catch(() => {});
+        }
+      });
+
+      setInterval(() => {
+        if (document.visibilityState === "visible") {
+          verversSupabaseLive(false).catch(() => {});
+        }
+      }, 30000);
+
       laadGekozenReeks();
+      verversSupabaseLive(true).catch(() => {});
     })();
   </script>
 </BaseLayout>
