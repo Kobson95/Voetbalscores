@@ -20,10 +20,25 @@ import {
   verrijkWedstrijdenMetSpeeldag,
   type VerrijkteWedstrijd,
 } from "../lib/sheets";
+import {
+  laadSupabaseBasisData,
+  laadSpelersStatistieken,
+  berekenStandVoorReeks,
+  verrijkWedstrijdenVoorReeks,
+  maakSlug,
+  type ReeksItem,
+  type PloegItem,
+  type WedstrijdRauw,
+} from "../lib/supabase-data";
 import { berekenPeriodetitels, type PeriodeKlassement } from "../lib/stats";
 import { maakSpelerUrl, normaliseerSlug } from "../lib/spelers";
 
 Astro.response.headers.set("Cache-Control", "no-store, must-revalidate");
+
+const sbUrl = String(import.meta.env.PUBLIC_SUPABASE_URL ?? "").trim();
+const sbAnonKey = String(
+  import.meta.env.PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? ""
+).trim();
 
 function normalizeTeamServer(naam: string): string {
   return String(naam || "").replace(/\s+/g, " ").trim();
@@ -41,24 +56,180 @@ let ploegenRowsAll: Record<string, string>[] = [];
 let wedstrijdenRowsAll: Record<string, string>[] = [];
 let kaartenRowsAll: Record<string, string>[] = [];
 let topschuttersRowsAll: Record<string, string>[] = [];
+let sbKaartenRows: Record<string, string>[] = [];
+let sbTopschuttersRows: Record<string, string>[] = [];
+let alleSbPloegenRows: Record<string, string>[] = [];
+let alleSbVerrijkteWedstrijden: VerrijkteWedstrijd[] = [];
+
+let supabaseReeksen: ReeksItem[] = [];
+let supabasePloegen: PloegItem[] = [];
+let supabaseWedstrijden: WedstrijdRauw[] = [];
 
 try {
-  const data = await loadVoetbalscoresData();
-  if (data) {
-    if (Array.isArray(data.reeksen) && data.reeksen.length > 0) {
-      actueleReeksen = Array.from(
-        new Set([...data.reeksen, ...ALLE_13_REEKSEN].map((r) => String(r).trim()).filter(Boolean))
+  const sbData = await laadSupabaseBasisData();
+  if (sbData && Array.isArray(sbData.reeksen) && sbData.reeksen.length > 0) {
+    supabaseReeksen = sbData.reeksen;
+    supabasePloegen = sbData.ploegen ?? [];
+    supabaseWedstrijden = sbData.wedstrijden ?? [];
+    actueleReeksen = Array.from(
+      new Set([
+        ...sbData.reeksen.map((r) => String(r.naam || "").trim()).filter(Boolean),
+        ...ALLE_13_REEKSEN,
+      ])
+    );
+
+    // Bouw standen en wedstrijden voor alle 13 Supabase-reeksen op (voor direct wisselen in de browser)
+    for (const reeksObj of supabaseReeksen) {
+      const rNaam = String(reeksObj.naam || "").trim();
+      if (!rNaam) continue;
+
+      const rStand = berekenStandVoorReeks(
+        reeksObj.id,
+        supabasePloegen,
+        supabaseWedstrijden
       );
+      for (const rij of rStand) {
+        alleSbPloegenRows.push({
+          reeks: rNaam,
+          ploeg: normalizeTeamServer(rij.ploegNaam),
+          gs: String(rij.gespeeld),
+          w: String(rij.winst),
+          gl: String(rij.gelijk),
+          v: String(rij.verlies),
+          dv: String(rij.doelpuntenVoor),
+          dt: String(rij.doelpuntenTegen),
+          ds: String(rij.doelsaldo),
+          punten: String(rij.punten),
+        });
+      }
+
+      const rWed = verrijkWedstrijdenVoorReeks(
+        reeksObj.id,
+        supabasePloegen,
+        supabaseWedstrijden
+      );
+      rWed.forEach((w, idx) => {
+        alleSbVerrijkteWedstrijden.push({
+          reeks: rNaam,
+          datum: w.datum ?? "",
+          speeldag:
+            typeof w.speeldagNummer === "number" && w.speeldagNummer > 0
+              ? w.speeldagNummer
+              : idx + 1,
+          thuis: normalizeTeamServer(w.thuisNaam),
+          uit: normalizeTeamServer(w.uitNaam),
+          goalsThuis: w.isGespeeld ? w.thuis_score : null,
+          goalsUit: w.isGespeeld ? w.uit_score : null,
+          gespeeld: w.isGespeeld,
+        });
+      });
     }
-    ploegenRowsAll = Array.isArray(data.ploegen) ? data.ploegen : [];
-    wedstrijdenRowsAll = Array.isArray(data.wedstrijden) ? data.wedstrijden : [];
-    kaartenRowsAll = Array.isArray(data.kaarten) ? data.kaarten : [];
-    topschuttersRowsAll = Array.isArray(data.topschutters) ? data.topschutters : [];
+
+    const sbSpelers = await laadSpelersStatistieken(sbData.clubs ?? []);
+    if (sbSpelers.length > 0) {
+      const ploegenByClubId = new Map<string, PloegItem[]>();
+      for (const p of supabasePloegen) {
+        const cid = String(p.club_id ?? "");
+        if (!cid) continue;
+        if (!ploegenByClubId.has(cid)) ploegenByClubId.set(cid, []);
+        ploegenByClubId.get(cid)!.push(p);
+      }
+      const reeksNaamById = new Map<string, string>(
+        supabaseReeksen.map((r) => [String(r.id), String(r.naam || "")])
+      );
+
+      for (const sp of sbSpelers) {
+        const spelerNaam = String(sp.naam ?? "").trim();
+        if (!spelerNaam) continue;
+
+        const cid = String(sp.clubId ?? "");
+        const clubPloegen = ploegenByClubId.get(cid) ?? [];
+        const spReeks = String(sp.reeksNaam ?? "").trim();
+
+        const gekoppeldePloeg =
+          clubPloegen.find(
+            (p) =>
+              reeksNaamById.get(String(p.reeks_id))?.trim().toLowerCase() ===
+              spReeks.toLowerCase()
+          ) ?? clubPloegen[0];
+
+        const ploegNaam = normalizeTeamServer(
+          String(gekoppeldePloeg?.naam ?? sp.clubNaam ?? "").trim()
+        );
+        const reeksNaam =
+          spReeks ||
+          String(
+            reeksNaamById.get(String(gekoppeldePloeg?.reeks_id ?? "")) ?? ""
+          ).trim();
+
+        if (!ploegNaam) continue;
+
+        if (sp.goals > 0) {
+          sbTopschuttersRows.push({
+            reeks: reeksNaam,
+            speler: spelerNaam,
+            ploeg: ploegNaam,
+            goals: String(sp.goals),
+          });
+        }
+
+        if (sp.geel > 0 || sp.rood > 0 || sp.laatsteGeleKaart !== "") {
+          sbKaartenRows.push({
+            reeks: reeksNaam,
+            speler: spelerNaam,
+            ploeg: ploegNaam,
+            geel: String(sp.geel),
+            rood: String(sp.rood),
+            "laatste gele kaart": sp.laatsteGeleKaart,
+          });
+        }
+      }
+    }
   }
 } catch {
-  foutmelding =
-    "De gegevens uit het spreadsheet konden niet worden geladen. Controleer de verbinding of probeer later opnieuw.";
+  // Fallback naar sheets indien Supabase niet bereikbaar is
 }
+
+const heeftSupabaseReeksen = supabaseReeksen.length > 0;
+
+if (!heeftSupabaseReeksen || (sbKaartenRows.length === 0 && sbTopschuttersRows.length === 0)) {
+  try {
+    const data = await loadVoetbalscoresData();
+    if (data) {
+      if (!heeftSupabaseReeksen) {
+        if (Array.isArray(data.reeksen) && data.reeksen.length > 0) {
+          actueleReeksen = Array.from(
+            new Set(
+              [...data.reeksen, ...ALLE_13_REEKSEN]
+                .map((r) => String(r).trim())
+                .filter(Boolean)
+            )
+          );
+        }
+        ploegenRowsAll = Array.isArray(data.ploegen) ? data.ploegen : [];
+        wedstrijdenRowsAll = Array.isArray(data.wedstrijden) ? data.wedstrijden : [];
+      }
+      kaartenRowsAll = Array.isArray(data.kaarten) ? data.kaarten : [];
+      topschuttersRowsAll = Array.isArray(data.topschutters) ? data.topschutters : [];
+    }
+  } catch {
+    if (!heeftSupabaseReeksen) {
+      foutmelding =
+        "De gegevens uit Supabase of het spreadsheet konden niet worden geladen. Controleer de verbinding of probeer later opnieuw.";
+    }
+  }
+}
+
+const effectievePloegenRowsAll = heeftSupabaseReeksen
+  ? alleSbPloegenRows
+  : ploegenRowsAll;
+const effectieveWedstrijdenRowsAll = heeftSupabaseReeksen
+  ? []
+  : wedstrijdenRowsAll;
+const effectieveKaartenRows =
+  sbKaartenRows.length > 0 ? sbKaartenRows : kaartenRowsAll;
+const effectieveTopschuttersRows =
+  sbTopschuttersRows.length > 0 ? sbTopschuttersRows : topschuttersRowsAll;
 
 const urlParamReeks =
   Astro.url.searchParams.get("reeks") ||
@@ -71,76 +242,127 @@ const startReeksLabel = vindJuisteReeks(
   actueleReeksen
 );
 
-const PUB_CSV_BASE_URL =
-  "https://docs.google.com/spreadsheets/d/e/2PACX-1vRQOLP-AwfMgOE5RF0zNsBJiMveYqEi1iMjK1ZNn_Gz68WNJVF-DlTDTOVAJN15gxElMoFtrDXRVFDm/pub?single=true&output=csv";
-
-const clientPubSheetUrls = {
-  ploegen: `${PUB_CSV_BASE_URL}&gid=0`,
-  wedstrijden: `${PUB_CSV_BASE_URL}&gid=498472764`,
-  kaarten: `${PUB_CSV_BASE_URL}&gid=1352217337`,
-  topschutters: `${PUB_CSV_BASE_URL}&gid=1403965200`,
-};
-
-const gekozenPloegen = [...filterByReeks(ploegenRowsAll, startReeksLabel, "ploegen")].sort(
-  (a, b) => {
-    const ptnDiff =
-      toNumber(pickField(b, ["punten", "ptn", "pts"], "0"), 0) -
-      toNumber(pickField(a, ["punten", "ptn", "pts"], "0"), 0);
-    if (ptnDiff !== 0) return ptnDiff;
-    const wDiff =
-      toNumber(pickField(b, ["w", "gewonnen"], "0"), 0) -
-      toNumber(pickField(a, ["w", "gewonnen"], "0"), 0);
-    if (wDiff !== 0) return wDiff;
-    const dsDiff =
-      toNumber(pickField(b, ["ds", "doelsaldo", "saldo"], "0"), 0) -
-      toNumber(pickField(a, ["ds", "doelsaldo", "saldo"], "0"), 0);
-    if (dsDiff !== 0) return dsDiff;
-    const dvDiff =
-      toNumber(pickField(b, ["dv", "goals voor", "doelpunten voor"], "0"), 0) -
-      toNumber(pickField(a, ["dv", "goals voor", "doelpunten voor"], "0"), 0);
-    if (dvDiff !== 0) return dvDiff;
-    return pickField(a, ["ploeg", "team", "naam"], "").localeCompare(
-      pickField(b, ["ploeg", "team", "naam"], ""),
-      "nl"
-    );
-  }
+const actueleReeksObj = supabaseReeksen.find(
+  (r) =>
+    r.naam.trim().toLowerCase() === startReeksLabel.trim().toLowerCase() ||
+    maakSlug(r.naam) === maakSlug(startReeksLabel)
 );
+const actueleReeksId = actueleReeksObj?.id ?? "";
+
+const gekozenPloegen = [
+  ...filterByReeks(effectievePloegenRowsAll, startReeksLabel, "ploegen"),
+].sort((a, b) => {
+  const ptnDiff =
+    toNumber(pickField(b, ["punten", "ptn", "pts"], "0"), 0) -
+    toNumber(pickField(a, ["punten", "ptn", "pts"], "0"), 0);
+  if (ptnDiff !== 0) return ptnDiff;
+  const wDiff =
+    toNumber(pickField(b, ["w", "gewonnen"], "0"), 0) -
+    toNumber(pickField(a, ["w", "gewonnen"], "0"), 0);
+  if (wDiff !== 0) return wDiff;
+  const dsDiff =
+    toNumber(pickField(b, ["ds", "doelsaldo", "saldo"], "0"), 0) -
+    toNumber(pickField(a, ["ds", "doelsaldo", "saldo"], "0"), 0);
+  if (dsDiff !== 0) return dsDiff;
+  const dvDiff =
+    toNumber(pickField(b, ["dv", "goals voor", "doelpunten voor"], "0"), 0) -
+    toNumber(pickField(a, ["dv", "goals voor", "doelpunten voor"], "0"), 0);
+  if (dvDiff !== 0) return dvDiff;
+  return pickField(a, ["ploeg", "team", "naam"], "").localeCompare(
+    pickField(b, ["ploeg", "team", "naam"], ""),
+    "nl"
+  );
+});
 
 const gekozenWedstrijdenRaw = filterByReeks(
-  wedstrijdenRowsAll,
+  effectieveWedstrijdenRowsAll,
   startReeksLabel,
   "wedstrijden"
 );
-const verrijkteWedstrijden: VerrijkteWedstrijd[] =
-  verrijkWedstrijdenMetSpeeldag(gekozenWedstrijdenRaw);
 
-const standenInReeks: PloegRij[] = gekozenPloegen.map((rij, idx) => {
-  const ploeg = normalizeTeamServer(pickField(rij, ["ploeg", "team", "naam"], "Onbekend"));
-  const gs = toNumber(pickField(rij, ["gs", "gespeeld", "g"], "0"), 0);
-  const w = toNumber(pickField(rij, ["w", "gewonnen"], "0"), 0);
-  const gl = toNumber(pickField(rij, ["gl", "gelijk", "g_gelijk"], "0"), 0);
-  const v = toNumber(pickField(rij, ["v", "verloren"], "0"), 0);
-  const dv = toNumber(pickField(rij, ["dv", "goals voor", "doelpunten voor"], "0"), 0);
-  const dt = toNumber(pickField(rij, ["dt", "goals tegen", "doelpunten tegen"], "0"), 0);
-  const dsRaw = pickField(rij, ["ds", "doelsaldo", "saldo"], "");
-  const ds = dsRaw !== "" ? toNumber(dsRaw, dv - dt) : dv - dt;
-  const punten = toNumber(pickField(rij, ["punten", "ptn", "pts"], "0"), 0);
-
-  return {
-    rang: idx + 1,
-    ploeg,
-    gespeeld: gs,
-    w,
-    gl,
-    v,
-    dv,
-    dt,
-    ds,
-    punten,
-  };
-});
-
+let verrijkteWedstrijden: VerrijkteWedstrijd[] = [];
+let standenInReeks: PloegRij[] = [];
 const vormPerPloegInReeks: Record<string, StandenVormItem[]> = {};
+
+if (actueleReeksId) {
+  const sbStand = berekenStandVoorReeks(
+    actueleReeksId,
+    supabasePloegen,
+    supabaseWedstrijden
+  );
+  const sbWedstrijden = verrijkWedstrijdenVoorReeks(
+    actueleReeksId,
+    supabasePloegen,
+    supabaseWedstrijden
+  );
+
+  standenInReeks = sbStand.map((rij) => ({
+    rang: rij.positie,
+    ploeg: normalizeTeamServer(rij.ploegNaam),
+    gespeeld: rij.gespeeld,
+    w: rij.winst,
+    gl: rij.gelijk,
+    v: rij.verlies,
+    dv: rij.doelpuntenVoor,
+    dt: rij.doelpuntenTegen,
+    ds: rij.doelsaldo,
+    punten: rij.punten,
+  }));
+
+  verrijkteWedstrijden = sbWedstrijden.map((w, idx) => ({
+    reeks: startReeksLabel,
+    datum: w.datum ?? "",
+    speeldag:
+      typeof w.speeldagNummer === "number" && w.speeldagNummer > 0
+        ? w.speeldagNummer
+        : idx + 1,
+    thuis: normalizeTeamServer(w.thuisNaam),
+    uit: normalizeTeamServer(w.uitNaam),
+    goalsThuis: w.isGespeeld ? w.thuis_score : null,
+    goalsUit: w.isGespeeld ? w.uit_score : null,
+    gespeeld: w.isGespeeld,
+  }));
+} else {
+  verrijkteWedstrijden = verrijkWedstrijdenMetSpeeldag(gekozenWedstrijdenRaw);
+  standenInReeks = gekozenPloegen.map((rij, idx) => {
+    const ploeg = normalizeTeamServer(
+      pickField(rij, ["ploeg", "team", "naam"], "Onbekend")
+    );
+    const gs = toNumber(pickField(rij, ["gs", "gespeeld", "g"], "0"), 0);
+    const w = toNumber(pickField(rij, ["w", "gewonnen"], "0"), 0);
+    const gl = toNumber(pickField(rij, ["gl", "gelijk", "g_gelijk"], "0"), 0);
+    const v = toNumber(pickField(rij, ["v", "verloren"], "0"), 0);
+    const dv = toNumber(
+      pickField(rij, ["dv", "goals voor", "doelpunten voor"], "0"),
+      0
+    );
+    const dt = toNumber(
+      pickField(rij, ["dt", "goals tegen", "doelpunten tegen"], "0"),
+      0
+    );
+    const dsRaw = pickField(rij, ["ds", "doelsaldo", "saldo"], "");
+    const ds = dsRaw !== "" ? toNumber(dsRaw, dv - dt) : dv - dt;
+    const punten = toNumber(pickField(rij, ["punten", "ptn", "pts"], "0"), 0);
+
+    return {
+      rang: idx + 1,
+      ploeg,
+      gespeeld: gs,
+      w,
+      gl,
+      v,
+      dv,
+      dt,
+      ds,
+      punten,
+    };
+  });
+}
+
+const bundelVerrijkteWedstrijden = heeftSupabaseReeksen
+  ? alleSbVerrijkteWedstrijden
+  : verrijkteWedstrijden;
+
 for (const stand of standenInReeks) {
   const standSlug = normaliseerSlug(stand.ploeg);
   if (!standSlug) continue;
@@ -164,11 +386,17 @@ for (const stand of standenInReeks) {
   vormPerPloegInReeks[standSlug] = items.slice(-5);
 }
 
-const gekozenKaarten = filterByReeks(kaartenRowsAll, startReeksLabel, "kaarten");
+const gekozenKaarten = filterByReeks(
+  effectieveKaartenRows,
+  startReeksLabel,
+  "kaarten"
+);
 const uniekePloegenKaartenMap = new Map<string, string>();
 for (const rauw of [
   ...standenInReeks.map((p) => p.ploeg),
-  ...gekozenKaarten.map((k) => pickField(k, ["ploeg", "team", "club", "vereniging"], "")),
+  ...gekozenKaarten.map((k) =>
+    pickField(k, ["ploeg", "team", "club", "vereniging"], "")
+  ),
 ]) {
   const schoon = normalizeTeamServer(rauw);
   if (schoon && !uniekePloegenKaartenMap.has(schoon.toLowerCase())) {
@@ -192,7 +420,12 @@ const kaartenPerPloegGroepen = Array.from(uniekePloegenKaartenMap.values())
         rood: toNumber(pickField(k, ["rood", "rode kaarten", "red"], "0"), 0),
         laatsteGeel: pickField(
           k,
-          ["laatste gele kaart", "laatste geel", "datum laatste gele kaart", "datum geel"],
+          [
+            "laatste gele kaart",
+            "laatste geel",
+            "datum laatste gele kaart",
+            "datum geel",
+          ],
           ""
         ).trim(),
       }))
@@ -211,10 +444,18 @@ const kaartenPerPloegGroepen = Array.from(uniekePloegenKaartenMap.values())
     };
   });
 
-const gekozenTopschutters = [...filterByReeks(topschuttersRowsAll, startReeksLabel, "topschutters")].sort(
+const gekozenTopschutters = [
+  ...filterByReeks(effectieveTopschuttersRows, startReeksLabel, "topschutters"),
+].sort(
   (a, b) =>
-    toNumber(pickField(b, ["goals", "doelpunten", "treffers", "aantal"], "0"), 0) -
-    toNumber(pickField(a, ["goals", "doelpunten", "treffers", "aantal"], "0"), 0)
+    toNumber(
+      pickField(b, ["goals", "doelpunten", "treffers", "aantal"], "0"),
+      0
+    ) -
+    toNumber(
+      pickField(a, ["goals", "doelpunten", "treffers", "aantal"], "0"),
+      0
+    )
 );
 
 const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
@@ -811,6 +1052,32 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
       font-weight: 800;
     }
 
+    .kaart-status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.24rem;
+      margin-left: 0.4rem;
+      padding: 0.14rem 0.48rem;
+      border-radius: 999px;
+      font-size: 0.7rem;
+      font-weight: 800;
+      line-height: 1.2;
+      vertical-align: middle;
+      white-space: nowrap;
+    }
+
+    .kaart-status-badge.is-scherp {
+      background: rgba(245, 158, 11, 0.18);
+      color: #fde68a;
+      border: 1px solid rgba(245, 158, 11, 0.45);
+    }
+
+    .kaart-status-badge.is-geschorst {
+      background: rgba(239, 68, 68, 0.2);
+      color: #fecaca;
+      border: 1px solid rgba(239, 68, 68, 0.48);
+    }
+
     .datum-neutraal {
       color: var(--text-muted);
       font-size: 0.84rem;
@@ -1054,6 +1321,7 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
           <KlassementMetPeriodes periodes={periodesInReeks} reeksNaam={startReeksLabel}>
             <StandenTabel
               reeks={startReeksLabel}
+              reeksId={actueleReeksId || undefined}
               standen={standenInReeks}
               vormPerPloeg={vormPerPloegInReeks}
             />
@@ -1277,21 +1545,21 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
   <script
     is:inline
     define:vars={{
+      sbUrl,
+      sbAnonKey,
       startReeksLabel,
       actueleReeksen,
-      sheetUrls: clientPubSheetUrls,
       initieleBundel: {
-        ploegenRowsAll,
-        wedstrijdenRowsAll,
-        kaartenRowsAll,
-        topschuttersRowsAll,
+        ploegenRowsAll: effectievePloegenRowsAll,
+        wedstrijdenRowsAll: effectieveWedstrijdenRowsAll,
+        kaartenRowsAll: effectieveKaartenRows,
+        topschuttersRowsAll: effectieveTopschuttersRows,
+        verrijkteWedstrijden: bundelVerrijkteWedstrijden,
       },
     }}
   >
     (function () {
       const STORAGE_KEY = "voetbalscores_last_reeks";
-      const CACHE_KEY = "voetbalscores_csv_cache_v2";
-      const CACHE_TTL_MS = 20000;
       const TOPSCHUTTERS_LIMIT = 10;
       const GELDIGE_TABS = new Set(["klassement", "wedstrijden", "topschutters", "kaarten"]);
 
@@ -1337,77 +1605,22 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         "dec",
       ];
 
-      let memCache = null;
+      let actueleBundel = initieleBundel;
       let actueleSpeeldagGroepen = [];
       let geselecteerdeSpeeldag = null;
       let actueleSpeeldagNr = null;
       let actieveWedstrijdenFilter = "alle";
       let actieveWedstrijdenReeksLabel = startReeksLabel;
       let topschuttersUitgeklapt = false;
-      let lopendeVerversing = null;
-
-      try {
-        sessionStorage.removeItem("voetbalscores_csv_cache_v1");
-      } catch {}
-
-      function leesCache() {
-        if (CACHE_TTL_MS <= 0) return null;
-        if (memCache && Date.now() - memCache.ts < CACHE_TTL_MS) {
-          return memCache.data;
-        }
-        try {
-          const raw = sessionStorage.getItem(CACHE_KEY);
-          if (!raw) return null;
-          const parsed = JSON.parse(raw);
-          if (parsed && parsed.ts && parsed.data && Date.now() - parsed.ts < CACHE_TTL_MS) {
-            memCache = parsed;
-            return parsed.data;
-          }
-        } catch {}
-        return null;
-      }
-
-      function schrijfCache(data) {
-        if (CACHE_TTL_MS <= 0) return;
-        const payload = { ts: Date.now(), data };
-        memCache = payload;
-        try {
-          sessionStorage.setItem(CACHE_KEY, JSON.stringify(payload));
-        } catch {}
-      }
-
-      function maakCacheBustedUrl(url, forceFresh = false) {
-        if (!url) return "";
-        const bucket = forceFresh
-          ? `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
-          : String(Math.floor(Date.now() / 15000));
-        const sep = url.includes("?") ? "&" : "?";
-        return `${url}${sep}_cb=${bucket}`;
-      }
-
-      function werkHeaderBijwerktijdBij() {
-        const nu = new Date();
-        const tijd = nu.toLocaleTimeString("nl-BE", {
-          hour: "2-digit",
-          minute: "2-digit",
-        });
-        const targets = document.querySelectorAll("[data-bijgewerkt-tijd], [data-last-updated]");
-        targets.forEach((el) => {
-          el.textContent = tijd;
-        });
-      }
-
-      function verbergServerFout() {
-        const errEl = document.querySelector("[data-server-error]");
-        if (errEl) errEl.remove();
-      }
+      let isSupabaseSyncBezig = false;
+      let laatsteSupabaseSyncTs = 0;
 
       function slugifyClient(naam) {
         return String(naam || "")
           .toLowerCase()
           .normalize("NFD")
           .replace(/[\u0300-\u036f]/g, "")
-          .replace(/\b(\d+)(de|ste|e)\b/g, "$1e")
+          .replace(/\b(\d+)(?:de|ste|e)\b/g, "$1e")
           .replace(/[^a-z0-9]+/g, "-")
           .replace(/^-+|-+$/g, "");
       }
@@ -1432,7 +1645,9 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         const lijst = Array.isArray(actueleReeksen) ? actueleReeksen : [];
         if (!schoon) return startReeksLabel;
 
-        const exact = lijst.find((r) => String(r).trim().toLowerCase() === schoon.toLowerCase());
+        const exact = lijst.find(
+          (r) => String(r).trim().toLowerCase() === schoon.toLowerCase()
+        );
         if (exact) return exact;
 
         const slugMatch = lijst.find((r) => slugifyClient(r) === slugifyClient(schoon));
@@ -1456,17 +1671,407 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
           .replace(/"/g, "&quot;");
       }
 
+      function updateBijgewerktKlok() {
+        try {
+          const tijdStr = new Date().toLocaleTimeString("nl-BE", {
+            hour: "2-digit",
+            minute: "2-digit",
+            timeZone: "Europe/Brussels",
+          });
+          document
+            .querySelectorAll("[data-bijgewerkt-tijd], [data-last-updated]")
+            .forEach((el) => {
+              el.textContent = tijdStr;
+            });
+        } catch {}
+      }
+
+      async function fetchSupabaseTabelLive(tabel, selectKolommen, orderKolom) {
+        const pageSize = 1000;
+        let offset = 0;
+        const resultaat = [];
+        const baseUrl = String(sbUrl || "").replace(/\/+$/, "");
+
+        while (true) {
+          const params = new URLSearchParams();
+          params.set("select", selectKolommen);
+          if (orderKolom) params.set("order", orderKolom);
+          params.set("offset", String(offset));
+          params.set("limit", String(pageSize));
+
+          const resp = await fetch(
+            `${baseUrl}/rest/v1/${encodeURIComponent(tabel)}?${params.toString()}`,
+            {
+              method: "GET",
+              cache: "no-store",
+              headers: {
+                apikey: sbAnonKey,
+                Authorization: `Bearer ${sbAnonKey}`,
+                Accept: "application/json",
+              },
+            }
+          );
+
+          if (!resp.ok) {
+            throw new Error(`Supabase fetch fout (${tabel}): ${resp.status}`);
+          }
+
+          const batch = await resp.json();
+          if (!Array.isArray(batch)) break;
+          resultaat.push(...batch);
+          if (batch.length < pageSize) break;
+          offset += pageSize;
+        }
+
+        return resultaat;
+      }
+
+      function parseLiveScores(w) {
+        const tRaw =
+          w.thuis_score !== undefined && w.thuis_score !== null
+            ? w.thuis_score
+            : w.goals_thuis;
+        const uRaw =
+          w.uit_score !== undefined && w.uit_score !== null
+            ? w.uit_score
+            : w.goals_uit;
+
+        const thuis =
+          tRaw === null || tRaw === undefined || String(tRaw).trim() === ""
+            ? null
+            : Number(tRaw);
+        const uit =
+          uRaw === null || uRaw === undefined || String(uRaw).trim() === ""
+            ? null
+            : Number(uRaw);
+
+        return {
+          thuis: thuis !== null && Number.isFinite(thuis) ? Math.trunc(thuis) : null,
+          uit: uit !== null && Number.isFinite(uit) ? Math.trunc(uit) : null,
+        };
+      }
+
+      function parseLiveSpeeldagNummer(raw) {
+        if (raw === null || raw === undefined) return null;
+        if (typeof raw === "number" && Number.isFinite(raw)) {
+          return Math.trunc(raw);
+        }
+        const match = String(raw).trim().match(/(\d+)/);
+        return match ? Number(match[1]) : null;
+      }
+
+      function bouwLiveBundelUitSupabase(reeksen, clubs, ploegen, wedstrijden, spelers) {
+        const ploegNamen = {};
+        const ploegenByClubId = new Map();
+        for (const p of ploegen) {
+          ploegNamen[p.id] = p.naam;
+          const cid = String(p.club_id ?? "");
+          if (cid) {
+            if (!ploegenByClubId.has(cid)) ploegenByClubId.set(cid, []);
+            ploegenByClubId.get(cid).push(p);
+          }
+        }
+
+        const clubById = new Map(clubs.map((c) => [String(c.id ?? ""), c]));
+        const reeksNaamById = new Map(
+          reeksen.map((r) => [String(r.id), String(r.naam || "")])
+        );
+
+        const nieuwePloegenRowsAll = [];
+        const nieuweVerrijkteWedstrijden = [];
+
+        for (const reeksObj of reeksen) {
+          const rNaam = String(reeksObj.naam || "").trim();
+          if (!rNaam) continue;
+
+          const reeksPloegen = ploegen.filter((p) => p.reeks_id === reeksObj.id);
+          const reeksWedstrijden = wedstrijden
+            .filter((w) => w.reeks_id === reeksObj.id)
+            .map((w) => {
+              const thuisId = w.thuis_ploeg_id ?? w.thuisploeg_id ?? "";
+              const uitId = w.uit_ploeg_id ?? w.uitploeg_id ?? "";
+              const { thuis, uit } = parseLiveScores(w);
+              const isGespeeld = thuis !== null && uit !== null;
+              return {
+                id: w.id,
+                speeldagNummer: parseLiveSpeeldagNummer(w.speeldag),
+                datum: w.datum ?? null,
+                thuisPloegId: thuisId,
+                uitPloegId: uitId,
+                thuisNaam: ploegNamen[thuisId] ?? "Onbekende ploeg",
+                uitNaam: ploegNamen[uitId] ?? "Onbekende ploeg",
+                thuis_score: thuis,
+                uit_score: uit,
+                isGespeeld,
+              };
+            })
+            .sort((a, b) => {
+              const sdA = a.speeldagNummer ?? 9999;
+              const sdB = b.speeldagNummer ?? 9999;
+              if (sdA !== sdB) return sdA - sdB;
+              const datA = a.datum ?? "";
+              const datB = b.datum ?? "";
+              if (datA !== datB) return datA.localeCompare(datB);
+              return a.thuisNaam.localeCompare(b.thuisNaam, "nl");
+            });
+
+          reeksWedstrijden.forEach((w, idx) => {
+            nieuweVerrijkteWedstrijden.push({
+              reeks: rNaam,
+              datum: w.datum ?? "",
+              speeldag:
+                typeof w.speeldagNummer === "number" && w.speeldagNummer > 0
+                  ? w.speeldagNummer
+                  : idx + 1,
+              thuis: normalizeTeamClient(w.thuisNaam),
+              uit: normalizeTeamClient(w.uitNaam),
+              goalsThuis: w.isGespeeld ? w.thuis_score : null,
+              goalsUit: w.isGespeeld ? w.uit_score : null,
+              gespeeld: w.isGespeeld,
+            });
+          });
+
+          const kaart = {};
+          for (const p of reeksPloegen) {
+            kaart[p.id] = {
+              ploegNaam: p.naam,
+              gespeeld: 0,
+              winst: 0,
+              gelijk: 0,
+              verlies: 0,
+              doelpuntenVoor: 0,
+              doelpuntenTegen: 0,
+              punten: 0,
+            };
+          }
+
+          for (const w of reeksWedstrijden) {
+            if (!w.isGespeeld || w.thuis_score === null || w.uit_score === null) {
+              continue;
+            }
+            if (!kaart[w.thuisPloegId]) {
+              kaart[w.thuisPloegId] = {
+                ploegNaam: w.thuisNaam,
+                gespeeld: 0,
+                winst: 0,
+                gelijk: 0,
+                verlies: 0,
+                doelpuntenVoor: 0,
+                doelpuntenTegen: 0,
+                punten: 0,
+              };
+            }
+            if (!kaart[w.uitPloegId]) {
+              kaart[w.uitPloegId] = {
+                ploegNaam: w.uitNaam,
+                gespeeld: 0,
+                winst: 0,
+                gelijk: 0,
+                verlies: 0,
+                doelpuntenVoor: 0,
+                doelpuntenTegen: 0,
+                punten: 0,
+              };
+            }
+
+            const thuis = kaart[w.thuisPloegId];
+            const uit = kaart[w.uitPloegId];
+            const gt = w.thuis_score;
+            const gu = w.uit_score;
+
+            thuis.gespeeld += 1;
+            uit.gespeeld += 1;
+            thuis.doelpuntenVoor += gt;
+            thuis.doelpuntenTegen += gu;
+            uit.doelpuntenVoor += gu;
+            uit.doelpuntenTegen += gt;
+
+            if (gt > gu) {
+              thuis.winst += 1;
+              thuis.punten += 3;
+              uit.verlies += 1;
+            } else if (gt < gu) {
+              uit.winst += 1;
+              uit.punten += 3;
+              thuis.verlies += 1;
+            } else {
+              thuis.gelijk += 1;
+              uit.gelijk += 1;
+              thuis.punten += 1;
+              uit.punten += 1;
+            }
+          }
+
+          const standRijen = Object.values(kaart)
+            .map((item) => ({
+              ...item,
+              doelsaldo: item.doelpuntenVoor - item.doelpuntenTegen,
+            }))
+            .sort((a, b) => {
+              if (b.punten !== a.punten) return b.punten - a.punten;
+              if (b.doelsaldo !== a.doelsaldo) return b.doelsaldo - a.doelsaldo;
+              if (b.doelpuntenVoor !== a.doelpuntenVoor) {
+                return b.doelpuntenVoor - a.doelpuntenVoor;
+              }
+              return a.ploegNaam.localeCompare(b.ploegNaam, "nl");
+            });
+
+          for (const rij of standRijen) {
+            nieuwePloegenRowsAll.push({
+              reeks: rNaam,
+              ploeg: normalizeTeamClient(rij.ploegNaam),
+              gs: String(rij.gespeeld),
+              w: String(rij.winst),
+              gl: String(rij.gelijk),
+              v: String(rij.verlies),
+              dv: String(rij.doelpuntenVoor),
+              dt: String(rij.doelpuntenTegen),
+              ds: String(rij.doelsaldo),
+              punten: String(rij.punten),
+            });
+          }
+        }
+
+        const nieuweTopschuttersRows = [];
+        const nieuweKaartenRows = [];
+
+        for (const sp of spelers) {
+          const voornaam = String(sp.voornaam ?? "").trim();
+          const achternaam = String(sp.achternaam ?? "").trim();
+          const spelerNaam =
+            `${voornaam} ${achternaam}`.trim() || String(sp.naam ?? "").trim();
+          if (!spelerNaam) continue;
+
+          const cid = String(sp.club_id ?? "");
+          const club = clubById.get(cid);
+          const clubPloegen = ploegenByClubId.get(cid) ?? [];
+          const spReeks = String(sp.reeks_naam ?? "").trim();
+
+          const gekoppeldePloeg =
+            clubPloegen.find(
+              (p) =>
+                reeksNaamById.get(String(p.reeks_id))?.trim().toLowerCase() ===
+                spReeks.toLowerCase()
+            ) ?? clubPloegen[0];
+
+          const ploegNaam = normalizeTeamClient(
+            String(gekoppeldePloeg?.naam ?? club?.naam ?? sp.ploeg ?? "").trim()
+          );
+          const reeksNaam =
+            spReeks ||
+            String(
+              reeksNaamById.get(String(gekoppeldePloeg?.reeks_id ?? "")) ??
+                sp.reeks ??
+                ""
+            ).trim();
+
+          if (!ploegNaam) continue;
+
+          const goals = Number(sp.goals ?? sp.doelpunten ?? 0);
+          const geel = Number(sp.geel ?? 0);
+          const rood = Number(sp.rood ?? 0);
+          const laatsteGeel = String(
+            sp.laatste_gele_kaart ?? sp["laatste gele kaart"] ?? ""
+          ).trim();
+
+          if (Number.isFinite(goals) && goals > 0) {
+            nieuweTopschuttersRows.push({
+              reeks: reeksNaam,
+              speler: spelerNaam,
+              ploeg: ploegNaam,
+              goals: String(Math.trunc(goals)),
+            });
+          }
+
+          if (
+            (Number.isFinite(geel) && geel > 0) ||
+            (Number.isFinite(rood) && rood > 0) ||
+            laatsteGeel !== ""
+          ) {
+            nieuweKaartenRows.push({
+              reeks: reeksNaam,
+              speler: spelerNaam,
+              ploeg: ploegNaam,
+              geel: String(Number.isFinite(geel) ? Math.trunc(geel) : 0),
+              rood: String(Number.isFinite(rood) ? Math.trunc(rood) : 0),
+              "laatste gele kaart": laatsteGeel,
+            });
+          }
+        }
+
+        return {
+          ploegenRowsAll:
+            nieuwePloegenRowsAll.length > 0
+              ? nieuwePloegenRowsAll
+              : actueleBundel.ploegenRowsAll,
+          wedstrijdenRowsAll: [],
+          kaartenRowsAll:
+            nieuweKaartenRows.length > 0
+              ? nieuweKaartenRows
+              : actueleBundel.kaartenRowsAll,
+          topschuttersRowsAll:
+            nieuweTopschuttersRows.length > 0
+              ? nieuweTopschuttersRows
+              : actueleBundel.topschuttersRowsAll,
+          verrijkteWedstrijden:
+            nieuweVerrijkteWedstrijden.length > 0
+              ? nieuweVerrijkteWedstrijden
+              : actueleBundel.verrijkteWedstrijden,
+        };
+      }
+
+      async function verversSupabaseLive(forceer = false) {
+        if (!sbUrl || !sbAnonKey) return;
+        if (isSupabaseSyncBezig) return;
+        const nu = Date.now();
+        if (!forceer && nu - laatsteSupabaseSyncTs < 3000) return;
+
+        isSupabaseSyncBezig = true;
+        try {
+          const [reeksen, clubs, ploegen, wedstrijden, spelers] = await Promise.all([
+            fetchSupabaseTabelLive("reeksen", "id,naam,slug,seizoen_id", "naam.asc"),
+            fetchSupabaseTabelLive("clubs", "id,naam,slug", "naam.asc"),
+            fetchSupabaseTabelLive("ploegen", "id,naam,reeks_id,club_id", "naam.asc"),
+            fetchSupabaseTabelLive("wedstrijden", "*", "datum.asc"),
+            fetchSupabaseTabelLive("spelers", "*", "id.asc"),
+          ]);
+
+          if (Array.isArray(reeksen) && reeksen.length > 0) {
+            actueleBundel = bouwLiveBundelUitSupabase(
+              reeksen,
+              clubs,
+              ploegen,
+              wedstrijden,
+              spelers
+            );
+            laatsteSupabaseSyncTs = Date.now();
+            renderDataVoorReeks(bepaalDoelReeks(), actueleBundel, true);
+            updateBijgewerktKlok();
+          }
+        } catch {
+          // Behoud bestaande data bij tijdelijke netwerkstoring
+        } finally {
+          isSupabaseSyncBezig = false;
+          try {
+            window.dispatchEvent(new CustomEvent("voetbalscores:sheets-refreshed"));
+          } catch {}
+        }
+      }
+
       function inferSeizoenJaarClient(maandIdx) {
         const nu = new Date();
-        const huidigJaar = nu.getFullYear();
-        const startJaar = nu.getMonth() >= 6 ? huidigJaar : huidigJaar - 1;
-        return maandIdx >= 7 ? startJaar : startJaar + 1;
+        const huidigJaar = nu.getUTCFullYear();
+        const startJaar = nu.getUTCMonth() >= 6 ? huidigJaar : huidigJaar - 1;
+        return maandIdx >= 6 ? startJaar : startJaar + 1;
       }
 
       function parseDatumObj(raw) {
         const clean = String(raw || "")
           .toLowerCase()
-          .replace(/\b(ma|di|wo|do|vr|za|zo|maandag|dinsdag|woensdag|donderdag|vrijdag|zaterdag|zondag)\b/g, " ")
+          .replace(
+            /\b(ma|di|wo|do|vr|za|zo|maandag|dinsdag|woensdag|donderdag|vrijdag|zaterdag|zondag)\b/g,
+            " "
+          )
           .replace(/\s+/g, " ")
           .trim();
 
@@ -1477,7 +2082,13 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
           const jaar = parseInt(iso[1], 10);
           const maandIdx = parseInt(iso[2], 10) - 1;
           const dag = parseInt(iso[3], 10);
-          return { raw: clean, dag, maandIdx, jaar, ts: Date.UTC(jaar, maandIdx, dag) };
+          return {
+            raw: clean,
+            dag,
+            maandIdx,
+            jaar,
+            ts: Date.UTC(jaar, maandIdx, dag),
+          };
         }
 
         const num = clean.match(/^(\d{1,2})[-/](\d{1,2})(?:[-/](\d{2,4}))?$/);
@@ -1486,20 +2097,40 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
           const maandIdx = parseInt(num[2], 10) - 1;
           let jaar = num[3] ? parseInt(num[3], 10) : inferSeizoenJaarClient(maandIdx);
           if (jaar < 100) jaar += 2000;
-          return { raw: clean, dag, maandIdx, jaar, ts: Date.UTC(jaar, maandIdx, dag) };
+          return {
+            raw: clean,
+            dag,
+            maandIdx,
+            jaar,
+            ts: Date.UTC(jaar, maandIdx, dag),
+          };
         }
 
         const match = clean.match(/^(\d{1,2})\s+([a-zà-ÿ]+)(?:\s+(\d{4}))?$/i);
         if (match) {
           const dag = parseInt(match[1], 10);
           const maandIdx = MAANDEN_NL[match[2].toLowerCase()];
-          const jaar = match[3] ? parseInt(match[3], 10) : inferSeizoenJaarClient(maandIdx);
+          const jaar = match[3]
+            ? parseInt(match[3], 10)
+            : inferSeizoenJaarClient(maandIdx);
           if (Number.isFinite(dag) && maandIdx !== undefined && Number.isFinite(jaar)) {
-            return { raw: clean, dag, maandIdx, jaar, ts: Date.UTC(jaar, maandIdx, dag) };
+            return {
+              raw: clean,
+              dag,
+              maandIdx,
+              jaar,
+              ts: Date.UTC(jaar, maandIdx, dag),
+            };
           }
         }
 
-        return { raw: clean, dag: null, maandIdx: null, jaar: null, ts: Number.POSITIVE_INFINITY };
+        return {
+          raw: clean,
+          dag: null,
+          maandIdx: null,
+          jaar: null,
+          ts: Number.POSITIVE_INFINITY,
+        };
       }
 
       function formatKortDatum(obj) {
@@ -1511,7 +2142,12 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         const clean = String(datumRaw || "").replace(/\s+/g, " ").trim();
         if (!clean) return "";
         const parsed = parseDatumObj(clean);
-        if (parsed && Number.isFinite(parsed.ts) && parsed.dag !== null && parsed.maandIdx !== null) {
+        if (
+          parsed &&
+          Number.isFinite(parsed.ts) &&
+          parsed.dag !== null &&
+          parsed.maandIdx !== null
+        ) {
           return `${parsed.dag} ${MAANDEN_KORT_NL[parsed.maandIdx]}`;
         }
         return clean;
@@ -1523,7 +2159,8 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
           const clean = String(d || "").replace(/\s+/g, " ").trim();
           if (!clean) continue;
           const parsed = parseDatumObj(clean);
-          const key = parsed && Number.isFinite(parsed.ts) ? String(parsed.ts) : clean.toLowerCase();
+          const key =
+            parsed && Number.isFinite(parsed.ts) ? String(parsed.ts) : clean.toLowerCase();
           if (!uniekeMap.has(key)) {
             uniekeMap.set(key, parsed);
           }
@@ -1538,9 +2175,12 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         if (gesorteerd.length === 1) return gesorteerd[0].raw;
 
         const alleZelfdeMaandEnJaar =
-          gesorteerd.every((p) => p.dag !== null && p.maandIdx !== null && p.jaar !== null) &&
           gesorteerd.every(
-            (p) => p.maandIdx === gesorteerd[0].maandIdx && p.jaar === gesorteerd[0].jaar
+            (p) => p.dag !== null && p.maandIdx !== null && p.jaar !== null
+          ) &&
+          gesorteerd.every(
+            (p) =>
+              p.maandIdx === gesorteerd[0].maandIdx && p.jaar === gesorteerd[0].jaar
           );
 
         if (alleZelfdeMaandEnJaar) {
@@ -1620,10 +2260,53 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         return `<strong>${escapeHtml(naam)}</strong>`;
       }
 
+      function getKaartStatusBadgeHtml(
+        geelAantal,
+        laatsteGeelDatum,
+        ploegNaam,
+        wedstrijdenVerrijkt
+      ) {
+        const geel = toNumberClient(geelAantal, 0);
+        if (geel <= 0) return "";
+
+        if (geel % 3 === 2) {
+          return `<span class="kaart-status-badge is-scherp" title="Nog 1 gele kaart tot schorsing">⚠️ Op scherp</span>`;
+        }
+
+        if (geel % 3 === 0 && String(laatsteGeelDatum || "").trim()) {
+          const parsed = parseDatumObj(laatsteGeelDatum);
+          if (parsed && Number.isFinite(parsed.ts)) {
+            const ingangTs = parsed.ts + 5 * 24 * 60 * 60 * 1000;
+            const ploegSlug = slugifyClient(ploegNaam);
+            const heeftGespeeldeWedstrijdNaKaart = (wedstrijdenVerrijkt || []).some(
+              (w) => {
+                if (!w || !w.gespeeld || w.goalsThuis === null || w.goalsUit === null) {
+                  return false;
+                }
+                const raaktPloeg =
+                  slugifyClient(w.thuis) === ploegSlug ||
+                  slugifyClient(w.uit) === ploegSlug;
+                if (!raaktPloeg) return false;
+                const wTs = parseDatumObj(w.datum)?.ts;
+                return typeof wTs === "number" && Number.isFinite(wTs) && wTs >= ingangTs;
+              }
+            );
+
+            if (!heeftGespeeldeWedstrijdNaKaart) {
+              return `<span class="kaart-status-badge is-geschorst" title="Geschorst tot na de eerstvolgende gespeelde wedstrijd van de ploeg">⛔ Geschorst</span>`;
+            }
+          }
+        }
+
+        return "";
+      }
+
       function renderWedstrijdRijHtml(w) {
         const isPlayed = w.gespeeld && w.goalsThuis !== null && w.goalsUit !== null;
         const scoreLabel = isPlayed ? `${w.goalsThuis} - ${w.goalsUit}` : "Nog te spelen";
-        const scoreClass = isPlayed ? "sd-score-pill is-played" : "sd-score-pill is-pending";
+        const scoreClass = isPlayed
+          ? "sd-score-pill is-played"
+          : "sd-score-pill is-pending";
         const homeWon = isPlayed && w.goalsThuis > w.goalsUit;
         const awayWon = isPlayed && w.goalsUit > w.goalsThuis;
         const datumTekst = formatWedstrijdDatumLabel(w.datum);
@@ -1656,7 +2339,8 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         const alleBoxen = Array.from(document.querySelectorAll("[data-team-kaarten-box]"));
 
         alleBoxen.forEach((box) => {
-          const isMatch = Boolean(cleanSlug) && box.getAttribute("data-team-kaarten-box") === cleanSlug;
+          const isMatch =
+            Boolean(cleanSlug) && box.getAttribute("data-team-kaarten-box") === cleanSlug;
           box.classList.toggle("is-open", isMatch);
           box.hidden = !isMatch;
         });
@@ -1667,57 +2351,6 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
           toonGekozenPloegKaarten(event.target.value);
         }
       });
-
-      function parseCsvClient(csvText) {
-        const rows = [];
-        let row = [];
-        let cell = "";
-        let inQuotes = false;
-
-        for (let i = 0; i < csvText.length; i++) {
-          const char = csvText[i];
-          const nextChar = csvText[i + 1];
-
-          if (inQuotes) {
-            if (char === '"' && nextChar === '"') {
-              cell += '"';
-              i++;
-            } else if (char === '"') {
-              inQuotes = false;
-            } else {
-              cell += char;
-            }
-          } else if (char === '"') {
-            inQuotes = true;
-          } else if (char === "," && !inQuotes) {
-            row.push(cell.trim());
-            cell = "";
-          } else if (char === "\n" || (char === "\r" && nextChar === "\n")) {
-            row.push(cell.trim());
-            if (row.some((c) => c !== "")) rows.push(row);
-            row = [];
-            cell = "";
-            if (char === "\r") i++;
-          } else if (char !== "\r") {
-            cell += char;
-          }
-        }
-
-        if (cell.length > 0 || row.length > 0) {
-          row.push(cell.trim());
-          if (row.some((c) => c !== "")) rows.push(row);
-        }
-
-        if (rows.length === 0) return [];
-        const headers = rows[0].map((h) => h.replace(/^\uFEFF/, "").trim());
-        return rows.slice(1).map((r) => {
-          const item = {};
-          headers.forEach((header, idx) => {
-            item[header] = r[idx] ?? "";
-          });
-          return item;
-        });
-      }
 
       function pickFieldClient(record, candidates, fallback = "") {
         const entries = Object.entries(record || {}).map(([k, v]) => [
@@ -1749,13 +2382,21 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
 
       function filterRowsClient(records, reeksNaam, type) {
         const filtered = (records || []).filter((rec) => {
-          const rowReeks = pickFieldClient(rec, ["reeks", "divisie", "competitie"], "").trim();
+          const rowReeks = pickFieldClient(
+            rec,
+            ["reeks", "divisie", "competitie"],
+            ""
+          ).trim();
           if (!reeksKomtOvereen(rowReeks, reeksNaam)) return false;
           if (type === "ploegen") {
             return pickFieldClient(rec, ["ploeg", "team", "naam"], "").trim() !== "";
           }
           if (type === "wedstrijden") {
-            const thuis = pickFieldClient(rec, ["thuis", "thuisploeg", "home"], "").trim();
+            const thuis = pickFieldClient(
+              rec,
+              ["thuis", "thuisploeg", "home"],
+              ""
+            ).trim();
             const uit = pickFieldClient(rec, ["uit", "uitploeg", "away"], "").trim();
             return thuis !== "" || uit !== "";
           }
@@ -1780,8 +2421,12 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
               toNumberClient(pickFieldClient(a, ["ds", "doelsaldo", "saldo"], "0"));
             if (dsDiff !== 0) return dsDiff;
             const dvDiff =
-              toNumberClient(pickFieldClient(b, ["dv", "goals voor", "doelpunten voor"], "0")) -
-              toNumberClient(pickFieldClient(a, ["dv", "goals voor", "doelpunten voor"], "0"));
+              toNumberClient(
+                pickFieldClient(b, ["dv", "goals voor", "doelpunten voor"], "0")
+              ) -
+              toNumberClient(
+                pickFieldClient(a, ["dv", "goals voor", "doelpunten voor"], "0")
+              );
             if (dvDiff !== 0) return dvDiff;
             return pickFieldClient(a, ["ploeg", "team", "naam"], "").localeCompare(
               pickFieldClient(b, ["ploeg", "team", "naam"], ""),
@@ -1799,7 +2444,9 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         const btn = document.querySelector("[data-topschutters-toggle]");
         if (!card || !tbody || !wrap || !btn) return;
 
-        const limit = Number(card.getAttribute("data-topschutters-limit") || TOPSCHUTTERS_LIMIT);
+        const limit = Number(
+          card.getAttribute("data-topschutters-limit") || TOPSCHUTTERS_LIMIT
+        );
         const rows = Array.from(tbody.querySelectorAll("tr.ts-row"));
         const heeftMeerDanLimiet = rows.length > limit;
 
@@ -1824,7 +2471,7 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
           : `Meer (${extraAantal})`;
       }
 
-      function rebuildPloegKaartenUI(ploegenRows, kaartenRows) {
+      function rebuildPloegKaartenUI(ploegenRows, kaartenRows, wedstrijdenVerrijkt = []) {
         const select = document.querySelector("[data-kaarten-ploeg-select]");
         const lijstenContainer = document.querySelector("[data-kaarten-ploeg-lijsten]");
         if (!select || !lijstenContainer) return;
@@ -1832,7 +2479,9 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         const huidigeKeuze = select.value;
         const uniekeMap = new Map();
         for (const rauw of [
-          ...ploegenRows.map((p) => pickFieldClient(p, ["ploeg", "team", "naam"], "")),
+          ...ploegenRows.map((p) =>
+            pickFieldClient(p, ["ploeg", "team", "naam"], "")
+          ),
           ...kaartenRows.map((k) =>
             pickFieldClient(k, ["ploeg", "team", "club", "vereniging"], "")
           ),
@@ -1843,7 +2492,9 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
           }
         }
 
-        const ploegen = Array.from(uniekeMap.values()).sort((a, b) => a.localeCompare(b, "nl"));
+        const ploegen = Array.from(uniekeMap.values()).sort((a, b) =>
+          a.localeCompare(b, "nl")
+        );
 
         const groepen = ploegen.map((ploeg) => {
           const targetLower = ploeg.toLowerCase();
@@ -1856,11 +2507,20 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
             )
             .map((k) => ({
               speler: pickFieldClient(k, ["speler", "naam", "player"], "—"),
-              geel: toNumberClient(pickFieldClient(k, ["geel", "gele kaarten", "yellow"], "0")),
-              rood: toNumberClient(pickFieldClient(k, ["rood", "rode kaarten", "red"], "0")),
+              geel: toNumberClient(
+                pickFieldClient(k, ["geel", "gele kaarten", "yellow"], "0")
+              ),
+              rood: toNumberClient(
+                pickFieldClient(k, ["rood", "rode kaarten", "red"], "0")
+              ),
               laatsteGeel: pickFieldClient(
                 k,
-                ["laatste gele kaart", "laatste geel", "datum laatste gele kaart", "datum geel"],
+                [
+                  "laatste gele kaart",
+                  "laatste geel",
+                  "datum laatste gele kaart",
+                  "datum geel",
+                ],
                 ""
               ).trim(),
             }))
@@ -1882,7 +2542,10 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         select.innerHTML =
           `<option value="">Kies een ploeg...</option>` +
           groepen
-            .map((g) => `<option value="${escapeHtml(g.slug)}">${escapeHtml(g.ploeg)}</option>`)
+            .map(
+              (g) =>
+                `<option value="${escapeHtml(g.slug)}">${escapeHtml(g.ploeg)}</option>`
+            )
             .join("");
 
         lijstenContainer.innerHTML = groepen
@@ -1903,7 +2566,7 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
                         ${g.spelers
                           .map(
                             (s) => `<tr>
-                              <td>${renderSpelerLinkHtml(s.speler, g.ploeg)}</td>
+                              <td>${renderSpelerLinkHtml(s.speler, g.ploeg)} ${getKaartStatusBadgeHtml(s.geel, s.laatsteGeel, g.ploeg, wedstrijdenVerrijkt)}</td>
                               <td>${renderGeelBadgeHtml(s.geel)}</td>
                               <td>${renderRoodBadgeHtml(s.rood)}</td>
                               <td>${renderLaatsteGeelHtml(s.laatsteGeel)}</td>
@@ -2003,16 +2666,26 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
             const ploeg = normalizeTeamClient(
               pickFieldClient(rij, ["ploeg", "team", "naam"], "Onbekend")
             );
-            const g = toNumberClient(pickFieldClient(rij, ["gs", "gespeeld", "g"], "0"));
+            const g = toNumberClient(
+              pickFieldClient(rij, ["gs", "gespeeld", "g"], "0")
+            );
             const w = toNumberClient(pickFieldClient(rij, ["w", "gewonnen"], "0"));
-            const gl = toNumberClient(pickFieldClient(rij, ["gl", "gelijk", "g_gelijk"], "0"));
+            const gl = toNumberClient(
+              pickFieldClient(rij, ["gl", "gelijk", "g_gelijk"], "0")
+            );
             const v = toNumberClient(pickFieldClient(rij, ["v", "verloren"], "0"));
-            const dv = toNumberClient(pickFieldClient(rij, ["dv", "goals voor", "doelpunten voor"], "0"));
-            const dt = toNumberClient(pickFieldClient(rij, ["dt", "goals tegen", "doelpunten tegen"], "0"));
+            const dv = toNumberClient(
+              pickFieldClient(rij, ["dv", "goals voor", "doelpunten voor"], "0")
+            );
+            const dt = toNumberClient(
+              pickFieldClient(rij, ["dt", "goals tegen", "doelpunten tegen"], "0")
+            );
             const dsRaw = pickFieldClient(rij, ["ds", "doelsaldo", "saldo"], "");
             const ds = dsRaw !== "" ? toNumberClient(dsRaw) : dv - dt;
             const dsFormatted = ds > 0 ? `+${ds}` : String(ds);
-            const punten = toNumberClient(pickFieldClient(rij, ["punten", "ptn", "pts"], "0"));
+            const punten = toNumberClient(
+              pickFieldClient(rij, ["punten", "ptn", "pts"], "0")
+            );
             const isLeader = rang === 1;
             const rangClass = isLeader ? "st-rang-pill is-top" : "st-rang-pill";
             const rowClass = isLeader ? "is-leader" : "";
@@ -2045,7 +2718,11 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
       function verrijkWedstrijdenClient(records) {
         const datumsPerReeks = new Map();
         for (const r of records || []) {
-          const reeks = pickFieldClient(r, ["reeks", "divisie", "competitie"], "").trim();
+          const reeks = pickFieldClient(
+            r,
+            ["reeks", "divisie", "competitie"],
+            ""
+          ).trim();
           const datum = pickFieldClient(r, ["datum", "date"], "").trim();
           if (!reeks || !datum) continue;
           if (!datumsPerReeks.has(reeks)) datumsPerReeks.set(reeks, []);
@@ -2055,12 +2732,28 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
 
         return (records || [])
           .map((r, oorspronkelijkeIndex) => {
-            const reeks = pickFieldClient(r, ["reeks", "divisie", "competitie"], "").trim();
+            const reeks = pickFieldClient(
+              r,
+              ["reeks", "divisie", "competitie"],
+              ""
+            ).trim();
             const datum = pickFieldClient(r, ["datum", "date"], "").trim();
-            const thuis = normalizeTeamClient(pickFieldClient(r, ["thuis", "thuisploeg", "home"], ""));
-            const uit = normalizeTeamClient(pickFieldClient(r, ["uit", "uitploeg", "away"], ""));
-            const gtRaw = pickFieldClient(r, ["goals thuis", "thuisscore", "goals_thuis"], "").trim();
-            const guRaw = pickFieldClient(r, ["goals uit", "uitscore", "goals_uit"], "").trim();
+            const thuis = normalizeTeamClient(
+              pickFieldClient(r, ["thuis", "thuisploeg", "home"], "")
+            );
+            const uit = normalizeTeamClient(
+              pickFieldClient(r, ["uit", "uitploeg", "away"], "")
+            );
+            const gtRaw = pickFieldClient(
+              r,
+              ["goals thuis", "thuisscore", "goals_thuis"],
+              ""
+            ).trim();
+            const guRaw = pickFieldClient(
+              r,
+              ["goals uit", "uitscore", "goals_uit"],
+              ""
+            ).trim();
             const goalsThuis = gtRaw === "" ? null : Number(gtRaw.replace(",", "."));
             const goalsUit = guRaw === "" ? null : Number(guRaw.replace(",", "."));
             const gespeeld =
@@ -2074,7 +2767,8 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
             );
             const lijst = datumsPerReeks.get(reeks) || [];
             const idx = lijst.indexOf(datum);
-            const speeldag = kolomSpeeldag > 0 ? kolomSpeeldag : idx >= 0 ? idx + 1 : 0;
+            const speeldag =
+              kolomSpeeldag > 0 ? kolomSpeeldag : idx >= 0 ? idx + 1 : 0;
 
             return {
               reeks,
@@ -2244,7 +2938,11 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
           .join("");
       }
 
-      function updateSpeeldagSectieClient(wedstrijdenVerrijkt, reeksLabel = "") {
+      function updateSpeeldagSectieClient(
+        wedstrijdenVerrijkt,
+        reeksLabel = "",
+        behoudKeuze = false
+      ) {
         if (reeksLabel) actieveWedstrijdenReeksLabel = reeksLabel;
         const groepMap = new Map();
 
@@ -2279,9 +2977,20 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
             };
           });
 
+        const vorigeKeuze = geselecteerdeSpeeldag;
         actueleSpeeldagGroepen = gesorteerdeGroepen;
         actueleSpeeldagNr = bepaalActueleSpeeldagClient(actueleSpeeldagGroepen);
-        geselecteerdeSpeeldag = actueleSpeeldagNr;
+
+        if (
+          behoudKeuze &&
+          vorigeKeuze !== null &&
+          actueleSpeeldagGroepen.some((g) => g.speeldag === vorigeKeuze)
+        ) {
+          geselecteerdeSpeeldag = vorigeKeuze;
+        } else {
+          geselecteerdeSpeeldag = actueleSpeeldagNr;
+        }
+
         renderActieveSpeeldag();
         renderWedstrijdenTabOverzicht();
       }
@@ -2290,8 +2999,12 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         const ploegenNamen = Array.from(
           new Set(
             [
-              ...ploegenRows.map((p) => normalizeTeamClient(pickFieldClient(p, ["ploeg", "team", "naam"], ""))),
-              ...wedstrijdenVerrijkt.flatMap((w) => [w.thuis, w.uit]).map((n) => normalizeTeamClient(n)),
+              ...ploegenRows.map((p) =>
+                normalizeTeamClient(pickFieldClient(p, ["ploeg", "team", "naam"], ""))
+              ),
+              ...wedstrijdenVerrijkt
+                .flatMap((w) => [w.thuis, w.uit])
+                .map((n) => normalizeTeamClient(n)),
             ].filter(Boolean)
           )
         );
@@ -2307,9 +3020,27 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         const maxDag3 = Math.max(21, hoogsteSpeeldag);
 
         const vensters = [
-          { periode: 1, titel: "Periode 1", min: 1, max: 10, rangeLabel: "Speeldag 1 – 10" },
-          { periode: 2, titel: "Periode 2", min: 11, max: 20, rangeLabel: "Speeldag 11 – 20" },
-          { periode: 3, titel: "Periode 3", min: 21, max: maxDag3, rangeLabel: `Speeldag 21 – ${maxDag3}` },
+          {
+            periode: 1,
+            titel: "Periode 1",
+            min: 1,
+            max: 10,
+            rangeLabel: "Speeldag 1 – 10",
+          },
+          {
+            periode: 2,
+            titel: "Periode 2",
+            min: 11,
+            max: 20,
+            rangeLabel: "Speeldag 11 – 20",
+          },
+          {
+            periode: 3,
+            titel: "Periode 3",
+            min: 21,
+            max: maxDag3,
+            rangeLabel: `Speeldag 21 – ${maxDag3}`,
+          },
         ];
 
         const reedsToegekend = new Set();
@@ -2491,13 +3222,26 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         });
       }
 
-      function renderDataVoorReeks(doelReeks, parsedSheets) {
-        const { ploegenRowsAll, wedstrijdenRowsAll, kaartenRowsAll, topschuttersRowsAll } = parsedSheets;
+      function renderDataVoorReeks(doelReeks, parsedSheets, behoudSpeeldag = false) {
+        const {
+          ploegenRowsAll,
+          wedstrijdenRowsAll,
+          kaartenRowsAll,
+          topschuttersRowsAll,
+          verrijkteWedstrijden: serverWedstrijden,
+        } = parsedSheets;
 
         const ploegenRows = filterRowsClient(ploegenRowsAll, doelReeks, "ploegen");
-        const wedstrijdenVerrijkt = verrijkWedstrijdenClient(
-          filterRowsClient(wedstrijdenRowsAll, doelReeks, "wedstrijden")
+        const gefilterdeSheetsWedstrijden = filterRowsClient(
+          wedstrijdenRowsAll,
+          doelReeks,
+          "wedstrijden"
         );
+        const wedstrijdenVerrijkt =
+          Array.isArray(serverWedstrijden) &&
+          serverWedstrijden.some((w) => reeksKomtOvereen(w.reeks, doelReeks))
+            ? serverWedstrijden.filter((w) => reeksKomtOvereen(w.reeks, doelReeks))
+            : verrijkWedstrijdenClient(gefilterdeSheetsWedstrijden);
         const vormMap = berekenVormMapClient(wedstrijdenVerrijkt, ploegenRows, 5);
 
         const standenTitel = document.querySelector("[data-standen-titel]");
@@ -2507,7 +3251,7 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         if (standenCount) standenCount.textContent = `${ploegenRows.length} ploegen`;
 
         const standenBody = document.querySelector("[data-standen-body]");
-        if (standenBody) {
+        if (standenBody && ploegenRows.length > 0) {
           standenBody.innerHTML = renderStandenRijen(ploegenRows, vormMap);
         }
 
@@ -2516,72 +3260,107 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
           standenEmpty.hidden = ploegenRows.length > 0;
         }
 
-        updateSpeeldagSectieClient(wedstrijdenVerrijkt, doelReeks);
+        updateSpeeldagSectieClient(wedstrijdenVerrijkt, doelReeks, behoudSpeeldag);
 
         const actueleKaarten = filterRowsClient(kaartenRowsAll, doelReeks, "kaarten");
-        rebuildPloegKaartenUI(ploegenRows, actueleKaarten);
+        rebuildPloegKaartenUI(ploegenRows, actueleKaarten, wedstrijdenVerrijkt);
 
         const kaartenTabBody = document.querySelector("[data-kaarten-tab-body]");
         if (kaartenTabBody) {
-          const gesorteerd = [...actueleKaarten].sort((a, b) => {
-            const roodDiff =
-              toNumberClient(pickFieldClient(b, ["rood", "rode kaarten", "red"], "0")) -
-              toNumberClient(pickFieldClient(a, ["rood", "rode kaarten", "red"], "0"));
-            if (roodDiff !== 0) return roodDiff;
-            return (
-              toNumberClient(pickFieldClient(b, ["geel", "gele kaarten", "yellow"], "0")) -
-              toNumberClient(pickFieldClient(a, ["geel", "gele kaarten", "yellow"], "0"))
-            );
-          });
-          kaartenTabBody.innerHTML =
-            gesorteerd.length > 0
-              ? gesorteerd
-                  .map((rij, idx) => {
-                    const spelerNaam = pickFieldClient(rij, ["speler", "naam", "player"], "—");
-                    const ploegNaam = pickFieldClient(rij, ["ploeg", "team", "club", "vereniging"], "—");
-                    const geelVal = pickFieldClient(rij, ["geel", "gele kaarten", "yellow"], "0");
-                    const roodVal = pickFieldClient(rij, ["rood", "rode kaarten", "red"], "0");
-                    const laatsteGeel = pickFieldClient(
-                      rij,
-                      ["laatste gele kaart", "laatste geel", "datum laatste gele kaart", "datum geel"],
-                      ""
-                    ).trim();
-                    return `<tr>
-                      <td>${idx + 1}</td>
-                      <td>${renderSpelerLinkHtml(spelerNaam, ploegNaam)}</td>
-                      <td>${escapeHtml(ploegNaam)}</td>
-                      <td>${renderGeelBadgeHtml(escapeHtml(geelVal))}</td>
-                      <td>${renderRoodBadgeHtml(escapeHtml(roodVal))}</td>
-                      <td>${renderLaatsteGeelHtml(laatsteGeel)}</td>
-                    </tr>`;
-                  })
-                  .join("")
-              : `<tr><td colspan="6" class="empty-state">Nog geen kaarten geregistreerd voor deze reeks.</td></tr>`;
+          if (actueleKaarten.length > 0) {
+            const gesorteerd = [...actueleKaarten].sort((a, b) => {
+              const roodDiff =
+                toNumberClient(pickFieldClient(b, ["rood", "rode kaarten", "red"], "0")) -
+                toNumberClient(pickFieldClient(a, ["rood", "rode kaarten", "red"], "0"));
+              if (roodDiff !== 0) return roodDiff;
+              return (
+                toNumberClient(pickFieldClient(b, ["geel", "gele kaarten", "yellow"], "0")) -
+                toNumberClient(pickFieldClient(a, ["geel", "gele kaarten", "yellow"], "0"))
+              );
+            });
+            kaartenTabBody.innerHTML = gesorteerd
+              .map((rij, idx) => {
+                const spelerNaam = pickFieldClient(rij, ["speler", "naam", "player"], "—");
+                const ploegNaam = pickFieldClient(
+                  rij,
+                  ["ploeg", "team", "club", "vereniging"],
+                  "—"
+                );
+                const geelVal = pickFieldClient(
+                  rij,
+                  ["geel", "gele kaarten", "yellow"],
+                  "0"
+                );
+                const roodVal = pickFieldClient(
+                  rij,
+                  ["rood", "rode kaarten", "red"],
+                  "0"
+                );
+                const laatsteGeel = pickFieldClient(
+                  rij,
+                  [
+                    "laatste gele kaart",
+                    "laatste geel",
+                    "datum laatste gele kaart",
+                    "datum geel",
+                  ],
+                  ""
+                ).trim();
+                const statusBadge = getKaartStatusBadgeHtml(
+                  geelVal,
+                  laatsteGeel,
+                  ploegNaam,
+                  wedstrijdenVerrijkt
+                );
+                return `<tr>
+                  <td>${idx + 1}</td>
+                  <td>${renderSpelerLinkHtml(spelerNaam, ploegNaam)} ${statusBadge}</td>
+                  <td>${escapeHtml(ploegNaam)}</td>
+                  <td>${renderGeelBadgeHtml(escapeHtml(geelVal))}</td>
+                  <td>${renderRoodBadgeHtml(escapeHtml(roodVal))}</td>
+                  <td>${renderLaatsteGeelHtml(laatsteGeel)}</td>
+                </tr>`;
+              })
+              .join("");
+          } else {
+            kaartenTabBody.innerHTML = `<tr><td colspan="6" class="empty-state">Nog geen kaarten geregistreerd voor deze reeks.</td></tr>`;
+          }
         }
 
-        const topschuttersRows = [...filterRowsClient(topschuttersRowsAll, doelReeks, "topschutters")].sort(
+        const topschuttersRows = [
+          ...filterRowsClient(topschuttersRowsAll, doelReeks, "topschutters"),
+        ].sort(
           (a, b) =>
-            toNumberClient(pickFieldClient(b, ["goals", "doelpunten", "treffers", "aantal"], "0")) -
-            toNumberClient(pickFieldClient(a, ["goals", "doelpunten", "treffers", "aantal"], "0"))
+            toNumberClient(
+              pickFieldClient(b, ["goals", "doelpunten", "treffers", "aantal"], "0")
+            ) -
+            toNumberClient(
+              pickFieldClient(a, ["goals", "doelpunten", "treffers", "aantal"], "0")
+            )
         );
 
         const topschuttersBody = document.querySelector("[data-topschutters-body]");
         if (topschuttersBody) {
-          topschuttersBody.innerHTML =
-            topschuttersRows.length > 0
-              ? topschuttersRows
-                  .map((rij, idx) => {
-                    const spelerNaam = pickFieldClient(rij, ["speler", "naam", "player"], "—");
-                    const ploegNaam = pickFieldClient(rij, ["ploeg", "team", "club", "vereniging"], "—");
-                    return `<tr class="ts-row">
-                      <td>${idx + 1}</td>
-                      <td>${renderSpelerLinkHtml(spelerNaam, ploegNaam)}</td>
-                      <td>${escapeHtml(ploegNaam)}</td>
-                      <td><strong>${escapeHtml(pickFieldClient(rij, ["goals", "doelpunten", "treffers", "aantal"], "0"))}</strong></td>
-                    </tr>`;
-                  })
-                  .join("")
-              : `<tr><td colspan="4" class="empty-state">Nog geen topschutters beschikbaar voor deze reeks.</td></tr>`;
+          if (topschuttersRows.length > 0) {
+            topschuttersBody.innerHTML = topschuttersRows
+              .map((rij, idx) => {
+                const spelerNaam = pickFieldClient(rij, ["speler", "naam", "player"], "—");
+                const ploegNaam = pickFieldClient(
+                  rij,
+                  ["ploeg", "team", "club", "vereniging"],
+                  "—"
+                );
+                return `<tr class="ts-row">
+                  <td>${idx + 1}</td>
+                  <td>${renderSpelerLinkHtml(spelerNaam, ploegNaam)}</td>
+                  <td>${escapeHtml(ploegNaam)}</td>
+                  <td><strong>${escapeHtml(pickFieldClient(rij, ["goals", "doelpunten", "treffers", "aantal"], "0"))}</strong></td>
+                </tr>`;
+              })
+              .join("");
+          } else {
+            topschuttersBody.innerHTML = `<tr><td colspan="4" class="empty-state">Nog geen topschutters beschikbaar voor deze reeks.</td></tr>`;
+          }
         }
         pasTopschuttersLimietToe();
 
@@ -2651,57 +3430,6 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         } catch {}
       }
 
-      async function verversSheetsInAchtergrond(forceFresh = false) {
-        if (!forceFresh) {
-          const cached = leesCache();
-          if (cached) return cached;
-        }
-        if (lopendeVerversing) return lopendeVerversing;
-
-        lopendeVerversing = (async () => {
-          try {
-            const [ploegenCsv, wedstrijdenCsv, kaartenCsv, topschuttersCsv] = await Promise.all([
-              fetch(maakCacheBustedUrl(sheetUrls.ploegen, forceFresh), { cache: "no-store" }).then(
-                (r) => (r.ok ? r.text() : "")
-              ),
-              fetch(maakCacheBustedUrl(sheetUrls.wedstrijden, forceFresh), {
-                cache: "no-store",
-              }).then((r) => (r.ok ? r.text() : "")),
-              fetch(maakCacheBustedUrl(sheetUrls.kaarten, forceFresh), { cache: "no-store" }).then(
-                (r) => (r.ok ? r.text() : "")
-              ),
-              fetch(maakCacheBustedUrl(sheetUrls.topschutters, forceFresh), {
-                cache: "no-store",
-              }).then((r) => (r.ok ? r.text() : "")),
-            ]);
-
-            const parsed = {
-              ploegenRowsAll: parseCsvClient(ploegenCsv),
-              wedstrijdenRowsAll: parseCsvClient(wedstrijdenCsv),
-              kaartenRowsAll: parseCsvClient(kaartenCsv),
-              topschuttersRowsAll: parseCsvClient(topschuttersCsv),
-            };
-
-            const heeftData =
-              parsed.ploegenRowsAll.length > 0 || parsed.wedstrijdenRowsAll.length > 0;
-            if (heeftData) {
-              verbergServerFout();
-              schrijfCache(parsed);
-              const actueelDoel = bepaalDoelReeks();
-              pasLabelsDirectToe(actueelDoel);
-              renderDataVoorReeks(actueelDoel, parsed);
-              werkHeaderBijwerktijdBij();
-              window.dispatchEvent(new CustomEvent("voetbalscores:sheets-refreshed"));
-            }
-            return parsed;
-          } finally {
-            lopendeVerversing = null;
-          }
-        })();
-
-        return lopendeVerversing;
-      }
-
       const tabButtons = Array.from(document.querySelectorAll(".tab-btn[data-tab]"));
       const tabPanels = Array.from(document.querySelectorAll(".tab-panel"));
 
@@ -2739,36 +3467,34 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
           const stripEl = document.querySelector("[data-speeldag-strip]");
           requestAnimationFrame(() => scrollActieveSpeeldagInBeeld(stripEl));
         }
-        verversSheetsInAchtergrond(false).catch(() => {});
       }
 
-      async function laadGekozenReeks() {
+      function laadGekozenReeks() {
         topschuttersUitgeklapt = false;
         const doelReeks = bepaalDoelReeks();
         pasLabelsDirectToe(doelReeks);
         activateTab(leesUrlTab(), false);
 
-        const cached = leesCache();
-        if (cached) {
-          verbergServerFout();
-          renderDataVoorReeks(doelReeks, cached);
-        } else {
-          const hasServerData =
-            initieleBundel &&
-            Array.isArray(initieleBundel.ploegenRowsAll) &&
-            initieleBundel.ploegenRowsAll.length > 0;
+        const hasServerData =
+          actueleBundel &&
+          ((Array.isArray(actueleBundel.ploegenRowsAll) &&
+            actueleBundel.ploegenRowsAll.length > 0) ||
+            (Array.isArray(actueleBundel.verrijkteWedstrijden) &&
+              actueleBundel.verrijkteWedstrijden.length > 0));
 
-          if (hasServerData) {
-            renderDataVoorReeks(doelReeks, initieleBundel);
-          }
+        if (hasServerData) {
+          renderDataVoorReeks(doelReeks, actueleBundel, false);
         }
-
-        verversSheetsInAchtergrond(true).catch(() => {});
       }
 
       document.addEventListener("click", (event) => {
         const target = event.target;
         if (!target || typeof target.closest !== "function") return;
+
+        if (target.closest("[data-refresh-status], [data-header-refresh]")) {
+          verversSupabaseLive(true).catch(() => {});
+          return;
+        }
 
         const tabBtn = target.closest(".tab-btn[data-tab]");
         if (tabBtn) {
@@ -2794,7 +3520,9 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         }
 
         if (target.closest("[data-speeldag-prev]")) {
-          const idx = actueleSpeeldagGroepen.findIndex((g) => g.speeldag === geselecteerdeSpeeldag);
+          const idx = actueleSpeeldagGroepen.findIndex(
+            (g) => g.speeldag === geselecteerdeSpeeldag
+          );
           if (idx > 0) {
             geselecteerdeSpeeldag = actueleSpeeldagGroepen[idx - 1].speeldag;
             renderActieveSpeeldag();
@@ -2803,7 +3531,9 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         }
 
         if (target.closest("[data-speeldag-next]")) {
-          const idx = actueleSpeeldagGroepen.findIndex((g) => g.speeldag === geselecteerdeSpeeldag);
+          const idx = actueleSpeeldagGroepen.findIndex(
+            (g) => g.speeldag === geselecteerdeSpeeldag
+          );
           if (idx >= 0 && idx < actueleSpeeldagGroepen.length - 1) {
             geselecteerdeSpeeldag = actueleSpeeldagGroepen[idx + 1].speeldag;
             renderActieveSpeeldag();
@@ -2841,11 +3571,6 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
           if (doelKaart) {
             doelKaart.scrollIntoView({ behavior: "smooth", block: "nearest" });
           }
-          return;
-        }
-
-        if (target.closest("[data-header-refresh], [data-refresh-status], [data-refresh-sheets]")) {
-          verversSheetsInAchtergrond(true).catch(() => {});
         }
       });
 
@@ -2875,27 +3600,24 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         laadGekozenReeks();
       });
 
-      window.addEventListener("pageshow", () => {
-        verversSheetsInAchtergrond(true).catch(() => {});
-      });
-
       window.addEventListener("voetbalscores:refresh-sheets", () => {
-        verversSheetsInAchtergrond(true).catch(() => {});
+        verversSupabaseLive(true).catch(() => {});
       });
 
       document.addEventListener("visibilitychange", () => {
         if (document.visibilityState === "visible") {
-          verversSheetsInAchtergrond(true).catch(() => {});
+          verversSupabaseLive(false).catch(() => {});
         }
       });
 
       setInterval(() => {
         if (document.visibilityState === "visible") {
-          verversSheetsInAchtergrond(true).catch(() => {});
+          verversSupabaseLive(false).catch(() => {});
         }
       }, 30000);
 
       laadGekozenReeks();
+      verversSupabaseLive(true).catch(() => {});
     })();
   </script>
 </BaseLayout>

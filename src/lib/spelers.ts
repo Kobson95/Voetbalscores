@@ -27,7 +27,7 @@ export interface SpelerProfiel {
   goals: number;
   geel: number;
   rood: number;
-  ploegGoalsVoor: number;
+  ploegGoalsVoor: number | null;
   aandeelPloegGoalsPct: number | null;
   topschuttersRangReeks: number | null;
   seizoenen: SpelerSeizoenStat[];
@@ -51,6 +51,7 @@ export function normaliseerSlug(tekst: string): string {
     .toLowerCase()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\b(\d+)(?:de|ste|e)(?=\b|-|_|\s|$)/g, "$1e")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
 }
@@ -67,6 +68,21 @@ export function maakSpelerSlug(naam: string, ploeg: string): string {
 
 export function maakSpelerUrl(naam: string, ploeg: string): string {
   return `/spelers/${maakSpelerSlug(naam, ploeg)}`;
+}
+
+export function berekenAandeelPloegGoalsPct(
+  goals: number,
+  ploegGoalsVoor: number | null | undefined
+): number | null {
+  if (
+    typeof ploegGoalsVoor !== "number" ||
+    !Number.isFinite(ploegGoalsVoor) ||
+    ploegGoalsVoor <= 0 ||
+    goals <= 0
+  ) {
+    return null;
+  }
+  return Math.min(100, Math.round((goals / ploegGoalsVoor) * 100));
 }
 
 function maakInitialen(naam: string): string {
@@ -102,7 +118,6 @@ export function bouwAlleSpelersProfielen({
   historiek = [],
   huidigSeizoen = bepaalHuidigSeizoen(),
 }: BouwSpelersInput): SpelerProfiel[] {
-  // 1. Doelpunten voor (DV) en reeks per ploeg verzamelen
   const ploegDvMap = new Map<string, number>();
   const ploegReeksMap = new Map<string, string>();
 
@@ -122,7 +137,6 @@ export function bouwAlleSpelersProfielen({
     }
   }
 
-  // 2. Spelers samenvoegen uit topschutters + kaarten op basis van speler + ploeg
   const spelersMap = new Map<
     string,
     {
@@ -183,7 +197,6 @@ export function bouwAlleSpelersProfielen({
 
   const alleBasisSpelers = Array.from(spelersMap.values());
 
-  // 3. Topschutters-rang per reeks berekenen (met gedeelde plaatsen bij gelijk aantal goals)
   const topschuttersPerReeks = new Map<string, typeof alleBasisSpelers>();
   for (const s of alleBasisSpelers) {
     if (s.goals <= 0 || !s.reeks) continue;
@@ -206,7 +219,6 @@ export function bouwAlleSpelersProfielen({
     });
   }
 
-  // 4. Historiek indexeren op speler+ploeg én op spelersnaam als fallback
   const historiekPerSpelerPloeg = new Map<string, SpelerSeizoenStat[]>();
   const historiekPerNaam = new Map<string, SpelerSeizoenStat[]>();
 
@@ -238,7 +250,6 @@ export function bouwAlleSpelersProfielen({
     historiekPerSpelerPloeg.get(spelerPloegSleutel)!.push(stat);
   }
 
-  // 5. Spelers groeperen per ploeg voor "Ook bij [Ploeg]"
   const spelersPerPloeg = new Map<string, typeof alleBasisSpelers>();
   for (const s of alleBasisSpelers) {
     const pKey = normaliseerSlug(s.ploeg);
@@ -248,14 +259,13 @@ export function bouwAlleSpelersProfielen({
     spelersPerPloeg.get(pKey)!.push(s);
   }
 
-  // 6. Volledige profielen samenstellen
   return alleBasisSpelers.map((s) => {
     const ploegSleutel = normaliseerSlug(s.ploeg);
     const ploegGoalsVoor = ploegDvMap.get(ploegSleutel) ?? 0;
-    const aandeelPloegGoalsPct =
-      s.goals > 0 && ploegGoalsVoor > 0
-        ? Math.min(100, Math.round((s.goals / ploegGoalsVoor) * 100))
-        : null;
+    const aandeelPloegGoalsPct = berekenAandeelPloegGoalsPct(
+      s.goals,
+      ploegGoalsVoor
+    );
 
     const gerichteHistoriek = historiekPerSpelerPloeg.get(s.slug);
     const bronHistoriek =

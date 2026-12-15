@@ -1,5 +1,6 @@
 ---
 import type { PeriodeKlassement } from "../lib/stats";
+import { slugifyClub } from "../lib/reeks-routing";
 
 interface Props {
   periodes?: PeriodeKlassement[] | null;
@@ -8,15 +9,6 @@ interface Props {
 
 const { periodes, reeksNaam } = Astro.props;
 const veiligePeriodes = Array.isArray(periodes) ? periodes : [];
-
-function slugifyClub(naam: string): string {
-  return String(naam || "")
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-}
 ---
 
 <div class="klassement-switcher" data-klassement-root>
@@ -135,6 +127,7 @@ function slugifyClub(naam: string): string {
                       doorschuifNaam && doorschuifNaam === rij.ploeg
                     );
                     const slug = slugifyClub(rij.ploeg);
+                    const ds = Number(rij.ds ?? 0);
 
                     return (
                       <tr class={isWinnaar ? "row-periode-winnaar" : ""}>
@@ -169,7 +162,7 @@ function slugifyClub(naam: string): string {
                         <td class="col-num">{rij.gelijk}</td>
                         <td class="col-num">{rij.verlies}</td>
                         <td class="col-num">
-                          {rij.ds > 0 ? `+${rij.ds}` : rij.ds}
+                          {ds > 0 ? `+${ds}` : ds}
                         </td>
                         <td class="col-num col-pts">{rij.punten}</td>
                       </tr>
@@ -190,11 +183,14 @@ function slugifyClub(naam: string): string {
 </div>
 
 <script>
-  document.querySelectorAll("[data-klassement-root]").forEach((root) => {
-    const tabs = Array.from(root.querySelectorAll("[data-periode-target]"));
-    const panels = Array.from(root.querySelectorAll("[data-periode-panel]"));
+  document.querySelectorAll<HTMLElement>("[data-klassement-root]").forEach((root) => {
+    if (root.dataset.klassementInit === "1") return;
+    root.dataset.klassementInit = "1";
 
-    const activeerTab = (tab, focusTab = false) => {
+    const tabs = Array.from(root.querySelectorAll<HTMLElement>("[data-periode-target]"));
+    const panels = Array.from(root.querySelectorAll<HTMLElement>("[data-periode-panel]"));
+
+    const activeerTab = (tab: HTMLElement, focusTab = false) => {
       const target = tab.getAttribute("data-periode-target");
 
       tabs.forEach((t) => {
@@ -214,7 +210,7 @@ function slugifyClub(naam: string): string {
         }
       });
 
-      if (focusTab && tab instanceof HTMLElement) {
+      if (focusTab) {
         tab.focus();
       }
     };
@@ -226,7 +222,7 @@ function slugifyClub(naam: string): string {
         activeerTab(tab, false);
       });
 
-      tab.addEventListener("keydown", (event) => {
+      tab.addEventListener("keydown", (event: KeyboardEvent) => {
         if (event.key === "ArrowRight") {
           event.preventDefault();
           const volgende = tabs[(index + 1) % tabs.length];
