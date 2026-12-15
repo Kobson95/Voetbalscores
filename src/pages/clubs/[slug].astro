@@ -15,6 +15,7 @@ import { supabase, hasSupabaseConfig } from "../../lib/supabase";
 
 type VormResultaat = "W" | "G" | "V";
 type LocatieType = "Thuis" | "Uit";
+type KaartStatusType = "op-scherp" | "geschorst" | null;
 
 interface VormItem {
   resultaat: VormResultaat;
@@ -37,6 +38,14 @@ interface ClubWedstrijdRij {
   uitkomst: VormResultaat | null;
 }
 
+interface ClubKaartItem {
+  speler: string;
+  geel: number;
+  rood: number;
+  laatsteGeel: string;
+  kaartStatus: KaartStatusType;
+}
+
 interface SupabaseClubRij {
   id: string;
   naam: string | null;
@@ -45,6 +54,25 @@ interface SupabaseClubRij {
   adres?: string | null;
   lat?: number | string | null;
   lng?: number | string | null;
+}
+
+interface SupabasePloegRij {
+  id: string;
+  club_id?: string | null;
+  reeks_id?: string | null;
+  naam?: string | null;
+  slug?: string | null;
+}
+
+interface SupabaseWedstrijdRij {
+  id?: string;
+  reeks_id?: string | null;
+  thuis_ploeg_id?: string | null;
+  uit_ploeg_id?: string | null;
+  datum?: string | null;
+  thuis_score?: number | string | null;
+  uit_score?: number | string | null;
+  status?: string | null;
 }
 
 interface SupabaseSpelerRij {
@@ -86,7 +114,7 @@ interface ClubPageProps {
   volgendeWedstrijd: VerrijkteWedstrijd | null;
   clubWedstrijden: ClubWedstrijdRij[];
   clubTopschutters: { speler: string; goals: number }[];
-  clubKaarten: { speler: string; geel: number; rood: number; laatsteGeel: string }[];
+  clubKaarten: ClubKaartItem[];
   actueleReeksen: string[];
   heeftSupabaseKaarten: boolean;
 }
@@ -104,9 +132,11 @@ export async function getStaticPaths() {
     feb: 1,
     maart: 2,
     mrt: 2,
+    mar: 2,
     april: 3,
     apr: 3,
     mei: 4,
+    may: 4,
     juni: 5,
     jun: 5,
     juli: 6,
@@ -118,6 +148,7 @@ export async function getStaticPaths() {
     sept: 8,
     oktober: 9,
     okt: 9,
+    oct: 9,
     november: 10,
     nov: 10,
     december: 11,
@@ -145,12 +176,13 @@ export async function getStaticPaths() {
         /\b(ma|di|wo|do|vr|za|zo|maandag|dinsdag|woensdag|donderdag|vrijdag|zaterdag|zondag)\b/g,
         " "
       )
+      .replace(/\./g, "")
       .replace(/\s+/g, " ")
       .trim();
 
     if (!schoon) return null;
 
-    const iso = schoon.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+    const iso = schoon.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[t\s].*)?$/);
     if (iso) {
       return new Date(Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3])));
     }
@@ -168,11 +200,12 @@ export async function getStaticPaths() {
       return new Date(Date.UTC(jaar, maand, Number(num[1])));
     }
 
-    const tekst = schoon.match(/^(\d{1,2})\s+([a-zà-ÿ]+)(?:\s+(\d{4}))?$/);
+    const tekst = schoon.match(/^(\d{1,2})[\s-]+([a-zà-ÿ]+)(?:[\s-]+(\d{2,4}))?$/);
     if (tekst) {
       const maand = NL_MAANDEN[tekst[2]];
       if (typeof maand === "number") {
-        const jaar = tekst[3] ? Number(tekst[3]) : inferSeizoenJaar(maand);
+        let jaar = tekst[3] ? Number(tekst[3]) : inferSeizoenJaar(maand);
+        if (jaar < 100) jaar += 2000;
         return new Date(Date.UTC(jaar, maand, Number(tekst[1])));
       }
     }
@@ -183,6 +216,52 @@ export async function getStaticPaths() {
   function parseDatumTimestamp(datumRaw: string): number {
     const d = parseDatumObj(datumRaw);
     return d && !Number.isNaN(d.getTime()) ? d.getTime() : Number.MAX_SAFE_INTEGER;
+  }
+
+  function isSupabaseWedstrijdGespeeld(w: SupabaseWedstrijdRij): boolean {
+    const status = String(w.status || "").toLowerCase().trim();
+    if (status === "uitgesteld" || status === "gepland") return false;
+    if (status === "forfait_thuis" || status === "forfait_uit") return true;
+    const heeftThuis =
+      w.thuis_score !== null &&
+      w.thuis_score !== undefined &&
+      String(w.thuis_score).trim() !== "" &&
+      Number.isFinite(Number(w.thuis_score));
+    const heeftUit =
+      w.uit_score !== null &&
+      w.uit_score !== undefined &&
+      String(w.uit_score).trim() !== "" &&
+      Number.isFinite(Number(w.uit_score));
+    return heeftThuis && heeftUit;
+  }
+
+  function bepaalKaartStatus(
+    geel: number,
+    laatsteGeel: string,
+    gespeeldeMatchTijdenMs: number[]
+  ): KaartStatusType {
+    if (!Number.isFinite(geel) || geel <= 0) return null;
+
+    // 2, 5, 8, ... gele kaarten -> Op scherp
+    if (geel % 3 === 2) {
+      return "op-scherp";
+    }
+
+    // 3, 6, 9, ... gele kaarten -> Geschorst tot na eerstvolgende gespeelde match van de ploeg
+    if (geel % 3 === 0 && laatsteGeel.trim()) {
+      const kaartDt = parseDatumObj(laatsteGeel);
+      if (kaartDt && !Number.isNaN(kaartDt.getTime())) {
+        const ingangMs = kaartDt.getTime() + 5 * 24 * 60 * 60 * 1000;
+        const gespeeldeMatchNaKaart = gespeeldeMatchTijdenMs.some(
+          (wMs) => Number.isFinite(wMs) && wMs < Number.MAX_SAFE_INTEGER && wMs >= ingangMs
+        );
+        if (!gespeeldeMatchNaKaart) {
+          return "geschorst";
+        }
+      }
+    }
+
+    return null;
   }
 
   function formatKorteDatum(datumRaw: string): string {
@@ -328,14 +407,23 @@ export async function getStaticPaths() {
 
   const supabaseClubsBySlug = new Map<string, SupabaseClubRij>();
   const supabaseClubsById = new Map<string, SupabaseClubRij>();
+  let supabasePloegen: SupabasePloegRij[] = [];
+  let supabaseWedstrijden: SupabaseWedstrijdRij[] = [];
   let supabaseSpelers: SupabaseSpelerRij[] = [];
 
   if (hasSupabaseConfig && supabase) {
     try {
-      const { data: sbClubsData } = await supabase
-        .from("clubs")
-        .select("*")
-        .limit(2000);
+      const [
+        { data: sbClubsData },
+        { data: sbPloegenData },
+        { data: sbWedstrijdenData },
+        { data: sbSpelersData },
+      ] = await Promise.all([
+        supabase.from("clubs").select("*").limit(2000),
+        supabase.from("ploegen").select("*").limit(2000),
+        supabase.from("wedstrijden").select("*").limit(10000),
+        supabase.from("spelers").select("*").limit(5000),
+      ]);
 
       if (Array.isArray(sbClubsData)) {
         for (const c of sbClubsData as SupabaseClubRij[]) {
@@ -349,10 +437,13 @@ export async function getStaticPaths() {
         }
       }
 
-      const { data: sbSpelersData } = await supabase
-        .from("spelers")
-        .select("*")
-        .limit(5000);
+      if (Array.isArray(sbPloegenData)) {
+        supabasePloegen = sbPloegenData as SupabasePloegRij[];
+      }
+
+      if (Array.isArray(sbWedstrijdenData)) {
+        supabaseWedstrijden = sbWedstrijdenData as SupabaseWedstrijdRij[];
+      }
 
       if (Array.isArray(sbSpelersData)) {
         supabaseSpelers = sbSpelersData as SupabaseSpelerRij[];
@@ -471,6 +562,54 @@ export async function getStaticPaths() {
         if (datumDiff !== 0) return datumDiff;
         return (a.speeldag || 999) - (b.speeldag || 999);
       });
+
+    // Verzamel effectief gespeelde wedstrijdtijdstippen voor winterstop-proof schorsingslogica
+    const exactePloegIds = new Set(
+      supabasePloegen
+        .filter((p) => {
+          const pSlug = slugifyClubLocal(p.slug || p.naam || "");
+          return pSlug && pSlug === slug;
+        })
+        .map((p) => String(p.id))
+    );
+
+    const clubPloegIds =
+      exactePloegIds.size > 0
+        ? exactePloegIds
+        : new Set(
+            supabasePloegen
+              .filter((p) => {
+                if (sbMatch?.id && p.club_id && String(p.club_id) === String(sbMatch.id)) {
+                  return true;
+                }
+                const pBasis = basisClubSleutel(p.naam || "");
+                return Boolean(pBasis && pBasis === basisClubSleutel(clubNaam));
+              })
+              .map((p) => String(p.id))
+          );
+
+    const sbGespeeldeMatchTijdenMs: number[] =
+      clubPloegIds.size > 0 && supabaseWedstrijden.length > 0
+        ? supabaseWedstrijden
+            .filter(
+              (w) =>
+                isSupabaseWedstrijdGespeeld(w) &&
+                (clubPloegIds.has(String(w.thuis_ploeg_id || "")) ||
+                  clubPloegIds.has(String(w.uit_ploeg_id || "")))
+            )
+            .map((w) => parseDatumTimestamp(w.datum || ""))
+            .filter((ms) => Number.isFinite(ms) && ms < Number.MAX_SAFE_INTEGER)
+        : [];
+
+    const sheetGespeeldeMatchTijdenMs: number[] = verrijkt
+      .filter((w) => w.gespeeld)
+      .map((w) => parseDatumTimestamp(w.datum))
+      .filter((ms) => Number.isFinite(ms) && ms < Number.MAX_SAFE_INTEGER);
+
+    const gespeeldeMatchTijdenMs =
+      sbGespeeldeMatchTijdenMs.length > 0
+        ? sbGespeeldeMatchTijdenMs
+        : sheetGespeeldeMatchTijdenMs;
 
     const gespeeldUitWedstrijden = verrijkt.filter(
       (w) => w.gespeeld && w.goalsThuis !== null && w.goalsUit !== null
@@ -613,7 +752,7 @@ export async function getStaticPaths() {
       .filter((s) => s.speler !== "")
       .sort((a, b) => b.goals - a.goals || a.speler.localeCompare(b.speler, "nl"));
 
-    const clubKaarten = kaartenRows
+    const clubKaarten: ClubKaartItem[] = kaartenRows
       .filter((row) => {
         const ploegVeld = pickField(
           row,
@@ -626,16 +765,22 @@ export async function getStaticPaths() {
             basisClubSleutel(ploegVeld) === basisClubSleutel(clubNaam))
         );
       })
-      .map((row) => ({
-        speler: pickField(row, ["speler", "naam", "player"], "").trim(),
-        geel: toNumber(pickField(row, ["geel", "gele kaarten", "yellow"], "0"), 0),
-        rood: toNumber(pickField(row, ["rood", "rode kaarten", "red"], "0"), 0),
-        laatsteGeel: pickField(
+      .map((row) => {
+        const geel = toNumber(pickField(row, ["geel", "gele kaarten", "yellow"], "0"), 0);
+        const rood = toNumber(pickField(row, ["rood", "rode kaarten", "red"], "0"), 0);
+        const laatsteGeel = pickField(
           row,
           ["laatste gele kaart", "laatste geel", "datum laatste gele kaart", "datum geel"],
           ""
-        ).trim(),
-      }))
+        ).trim();
+        return {
+          speler: pickField(row, ["speler", "naam", "player"], "").trim(),
+          geel,
+          rood,
+          laatsteGeel,
+          kaartStatus: bepaalKaartStatus(geel, laatsteGeel, gespeeldeMatchTijdenMs),
+        };
+      })
       .filter((k) => k.speler !== "" && (k.geel > 0 || k.rood > 0))
       .sort((a, b) => {
         if (b.rood !== a.rood) return b.rood - a.rood;
@@ -679,7 +824,7 @@ export async function getStaticPaths() {
         .filter((s) => s.speler !== "" && s.goals > 0)
         .sort((a, b) => b.goals - a.goals || a.speler.localeCompare(b.speler, "nl"));
 
-      const sbCards = sbClubSpelers
+      const sbCards: ClubKaartItem[] = sbClubSpelers
         .map((sp) => {
           const naam =
             String(sp.speler || sp.naam || "").trim() ||
@@ -687,7 +832,13 @@ export async function getStaticPaths() {
           const geel = toNumber(sp.geel ?? 0, 0);
           const rood = toNumber(sp.rood ?? 0, 0);
           const laatsteGeel = String(sp.laatste_gele_kaart || "").trim();
-          return { speler: naam, geel, rood, laatsteGeel };
+          return {
+            speler: naam,
+            geel,
+            rood,
+            laatsteGeel,
+            kaartStatus: bepaalKaartStatus(geel, laatsteGeel, gespeeldeMatchTijdenMs),
+          };
         })
         .filter((k) => k.speler !== "" && (k.geel > 0 || k.rood > 0))
         .sort((a, b) => {
@@ -1174,6 +1325,37 @@ const kaartenPubCsvUrl =
       text-underline-offset: 2px;
     }
 
+    .club-speler-kaart-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 0.24rem;
+    }
+
+    .kaart-status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.24rem;
+      padding: 0.13rem 0.48rem;
+      border-radius: 999px;
+      font-size: 0.69rem;
+      font-weight: 750;
+      line-height: 1.25;
+      white-space: nowrap;
+    }
+
+    .kaart-status-badge.is-op-scherp {
+      background: rgba(245, 158, 11, 0.16);
+      color: #fbbf24;
+      border: 1px solid rgba(245, 158, 11, 0.42);
+    }
+
+    .kaart-status-badge.is-geschorst {
+      background: rgba(239, 68, 68, 0.18);
+      color: #fca5a5;
+      border: 1px solid rgba(248, 113, 113, 0.45);
+    }
+
     .goal-pill {
       display: inline-flex;
       align-items: center;
@@ -1329,6 +1511,10 @@ const kaartenPubCsvUrl =
       }
       .uitslag-pill.is-open {
         font-size: 0.68rem;
+      }
+      .kaart-status-badge {
+        font-size: 0.64rem;
+        padding: 0.11rem 0.4rem;
       }
       .club-map-wrapper {
         height: 210px;
@@ -1569,9 +1755,17 @@ const kaartenPubCsvUrl =
                     {clubKaarten.map((k) => (
                       <tr>
                         <td>
-                          <a href={maakSpelerUrl(k.speler, clubNaam)} class="club-team-link">
-                            {k.speler}
-                          </a>
+                          <div class="club-speler-kaart-wrap">
+                            <a href={maakSpelerUrl(k.speler, clubNaam)} class="club-team-link">
+                              {k.speler}
+                            </a>
+                            {k.kaartStatus === "geschorst" && (
+                              <span class="kaart-status-badge is-geschorst">⛔ Geschorst</span>
+                            )}
+                            {k.kaartStatus === "op-scherp" && (
+                              <span class="kaart-status-badge is-op-scherp">⚠️ Op scherp</span>
+                            )}
+                          </div>
                         </td>
                         <td>
                           <span class="club-kaart-geel">{k.geel}</span>
@@ -1680,6 +1874,7 @@ const kaartenPubCsvUrl =
       heeftLocatieData,
       kaartenPubCsvUrl,
       heeftSupabaseKaarten,
+      clubWedstrijden,
     }}
   >
     (function () {
@@ -1699,6 +1894,83 @@ const kaartenPubCsvUrl =
           .replace(/\b(\d+)(de|ste|e)\b/g, "$1e")
           .replace(/[^a-z0-9]+/g, "-")
           .replace(/^-+|-+$/g, "");
+      }
+
+      const NL_MAANDEN_CLIENT = {
+        januari: 0, jan: 0,
+        februari: 1, feb: 1,
+        maart: 2, mrt: 2, mar: 2,
+        april: 3, apr: 3,
+        mei: 4, may: 4,
+        juni: 5, jun: 5,
+        juli: 6, jul: 6,
+        augustus: 7, aug: 7,
+        september: 8, sep: 8, sept: 8,
+        oktober: 9, okt: 9, oct: 9,
+        november: 10, nov: 10,
+        december: 11, dec: 11,
+      };
+
+      function inferSeizoenJaarClient(maandIndex) {
+        const nu = new Date();
+        const huidigJaar = nu.getFullYear();
+        const huidigSeizoenStart = nu.getMonth() >= 6 ? huidigJaar : huidigJaar - 1;
+        return maandIndex >= 7 ? huidigSeizoenStart : huidigSeizoenStart + 1;
+      }
+
+      function parseDatumMsClient(datumRaw) {
+        const schoon = String(datumRaw || "")
+          .toLowerCase()
+          .replace(
+            /\b(ma|di|wo|do|vr|za|zo|maandag|dinsdag|woensdag|donderdag|vrijdag|zaterdag|zondag)\b/g,
+            " "
+          )
+          .replace(/\./g, "")
+          .replace(/\s+/g, " ")
+          .trim();
+
+        if (!schoon) return null;
+
+        const iso = schoon.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[t\s].*)?$/);
+        if (iso) {
+          return Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+        }
+
+        const num = schoon.match(/^(\d{1,2})[-/](\d{1,2})(?:[-/](\d{2,4}))?$/);
+        if (num) {
+          const maand = Number(num[2]) - 1;
+          let jaar = num[3] ? Number(num[3]) : inferSeizoenJaarClient(maand);
+          if (jaar < 100) jaar += 2000;
+          return Date.UTC(jaar, maand, Number(num[1]));
+        }
+
+        const tekst = schoon.match(/^(\d{1,2})[\s-]+([a-zà-ÿ]+)(?:[\s-]+(\d{2,4}))?$/);
+        if (tekst && typeof NL_MAANDEN_CLIENT[tekst[2]] === "number") {
+          const maand = NL_MAANDEN_CLIENT[tekst[2]];
+          let jaar = tekst[3] ? Number(tekst[3]) : inferSeizoenJaarClient(maand);
+          if (jaar < 100) jaar += 2000;
+          return Date.UTC(jaar, maand, Number(tekst[1]));
+        }
+
+        return null;
+      }
+
+      function getKaartStatusHtmlClient(geel, laatsteGeel, gespeeldeMatchTijden) {
+        if (!Number.isFinite(geel) || geel <= 0) return "";
+        if (geel % 3 === 2) {
+          return `<span class="kaart-status-badge is-op-scherp">⚠️ Op scherp</span>`;
+        }
+        if (geel % 3 === 0 && laatsteGeel) {
+          const kaartMs = parseDatumMsClient(laatsteGeel);
+          if (kaartMs !== null) {
+            const ingangMs = kaartMs + 5 * 24 * 60 * 60 * 1000;
+            const gespeeldNaKaart = gespeeldeMatchTijden.some((wMs) => wMs >= ingangMs);
+            if (!gespeeldNaKaart) {
+              return `<span class="kaart-status-badge is-geschorst">⛔ Geschorst</span>`;
+            }
+          }
+        }
+        return "";
       }
 
       function parseCsvClient(csvText) {
@@ -1786,6 +2058,11 @@ const kaartenPubCsvUrl =
         const containerEl = document.querySelector("[data-club-kaarten-container]");
         if (!containerEl) return;
 
+        const gespeeldeMatchTijden = (Array.isArray(clubWedstrijden) ? clubWedstrijden : [])
+          .filter((w) => w && w.gespeeld)
+          .map((w) => parseDatumMsClient(w.datum))
+          .filter((ms) => ms !== null);
+
         try {
           const sep = kaartenPubCsvUrl.includes("?") ? "&" : "?";
           const url = `${kaartenPubCsvUrl}${sep}_cb=${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -1841,9 +2118,12 @@ const kaartenPubCsvUrl =
                   .map(
                     (k) => `<tr>
                       <td>
-                        <a href="${escapeHtml(maakSpelerUrlClient(k.speler, clubNaam))}" class="club-team-link">
-                          ${escapeHtml(k.speler)}
-                        </a>
+                        <div class="club-speler-kaart-wrap">
+                          <a href="${escapeHtml(maakSpelerUrlClient(k.speler, clubNaam))}" class="club-team-link">
+                            ${escapeHtml(k.speler)}
+                          </a>
+                          ${getKaartStatusHtmlClient(k.geel, k.laatsteGeel, gespeeldeMatchTijden)}
+                        </div>
                       </td>
                       <td>
                         <span class="club-kaart-geel">${k.geel}</span>
