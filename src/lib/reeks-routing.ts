@@ -14,7 +14,7 @@ export const ALLE_13_REEKSEN = [
   "4e Provinciale G Antwerpen",
 ] as const;
 
-export function slugifyReeks(naam: string): string {
+function normaliseerNaamSlug(naam: string): string {
   return String(naam || "")
     .toLowerCase()
     .normalize("NFD")
@@ -24,13 +24,12 @@ export function slugifyReeks(naam: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
+export function slugifyReeks(naam: string): string {
+  return normaliseerNaamSlug(naam);
+}
+
 export function slugifyClub(naam: string): string {
-  return String(naam || "")
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+  return normaliseerNaamSlug(naam);
 }
 
 export function maakReeksUrl(reeksNaam: string): string {

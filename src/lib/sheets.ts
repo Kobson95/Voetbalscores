@@ -4,6 +4,7 @@ export interface SheetUrls {
   kaarten: string;
   topschutters: string;
   homepage: string;
+  historiek?: string;
 }
 
 export interface PloegCoords {
@@ -112,9 +113,9 @@ const NL_MAANDEN_SHEET: Record<string, number> = {
 };
 
 function inferSeizoenJaarSheet(maandIdx: number, nu = new Date()): number {
-  const huidigJaar = nu.getFullYear();
-  const startJaar = nu.getMonth() >= 6 ? huidigJaar : huidigJaar - 1;
-  return maandIdx >= 7 ? startJaar : startJaar + 1;
+  const huidigJaar = nu.getUTCFullYear();
+  const startJaar = nu.getUTCMonth() >= 6 ? huidigJaar : huidigJaar - 1;
+  return maandIdx >= 6 ? startJaar : startJaar + 1;
 }
 
 export function parseWedstrijdDatum(raw: string): Date | null {
@@ -512,7 +513,7 @@ export function filterByReeks(
 }
 
 export async function loadVoetbalscoresData() {
-  const [ploegen, wedstrijden, kaarten, topschutters, homepageResult] =
+  const [ploegen, wedstrijden, kaarten, topschutters, homepageResult, historiekResult] =
     await Promise.all([
       fetchSheetTable(SHEET_URLS.ploegen),
       fetchSheetTable(SHEET_URLS.wedstrijden),
@@ -522,6 +523,15 @@ export async function loadVoetbalscoresData() {
         headers: [] as string[],
         records: [] as Record<string, string>[],
       })),
+      SHEET_URLS.historiek
+        ? fetchSheetTable(SHEET_URLS.historiek).catch(() => ({
+            headers: [] as string[],
+            records: [] as Record<string, string>[],
+          }))
+        : Promise.resolve({
+            headers: [] as string[],
+            records: [] as Record<string, string>[],
+          }),
     ]);
 
   return {
@@ -531,6 +541,7 @@ export async function loadVoetbalscoresData() {
     wedstrijden: wedstrijden.records,
     kaarten: kaarten.records,
     topschutters: topschutters.records,
+    historiek: historiekResult.records,
     homepage: homepageResult.records,
     homepageTeksten: parseKeyValueRows(homepageResult.records),
   };

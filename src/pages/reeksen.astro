@@ -50,6 +50,8 @@ let ploegenRowsAll: Record<string, string>[] = [];
 let wedstrijdenRowsAll: Record<string, string>[] = [];
 let kaartenRowsAll: Record<string, string>[] = [];
 let topschuttersRowsAll: Record<string, string>[] = [];
+let sbKaartenRows: Record<string, string>[] = [];
+let sbTopschuttersRows: Record<string, string>[] = [];
 
 let supabaseReeksen: ReeksItem[] = [];
 let supabasePloegen: PloegItem[] = [];
@@ -67,6 +69,88 @@ try {
         ...ALLE_13_REEKSEN,
       ])
     );
+
+    const sbSpelers = Array.isArray((sbData as Record<string, unknown>).spelers)
+      ? ((sbData as Record<string, unknown>).spelers as Record<string, unknown>[])
+      : [];
+    const sbClubs = Array.isArray((sbData as Record<string, unknown>).clubs)
+      ? ((sbData as Record<string, unknown>).clubs as Record<string, unknown>[])
+      : [];
+
+    if (sbSpelers.length > 0) {
+      const clubById = new Map<string, Record<string, unknown>>(
+        sbClubs.map((c) => [String(c.id ?? ""), c])
+      );
+      const ploegenByClubId = new Map<string, PloegItem[]>();
+      for (const p of supabasePloegen) {
+        const cid = String((p as unknown as Record<string, unknown>).club_id ?? "");
+        if (!cid) continue;
+        if (!ploegenByClubId.has(cid)) ploegenByClubId.set(cid, []);
+        ploegenByClubId.get(cid)!.push(p);
+      }
+      const reeksNaamById = new Map<string, string>(
+        supabaseReeksen.map((r) => [String(r.id), String(r.naam || "")])
+      );
+
+      for (const sp of sbSpelers) {
+        const voornaam = String(sp.voornaam ?? "").trim();
+        const achternaam = String(sp.achternaam ?? "").trim();
+        const spelerNaam = `${voornaam} ${achternaam}`.trim() || String(sp.naam ?? "").trim();
+        if (!spelerNaam) continue;
+
+        const cid = String(sp.club_id ?? "");
+        const club = clubById.get(cid);
+        const clubPloegen = ploegenByClubId.get(cid) ?? [];
+        const spReeks = String(sp.reeks_naam ?? "").trim();
+
+        const gekoppeldePloeg =
+          clubPloegen.find(
+            (p) =>
+              reeksNaamById.get(String(p.reeks_id))?.trim().toLowerCase() ===
+              spReeks.toLowerCase()
+          ) ?? clubPloegen[0];
+
+        const ploegNaam = normalizeTeamServer(
+          String(gekoppeldePloeg?.naam ?? club?.naam ?? sp.ploeg ?? "").trim()
+        );
+        const reeksNaam =
+          spReeks ||
+          String(
+            reeksNaamById.get(String(gekoppeldePloeg?.reeks_id ?? "")) ?? sp.reeks ?? ""
+          ).trim();
+
+        if (!ploegNaam) continue;
+
+        const goals = Number(sp.goals ?? sp.doelpunten ?? 0);
+        const geel = Number(sp.geel ?? 0);
+        const rood = Number(sp.rood ?? 0);
+        const laatsteGeel = String(sp.laatste_gele_kaart ?? sp["laatste gele kaart"] ?? "").trim();
+
+        if (Number.isFinite(goals) && goals > 0) {
+          sbTopschuttersRows.push({
+            reeks: reeksNaam,
+            speler: spelerNaam,
+            ploeg: ploegNaam,
+            goals: String(goals),
+          });
+        }
+
+        if (
+          (Number.isFinite(geel) && geel > 0) ||
+          (Number.isFinite(rood) && rood > 0) ||
+          laatsteGeel !== ""
+        ) {
+          sbKaartenRows.push({
+            reeks: reeksNaam,
+            speler: spelerNaam,
+            ploeg: ploegNaam,
+            geel: String(Number.isFinite(geel) ? geel : 0),
+            rood: String(Number.isFinite(rood) ? rood : 0),
+            "laatste gele kaart": laatsteGeel,
+          });
+        }
+      }
+    }
   }
 } catch {
   // Fallback naar sheets indien nodig
@@ -91,6 +175,11 @@ try {
       "De gegevens uit het spreadsheet konden niet worden geladen. Controleer de verbinding of probeer later opnieuw.";
   }
 }
+
+const effectieveKaartenRows =
+  kaartenRowsAll.length > 0 ? kaartenRowsAll : sbKaartenRows;
+const effectieveTopschuttersRows =
+  topschuttersRowsAll.length > 0 ? topschuttersRowsAll : sbTopschuttersRows;
 
 const urlParamReeks =
   Astro.url.searchParams.get("reeks") ||
@@ -256,7 +345,7 @@ if (actueleReeksId) {
   }
 }
 
-const gekozenKaarten = filterByReeks(kaartenRowsAll, startReeksLabel, "kaarten");
+const gekozenKaarten = filterByReeks(effectieveKaartenRows, startReeksLabel, "kaarten");
 const uniekePloegenKaartenMap = new Map<string, string>();
 for (const rauw of [
   ...standenInReeks.map((p) => p.ploeg),
@@ -303,7 +392,9 @@ const kaartenPerPloegGroepen = Array.from(uniekePloegenKaartenMap.values())
     };
   });
 
-const gekozenTopschutters = [...filterByReeks(topschuttersRowsAll, startReeksLabel, "topschutters")].sort(
+const gekozenTopschutters = [
+  ...filterByReeks(effectieveTopschuttersRows, startReeksLabel, "topschutters"),
+].sort(
   (a, b) =>
     toNumber(pickField(b, ["goals", "doelpunten", "treffers", "aantal"], "0"), 0) -
     toNumber(pickField(a, ["goals", "doelpunten", "treffers", "aantal"], "0"), 0)
@@ -903,6 +994,32 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
       font-weight: 800;
     }
 
+    .kaart-status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.24rem;
+      margin-left: 0.4rem;
+      padding: 0.14rem 0.48rem;
+      border-radius: 999px;
+      font-size: 0.7rem;
+      font-weight: 800;
+      line-height: 1.2;
+      vertical-align: middle;
+      white-space: nowrap;
+    }
+
+    .kaart-status-badge.is-scherp {
+      background: rgba(245, 158, 11, 0.18);
+      color: #fde68a;
+      border: 1px solid rgba(245, 158, 11, 0.45);
+    }
+
+    .kaart-status-badge.is-geschorst {
+      background: rgba(239, 68, 68, 0.2);
+      color: #fecaca;
+      border: 1px solid rgba(239, 68, 68, 0.48);
+    }
+
     .datum-neutraal {
       color: var(--text-muted);
       font-size: 0.84rem;
@@ -1375,8 +1492,8 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
       initieleBundel: {
         ploegenRowsAll,
         wedstrijdenRowsAll,
-        kaartenRowsAll,
-        topschuttersRowsAll,
+        kaartenRowsAll: effectieveKaartenRows,
+        topschuttersRowsAll: effectieveTopschuttersRows,
         verrijkteWedstrijden,
       },
     }}
@@ -1653,6 +1770,37 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         return `<strong>${escapeHtml(naam)}</strong>`;
       }
 
+      function getKaartStatusBadgeHtml(geelAantal, laatsteGeelDatum, ploegNaam, wedstrijdenVerrijkt) {
+        const geel = toNumberClient(geelAantal, 0);
+        if (geel <= 0) return "";
+
+        if (geel % 3 === 2) {
+          return `<span class="kaart-status-badge is-scherp" title="Nog 1 gele kaart tot schorsing">⚠️ Op scherp</span>`;
+        }
+
+        if (geel % 3 === 0 && String(laatsteGeelDatum || "").trim()) {
+          const parsed = parseDatumObj(laatsteGeelDatum);
+          if (parsed && Number.isFinite(parsed.ts)) {
+            const ingangTs = parsed.ts + 5 * 24 * 60 * 60 * 1000;
+            const ploegSlug = slugifyClient(ploegNaam);
+            const heeftGespeeldeWedstrijdNaKaart = (wedstrijdenVerrijkt || []).some((w) => {
+              if (!w || !w.gespeeld || w.goalsThuis === null || w.goalsUit === null) return false;
+              const raaktPloeg =
+                slugifyClient(w.thuis) === ploegSlug || slugifyClient(w.uit) === ploegSlug;
+              if (!raaktPloeg) return false;
+              const wTs = parseDatumObj(w.datum)?.ts;
+              return typeof wTs === "number" && Number.isFinite(wTs) && wTs >= ingangTs;
+            });
+
+            if (!heeftGespeeldeWedstrijdNaKaart) {
+              return `<span class="kaart-status-badge is-geschorst" title="Geschorst tot na de eerstvolgende gespeelde wedstrijd van de ploeg">⛔ Geschorst</span>`;
+            }
+          }
+        }
+
+        return "";
+      }
+
       function renderWedstrijdRijHtml(w) {
         const isPlayed = w.gespeeld && w.goalsThuis !== null && w.goalsUit !== null;
         const scoreLabel = isPlayed ? `${w.goalsThuis} - ${w.goalsUit}` : "Nog te spelen";
@@ -1806,7 +1954,7 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
           : `Meer (${extraAantal})`;
       }
 
-      function rebuildPloegKaartenUI(ploegenRows, kaartenRows) {
+      function rebuildPloegKaartenUI(ploegenRows, kaartenRows, wedstrijdenVerrijkt = []) {
         const select = document.querySelector("[data-kaarten-ploeg-select]");
         const lijstenContainer = document.querySelector("[data-kaarten-ploeg-lijsten]");
         if (!select || !lijstenContainer) return;
@@ -1885,7 +2033,7 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
                         ${g.spelers
                           .map(
                             (s) => `<tr>
-                              <td>${renderSpelerLinkHtml(s.speler, g.ploeg)}</td>
+                              <td>${renderSpelerLinkHtml(s.speler, g.ploeg)} ${getKaartStatusBadgeHtml(s.geel, s.laatsteGeel, g.ploeg, wedstrijdenVerrijkt)}</td>
                               <td>${renderGeelBadgeHtml(s.geel)}</td>
                               <td>${renderRoodBadgeHtml(s.rood)}</td>
                               <td>${renderLaatsteGeelHtml(s.laatsteGeel)}</td>
@@ -2515,7 +2663,7 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         updateSpeeldagSectieClient(wedstrijdenVerrijkt, doelReeks);
 
         const actueleKaarten = filterRowsClient(kaartenRowsAll, doelReeks, "kaarten");
-        rebuildPloegKaartenUI(ploegenRows, actueleKaarten);
+        rebuildPloegKaartenUI(ploegenRows, actueleKaarten, wedstrijdenVerrijkt);
 
         const kaartenTabBody = document.querySelector("[data-kaarten-tab-body]");
         if (kaartenTabBody && actueleKaarten.length > 0) {
@@ -2540,9 +2688,15 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
                 ["laatste gele kaart", "laatste geel", "datum laatste gele kaart", "datum geel"],
                 ""
               ).trim();
+              const statusBadge = getKaartStatusBadgeHtml(
+                geelVal,
+                laatsteGeel,
+                ploegNaam,
+                wedstrijdenVerrijkt
+              );
               return `<tr>
                 <td>${idx + 1}</td>
-                <td>${renderSpelerLinkHtml(spelerNaam, ploegNaam)}</td>
+                <td>${renderSpelerLinkHtml(spelerNaam, ploegNaam)} ${statusBadge}</td>
                 <td>${escapeHtml(ploegNaam)}</td>
                 <td>${renderGeelBadgeHtml(escapeHtml(geelVal))}</td>
                 <td>${renderRoodBadgeHtml(escapeHtml(roodVal))}</td>

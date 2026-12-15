@@ -88,6 +88,7 @@ interface ClubPageProps {
   clubTopschutters: { speler: string; goals: number }[];
   clubKaarten: { speler: string; geel: number; rood: number; laatsteGeel: string }[];
   actueleReeksen: string[];
+  heeftSupabaseKaarten: boolean;
 }
 
 function maakGoogleMapsRouteUrl(adres: string, naam: string): string {
@@ -201,6 +202,7 @@ export async function getStaticPaths() {
       .toLowerCase()
       .normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "")
+      .replace(/\b(\d+)(de|ste|e)\b/g, "$1e")
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "");
   }
@@ -663,6 +665,8 @@ export async function getStaticPaths() {
       return false;
     });
 
+    let heeftSupabaseKaarten = false;
+
     if (sbClubSpelers.length > 0) {
       const sbTop = sbClubSpelers
         .map((sp) => {
@@ -697,6 +701,7 @@ export async function getStaticPaths() {
       }
       if (sbCards.length > 0) {
         clubKaarten.splice(0, clubKaarten.length, ...sbCards);
+        heeftSupabaseKaarten = true;
       }
     }
 
@@ -724,6 +729,7 @@ export async function getStaticPaths() {
       clubTopschutters,
       clubKaarten,
       actueleReeksen,
+      heeftSupabaseKaarten,
     };
 
     return {
@@ -774,6 +780,7 @@ const {
   clubTopschutters,
   clubKaarten,
   actueleReeksen,
+  heeftSupabaseKaarten,
 } = Astro.props as ClubPageProps;
 
 const routeUrl = maakGoogleMapsRouteUrl(clubAdres, clubNaam);
@@ -1016,14 +1023,6 @@ const kaartenPubCsvUrl =
       font-size: 0.8rem;
       font-weight: 800;
       cursor: help;
-    }
-
-    .vorm-badge--sm {
-      width: 22px;
-      height: 22px;
-      border-radius: 6px;
-      font-size: 0.7rem;
-      cursor: default;
     }
 
     .vorm-W {
@@ -1680,6 +1679,7 @@ const kaartenPubCsvUrl =
       clubLng,
       heeftLocatieData,
       kaartenPubCsvUrl,
+      heeftSupabaseKaarten,
     }}
   >
     (function () {
@@ -1781,7 +1781,7 @@ const kaartenPubCsvUrl =
       }
 
       async function verversClubKaartenLive() {
-        if (!kaartenPubCsvUrl || !clubSlug) return;
+        if (heeftSupabaseKaarten || !kaartenPubCsvUrl || !clubSlug) return;
         const countEl = document.querySelector("[data-club-kaarten-count]");
         const containerEl = document.querySelector("[data-club-kaarten-container]");
         if (!containerEl) return;

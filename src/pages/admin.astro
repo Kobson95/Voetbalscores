@@ -66,6 +66,11 @@
         <!-- TAB 1: UITSLAGEN (ZATERDAG / ZONDAG / MAANDAG)                  -->
         <!-- =============================================================== -->
         <section id="tab-uitslagen" class="tab-panel active">
+          <div class="tab1-publish-bar">
+            <button type="button" id="publish-btn-tab1" class="btn btn-emerald" title="Start een nieuwe website-build">
+              🚀 Publiceer
+            </button>
+          </div>
           <!-- VOORTGANGSBALK -->
           <div class="card progress-card">
             <div class="progress-head">
@@ -727,6 +732,98 @@
         return "overig";
       }
 
+      function parseKaartDatumNaarDate(rawDatum) {
+        const s = schoonTekst(rawDatum || "");
+        if (!s) return null;
+
+        const iso = parseDatumNaarIso(s);
+        if (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+          const [y, m, d] = iso.split("-").map(Number);
+          return new Date(y, m - 1, d);
+        }
+
+        const maanden = {
+          jan: 0, januari: 0,
+          feb: 1, februari: 1,
+          mrt: 2, maart: 2, mar: 2,
+          apr: 3, april: 3,
+          mei: 4, may: 4,
+          jun: 5, juni: 5,
+          jul: 6, juli: 6,
+          aug: 7, augustus: 7,
+          sep: 8, sept: 8, september: 8,
+          okt: 9, oktober: 9, oct: 9,
+          nov: 10, november: 10,
+          dec: 11, december: 11,
+        };
+
+        const m = s.toLowerCase().match(/^(\d{1,2})[\s\-/]+([a-z]+)(?:[\s\-/]+(\d{2,4}))?$/);
+        if (!m) return null;
+
+        const dag = parseInt(m[1], 10);
+        const maandIdx = maanden[m[2]];
+        if (maandIdx === undefined || dag < 1 || dag > 31) return null;
+
+        const nu = new Date();
+        let jaar = m[3] ? parseInt(m[3], 10) : nu.getFullYear();
+        if (jaar < 100) jaar += 2000;
+
+        if (!m[3] && nu.getMonth() <= 4 && maandIdx >= 7) {
+          jaar -= 1;
+        }
+
+        return new Date(jaar, maandIdx, dag);
+      }
+
+      function isWedstrijdEffectiefGespeeld(w) {
+        if (!w) return false;
+        if (w.status === "uitgesteld" || w.status === "gepland") return false;
+        if (w.status === "forfait_thuis" || w.status === "forfait_uit") return true;
+        return (
+          w.thuis_score !== null &&
+          w.thuis_score !== undefined &&
+          w.uit_score !== null &&
+          w.uit_score !== undefined
+        );
+      }
+
+      function getKaartStatusBadge(speler) {
+        const geel = Number(speler?.geel || 0);
+        if (geel <= 0) return "";
+
+        if (geel % 3 === 2) {
+          return `<span class="status-tag tag-warn">⚠️ Op scherp</span>`;
+        }
+
+        if (geel % 3 === 0 && speler?.laatste_gele_kaart) {
+          const kaartDt = parseKaartDatumNaarDate(speler.laatste_gele_kaart);
+          if (kaartDt) {
+            const ingangMs = kaartDt.getTime() + 5 * 24 * 60 * 60 * 1000;
+            const clubPloegIds = new Set(
+              state.ploegen
+                .filter((p) => speler.club_id && p.club_id === speler.club_id)
+                .map((p) => p.id)
+            );
+
+            const gespeeldeMatchNaKaart = state.wedstrijden.some((w) => {
+              if (!isWedstrijdEffectiefGespeeld(w)) return false;
+              if (!clubPloegIds.has(w.thuis_ploeg_id) && !clubPloegIds.has(w.uit_ploeg_id)) return false;
+              const wIso = parseDatumNaarIso(w.datum || "");
+              if (!wIso) return false;
+              const [y, m, d] = wIso.split("-").map(Number);
+              const wMs = new Date(y, m - 1, d).getTime();
+              return wMs >= ingangMs;
+            });
+
+            if (!gespeeldeMatchNaKaart) {
+              return `<span class="status-tag tag-err">⛔ Geschorst</span>`;
+            }
+          }
+        }
+
+        return "";
+      }
+
       function reeksVolgordeIndex(naam) {
         const n = normNaam(naam);
         const orde = [
@@ -1208,58 +1305,108 @@
       // WEDSTRIJD SCORE & STATUS OPSLAAN IN SUPABASE
       // =========================================================================
       async function slaWedstrijdUpdateOp(matchId, thuisScore, uitScore, gewensteStatus) {
-        if (!supabase) return;
+        if (!supabase || !matchId) return;
         const indEl = document.getElementById(`save-ind-${matchId}`);
         if (indEl) indEl.innerHTML = `<span class="status-tag tag-saving">Opslaan...</span>`;
 
+        const schoneThuis =
+          thuisScore === null || thuisScore === undefined || thuisScore === "" ? null : Number(thuisScore);
+        const schoneUit =
+          uitScore === null || uitScore === undefined || uitScore === "" ? null : Number(uitScore);
+
         const payload = {
-          thuis_score: thuisScore,
-          uit_score: uitScore,
-          status: gewensteStatus,
+          thuis_score: schoneThuis,
+          uit_score: schoneUit,
+          status: gewensteStatus || null,
         };
 
-        let { error } = await supabase.from("wedstrijden").update(payload).eq("id", matchId);
+        let res = await supabase
+          .from("wedstrijden")
+          .update(payload)
+          .eq("id", matchId)
+          .select("id, thuis_score, uit_score, status")
+          .maybeSingle();
 
-        // Fallback mocht een check-constraint 'gespeeld' i.p.v. 'afgelopen' verwachten
-        if (error && gewensteStatus === "afgelopen") {
-          const retry = await supabase
+        // Fallback als een check-constraint 'gespeeld' verwacht i.p.v. 'afgelopen'
+        if (res.error && gewensteStatus === "afgelopen") {
+          res = await supabase
             .from("wedstrijden")
             .update({ ...payload, status: "gespeeld" })
-            .eq("id", matchId);
-          error = retry.error;
-          if (!error) gewensteStatus = "gespeeld";
+            .eq("id", matchId)
+            .select("id, thuis_score, uit_score, status")
+            .maybeSingle();
         }
 
-        if (error) {
+        // Fallback als een check-constraint de gekozen statusnaam afwijst
+        if (res.error && gewensteStatus) {
+          res = await supabase
+            .from("wedstrijden")
+            .update({ ...payload, status: null })
+            .eq("id", matchId)
+            .select("id, thuis_score, uit_score, status")
+            .maybeSingle();
+        }
+
+        if (res.error) {
           if (indEl) indEl.innerHTML = `<span class="status-tag tag-err">Fout!</span>`;
-          toonToast(`Opslaan mislukt: ${error.message}`, "error");
+          toonToast(`Opslaan mislukt: ${res.error.message}`, "error");
           return;
         }
 
-        // Werk lokale state bij zonder hele pagina te herladen
-        const idx = state.wedstrijden.findIndex((w) => w.id === matchId);
+        const opgeslagen = res.data || payload;
+        const idx = state.wedstrijden.findIndex((w) => String(w.id) === String(matchId));
         if (idx !== -1) {
-          state.wedstrijden[idx].thuis_score = thuisScore;
-          state.wedstrijden[idx].uit_score = uitScore;
-          state.wedstrijden[idx].status = gewensteStatus;
+          state.wedstrijden[idx].thuis_score = opgeslagen.thuis_score ?? null;
+          state.wedstrijden[idx].uit_score = opgeslagen.uit_score ?? null;
+          state.wedstrijden[idx].status = opgeslagen.status ?? null;
         }
 
         if (indEl) {
-          if (gewensteStatus === "uitgesteld") {
+          const st = opgeslagen.status;
+          if (st === "uitgesteld") {
             indEl.innerHTML = `<span class="status-tag tag-warn">Uitgesteld</span>`;
-          } else if (gewensteStatus === "forfait_thuis") {
+          } else if (st === "forfait_thuis") {
             indEl.innerHTML = `<span class="status-tag tag-info">Forfait 5-0</span>`;
-          } else if (gewensteStatus === "forfait_uit") {
+          } else if (st === "forfait_uit") {
             indEl.innerHTML = `<span class="status-tag tag-info">Forfait 0-5</span>`;
-          } else if (thuisScore !== null && uitScore !== null) {
+          } else if (opgeslagen.thuis_score !== null && opgeslagen.uit_score !== null) {
             indEl.innerHTML = `<span class="status-tag tag-ok">Opgeslagen ✓</span>`;
           } else {
             indEl.innerHTML = "";
           }
         }
 
+        toonToast(
+          opgeslagen.status === "uitgesteld"
+            ? "Wedstrijd op uitgesteld gezet ✓"
+            : opgeslagen.status === "forfait_thuis" || opgeslagen.status === "forfait_uit"
+              ? "Forfait opgeslagen ✓"
+              : "Wedstrijd opgeslagen ✓"
+        );
+
         // Werk voortgangsbalk bij
         updateVoortgangAlleen();
+      }
+
+      async function slaHandmatigeKaartDatumOp(spelerId, rawDatum, matchId, side) {
+        if (!supabase || !spelerId) return;
+        const spIdx = state.spelers.findIndex((s) => String(s.id) === String(spelerId));
+        if (spIdx === -1) return;
+
+        const waarde = schoonTekst(rawDatum || "") || null;
+        const { error } = await supabase
+          .from("spelers")
+          .update({ laatste_gele_kaart: waarde })
+          .eq("id", spelerId);
+
+        if (error) {
+          toonToast(`Datum opslaan mislukt: ${error.message}`, "error");
+          return;
+        }
+
+        state.spelers[spIdx].laatste_gele_kaart = waarde;
+        toonToast("Laatste gele kaart bijgewerkt ✓");
+        renderEventsDrawer(matchId, side);
       }
 
       function updateVoortgangAlleen() {
@@ -1403,12 +1550,31 @@
                       (sp) => `
                   <div class="speler-event-row">
                     <div class="speler-info">
-                      <span class="speler-naam">${escapeHtml(sp.voornaam)} ${escapeHtml(sp.achternaam)}</span>
+                      <span class="speler-naam">
+                        ${escapeHtml(sp.voornaam)} ${escapeHtml(sp.achternaam)}
+                        ${getKaartStatusBadge(sp)}
+                      </span>
                       <span class="speler-stats">
                         ⚽ ${Number(sp.goals || 0)} &nbsp;•&nbsp; 🟨 ${Number(sp.geel || 0)} &nbsp;•&nbsp; 🟥 ${Number(
                         sp.rood || 0
-                      )}${sp.laatste_gele_kaart ? ` (${escapeHtml(sp.laatste_gele_kaart)})` : ""}
+                      )}
                       </span>
+                    </div>
+                    <div class="speler-date-edit">
+                      <input
+                        type="text"
+                        class="kaart-datum-input"
+                        value="${escapeHtml(sp.laatste_gele_kaart || "")}"
+                        placeholder="bv. 12-dec"
+                        aria-label="Laatste gele kaart voor ${escapeHtml(sp.voornaam)} ${escapeHtml(sp.achternaam)}"
+                      />
+                      <button
+                        type="button"
+                        class="btn btn-sm btn-ghost btn-save-kaart-datum"
+                        data-speler-id="${escapeHtml(sp.id)}"
+                        data-match-id="${escapeHtml(matchId)}"
+                        data-side="${escapeHtml(actieveKant)}"
+                      >Datum</button>
                     </div>
                     <div class="speler-btns">
                       <button
@@ -2350,7 +2516,9 @@
         }
 
         const pubBtn = document.getElementById("publish-btn");
+        const pubBtnTab1 = document.getElementById("publish-btn-tab1");
         if (pubBtn) pubBtn.disabled = true;
+        if (pubBtnTab1) pubBtnTab1.disabled = true;
         toonToast("Website-build wordt gestart...", "info");
 
         try {
@@ -2363,6 +2531,7 @@
           zetMelding("deploy-hook-status", `Fout: ${err?.message || err}`, "error");
         } finally {
           if (pubBtn) pubBtn.disabled = false;
+          if (pubBtnTab1) pubBtnTab1.disabled = false;
         }
       }
 
@@ -2441,6 +2610,7 @@
           if (supabase) await supabase.auth.signOut();
         });
         document.getElementById("publish-btn")?.addEventListener("click", triggerVercelDeploy);
+        document.getElementById("publish-btn-tab1")?.addEventListener("click", triggerVercelDeploy);
         document.getElementById("refresh-all-btn")?.addEventListener("click", () => laadAlleData(true));
 
         // Deploy hook opslaan / testen
@@ -2607,6 +2777,20 @@
               evtBtn.dataset.ploegId,
               evtBtn.dataset.evt,
               evtBtn.dataset.side
+            );
+            return;
+          }
+
+          // Handmatige datum laatste gele kaart opslaan
+          const saveDatumBtn = e.target.closest(".btn-save-kaart-datum");
+          if (saveDatumBtn) {
+            const rij = saveDatumBtn.closest(".speler-event-row");
+            const inp = rij?.querySelector(".kaart-datum-input");
+            await slaHandmatigeKaartDatumOp(
+              saveDatumBtn.dataset.spelerId,
+              inp?.value || "",
+              saveDatumBtn.dataset.matchId,
+              saveDatumBtn.dataset.side
             );
             return;
           }
@@ -3435,6 +3619,26 @@
       .speler-stats {
         font-size: 0.76rem;
         color: var(--muted);
+      }
+
+      .tab1-publish-bar {
+        display: flex;
+        justify-content: flex-end;
+        margin-bottom: 0.7rem;
+      }
+
+      .speler-date-edit {
+        display: flex;
+        align-items: center;
+        gap: 0.3rem;
+        flex-shrink: 0;
+      }
+
+      .kaart-datum-input {
+        width: 92px !important;
+        padding: 0.34rem 0.45rem !important;
+        font-size: 13px !important;
+        min-height: 34px;
       }
 
       .speler-btns {

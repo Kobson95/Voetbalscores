@@ -3,9 +3,12 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
 import { loadVoetbalscoresData, type ReeksNaam } from "../../lib/sheets";
 import { maakReeksUrl } from "../../lib/reeks-routing";
 import {
+  bepaalHuidigSeizoen,
+  berekenAandeelPloegGoalsPct,
   bouwAlleSpelersProfielen,
   maakClubSlug,
   maakSpelerUrl,
+  normaliseerSlug,
   type SpelerProfiel,
 } from "../../lib/spelers";
 import { supabase, hasSupabaseConfig } from "../../lib/supabase";
@@ -42,17 +45,8 @@ interface SupabaseSpelerRij {
 }
 
 export async function getStaticPaths() {
-  function slugifyLocal(waarde: string): string {
-    return String(waarde || "")
-      .toLowerCase()
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "");
-  }
-
   function basisClubSleutel(naam: string): string {
-    return slugifyLocal(String(naam || "").replace(/\s+[a-z]$/i, "").trim());
+    return normaliseerSlug(String(naam || "").replace(/\s+[a-z]$/i, "").trim());
   }
 
   function maakInitialenLocal(naam: string): string {
@@ -65,6 +59,11 @@ export async function getStaticPaths() {
     return `${delen[0][0] || ""}${delen[delen.length - 1][0] || ""}`.toUpperCase();
   }
 
+  function hasValue(waarde: unknown): boolean {
+    if (waarde === null || waarde === undefined) return false;
+    return String(waarde).trim() !== "";
+  }
+
   function toIntLocal(waarde: unknown): number {
     if (typeof waarde === "number" && Number.isFinite(waarde)) {
       return Math.round(waarde);
@@ -75,8 +74,15 @@ export async function getStaticPaths() {
     return Number.isFinite(num) ? Math.round(num) : 0;
   }
 
+  const huidigSeizoenLabel = bepaalHuidigSeizoen();
   const data = await loadVoetbalscoresData();
-  const basisProfielen = bouwAlleSpelersProfielen(data);
+  const basisProfielen = bouwAlleSpelersProfielen({
+    ploegen: data.ploegen,
+    topschutters: data.topschutters,
+    kaarten: data.kaarten,
+    historiek: (data as { historiek?: Record<string, string>[] }).historiek ?? [],
+    huidigSeizoen: huidigSeizoenLabel,
+  });
 
   const clubsById = new Map<string, SupabaseClubRij>();
   const clubsByKey = new Map<string, SupabaseClubRij>();
@@ -88,12 +94,17 @@ export async function getStaticPaths() {
       if (Array.isArray(sbClubsData)) {
         for (const c of sbClubsData as SupabaseClubRij[]) {
           if (c.id) clubsById.set(String(c.id), c);
-          const k1 = slugifyLocal(c.slug || "");
-          const k2 = slugifyLocal(c.naam || "");
+          const k1 = normaliseerSlug(c.slug || "");
+          const k2 = normaliseerSlug(c.naam || "");
           const k3 = basisClubSleutel(c.naam || "");
+          const stam =
+            c.stamnummer !== null && c.stamnummer !== undefined
+              ? `stam-${normaliseerSlug(String(c.stamnummer))}`
+              : "";
           if (k1 && !clubsByKey.has(k1)) clubsByKey.set(k1, c);
           if (k2 && !clubsByKey.has(k2)) clubsByKey.set(k2, c);
           if (k3 && !clubsByKey.has(k3)) clubsByKey.set(k3, c);
+          if (stam && !clubsByKey.has(stam)) clubsByKey.set(stam, c);
         }
       }
 
@@ -109,13 +120,13 @@ export async function getStaticPaths() {
   const profielenMap = new Map<string, SpelerProfiel>();
   for (const p of basisProfielen) {
     if (p.slug) {
-      profielenMap.set(p.slug, { ...p });
+      profielenMap.set(p.slug, {
+        ...p,
+        seizoenen: Array.isArray(p.seizoenen) ? p.seizoenen.map((s) => ({ ...s })) : [],
+        ploegmaats: Array.isArray(p.ploegmaats) ? p.ploegmaats.map((m) => ({ ...m })) : [],
+      });
     }
   }
-
-  const huidigSeizoenLabel = String(
-    basisProfielen[0]?.seizoen || `${new Date().getFullYear() - 1}-${new Date().getFullYear()}`
-  );
 
   for (const sp of sbSpelers) {
     const naam =
@@ -129,11 +140,16 @@ export async function getStaticPaths() {
       String(gekoppeldeClub?.naam || "").trim() ||
       "Onbekende ploeg";
     const reeksNaam = String(sp.reeks_naam || "").trim();
-    const goals = toIntLocal(sp.goals ?? sp.doelpunten ?? 0);
-    const geel = toIntLocal(sp.geel ?? 0);
-    const rood = toIntLocal(sp.rood ?? 0);
 
-    const berekendeSlug = slugifyLocal(
+    const goalsAanwezig = hasValue(sp.goals ?? sp.doelpunten);
+    const geelAanwezig = hasValue(sp.geel);
+    const roodAanwezig = hasValue(sp.rood);
+
+    const goals = goalsAanwezig ? toIntLocal(sp.goals ?? sp.doelpunten) : 0;
+    const geel = geelAanwezig ? toIntLocal(sp.geel) : 0;
+    const rood = roodAanwezig ? toIntLocal(sp.rood) : 0;
+
+    const berekendeSlug = normaliseerSlug(
       String(sp.slug || "").trim() ||
         maakSpelerUrl(naam, ploegNaam).replace(/^\/spelers\//, "")
     );
@@ -141,13 +157,56 @@ export async function getStaticPaths() {
 
     const bestaand = profielenMap.get(berekendeSlug);
     if (bestaand) {
+      const nieuweGoals = goalsAanwezig ? goals : bestaand.goals;
+      const nieuweGeel = geelAanwezig ? geel : bestaand.geel;
+      const nieuweRood = roodAanwezig ? rood : bestaand.rood;
+      const nieuwePloeg = String(sp.ploeg_naam || "").trim() || bestaand.ploeg;
+      const nieuweReeks = reeksNaam || bestaand.reeks;
+      const doelSeizoen = bestaand.seizoen || huidigSeizoenLabel;
+
+      const bijgewerkteSeizoenen = [...bestaand.seizoenen];
+      const seizoenIdx = bijgewerkteSeizoenen.findIndex(
+        (s) => String(s.seizoen) === String(doelSeizoen)
+      );
+      if (seizoenIdx >= 0) {
+        bijgewerkteSeizoenen[seizoenIdx] = {
+          ...bijgewerkteSeizoenen[seizoenIdx],
+          ploeg: nieuwePloeg,
+          reeks: nieuweReeks,
+          goals: nieuweGoals,
+          geel: nieuweGeel,
+          rood: nieuweRood,
+        };
+      } else {
+        bijgewerkteSeizoenen.push({
+          seizoen: doelSeizoen,
+          ploeg: nieuwePloeg,
+          reeks: nieuweReeks,
+          goals: nieuweGoals,
+          geel: nieuweGeel,
+          rood: nieuweRood,
+        });
+      }
+
+      const herberekendAandeel = berekenAandeelPloegGoalsPct(
+        nieuweGoals,
+        bestaand.ploegGoalsVoor
+      );
+
       profielenMap.set(berekendeSlug, {
         ...bestaand,
-        ploeg: bestaand.ploeg || ploegNaam,
-        reeks: bestaand.reeks || reeksNaam,
-        goals: goals > 0 ? goals : bestaand.goals,
-        geel: geel > 0 ? geel : bestaand.geel,
-        rood: rood > 0 ? rood : bestaand.rood,
+        ploeg: nieuwePloeg,
+        reeks: nieuweReeks,
+        goals: nieuweGoals,
+        geel: nieuweGeel,
+        rood: nieuweRood,
+        aandeelPloegGoalsPct:
+          herberekendAandeel !== null
+            ? herberekendAandeel
+            : nieuweGoals === 0
+              ? null
+              : bestaand.aandeelPloegGoalsPct,
+        seizoenen: bijgewerkteSeizoenen,
       });
     } else {
       profielenMap.set(berekendeSlug, {
@@ -183,12 +242,14 @@ export async function getStaticPaths() {
   return alleProfielen.map((speler) => {
     const clubSlugStandaard = maakClubSlug(speler.ploeg);
     const clubMatch =
-      clubsByKey.get(slugifyLocal(clubSlugStandaard)) ??
-      clubsByKey.get(slugifyLocal(speler.ploeg)) ??
+      clubsByKey.get(normaliseerSlug(clubSlugStandaard)) ??
+      clubsByKey.get(normaliseerSlug(speler.ploeg)) ??
       clubsByKey.get(basisClubSleutel(speler.ploeg)) ??
       null;
 
-    const resolvedClubSlug = slugifyLocal(clubMatch?.slug || clubMatch?.naam || clubSlugStandaard);
+    const resolvedClubSlug = normaliseerSlug(
+      clubMatch?.slug || clubMatch?.naam || clubSlugStandaard
+    );
     const stamnummer =
       clubMatch?.stamnummer !== null && clubMatch?.stamnummer !== undefined
         ? String(clubMatch.stamnummer).trim()
@@ -273,9 +334,11 @@ const totalen = gesorteerdeSeizoenen.reduce(
                 {speler.reeks}
               </a>
             )}
-            <span class="speler-pill speler-pill--seizoen">
-              Seizoen {speler.seizoen}
-            </span>
+            {speler.seizoen && (
+              <span class="speler-pill speler-pill--seizoen">
+                Seizoen {speler.seizoen}
+              </span>
+            )}
             {clubStamnummer && (
               <span class="speler-pill speler-pill--seizoen">
                 Stamnummer {clubStamnummer}
@@ -527,21 +590,18 @@ const totalen = gesorteerdeSeizoenen.reduce(
           const ctx = canvas.getContext("2d");
           if (!ctx) return null;
 
-          // Achtergrond
           const bgGrad = ctx.createLinearGradient(0, 0, width, height);
           bgGrad.addColorStop(0, "#070b14");
           bgGrad.addColorStop(1, "#0f172a");
           ctx.fillStyle = bgGrad;
           ctx.fillRect(0, 0, width, height);
 
-          // Subtiele groene gloed bovenaan
           const glow = ctx.createRadialGradient(540, 180, 40, 540, 180, 520);
           glow.addColorStop(0, "rgba(34, 197, 94, 0.22)");
           glow.addColorStop(1, "rgba(34, 197, 94, 0)");
           ctx.fillStyle = glow;
           ctx.fillRect(0, 0, width, 750);
 
-          // Hoofdkader
           roundRect(ctx, 56, 56, width - 112, height - 112, 36);
           ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
           ctx.fill();
@@ -549,13 +609,13 @@ const totalen = gesorteerdeSeizoenen.reduce(
           ctx.strokeStyle = "rgba(34, 197, 94, 0.35)";
           ctx.stroke();
 
-          // Bovenste label
-          ctx.fillStyle = "#86efac";
-          ctx.font = "700 28px system-ui, -apple-system, sans-serif";
-          ctx.textAlign = "center";
-          ctx.fillText(`SEIZOEN ${String(kaartData.seizoen || "").toUpperCase()}`, 540, 145);
+          if (kaartData.seizoen) {
+            ctx.fillStyle = "#86efac";
+            ctx.font = "700 28px system-ui, -apple-system, sans-serif";
+            ctx.textAlign = "center";
+            ctx.fillText(`SEIZOEN ${String(kaartData.seizoen).toUpperCase()}`, 540, 145);
+          }
 
-          // Avatar cirkel met initialen
           ctx.beginPath();
           ctx.arc(540, 290, 92, 0, Math.PI * 2);
           ctx.fillStyle = "rgba(34, 197, 94, 0.16)";
@@ -571,13 +631,11 @@ const totalen = gesorteerdeSeizoenen.reduce(
           ctx.fillText(String(kaartData.initialen || ""), 540, 294);
           ctx.textBaseline = "alphabetic";
 
-          // Spelersnaam (met dynamisch passend lettertype)
           const naamTekst = String(kaartData.naam || "");
           pasFontAan(ctx, naamTekst, 880, 62, 800, 34);
           ctx.fillStyle = "#f8fafc";
           ctx.fillText(naamTekst, 540, 470, 880);
 
-          // Ploeg & Reeks
           const ploegTekst = String(kaartData.ploeg || "");
           pasFontAan(ctx, ploegTekst, 880, 38, 700, 24);
           ctx.fillStyle = "#4ade80";
@@ -590,7 +648,6 @@ const totalen = gesorteerdeSeizoenen.reduce(
             ctx.fillText(reeksTekst, 540, 588, 880);
           }
 
-          // 3 Stat-kaarten
           const stats = [
             { label: "GOALS", waarde: String(kaartData.goals ?? 0), kleur: "#4ade80" },
             { label: "GEEL", waarde: String(kaartData.geel ?? 0), kleur: "#facc15" },
@@ -621,7 +678,6 @@ const totalen = gesorteerdeSeizoenen.reduce(
             ctx.fillText(st.waarde, x + boxW / 2, boxY + 165);
           });
 
-          // Extra contextregel indien beschikbaar
           let footerBaseY = 1040;
           if (extraRegels.length > 0) {
             roundRect(ctx, 110, 940, 860, 110, 22);
@@ -638,7 +694,6 @@ const totalen = gesorteerdeSeizoenen.reduce(
             footerBaseY = 1145;
           }
 
-          // Footer branding
           ctx.fillStyle = "#94a3b8";
           ctx.font = "600 28px system-ui, -apple-system, sans-serif";
           ctx.fillText("Provinciaal voetbal Antwerpen", 540, footerBaseY);
