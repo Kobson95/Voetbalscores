@@ -1,16 +1,173 @@
 ---
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import { loadVoetbalscoresData, type ReeksNaam } from "../../lib/sheets";
-import { maakReeksUrl } from "../../lib/reeks-routing";
+import { ALLE_13_REEKSEN, maakReeksUrl } from "../../lib/reeks-routing";
 import {
   bouwAlleSpelersProfielen,
   maakClubSlug,
+  maakSpelerSlug,
   type SpelerProfiel,
 } from "../../lib/spelers";
+import {
+  laadSupabaseBasisData,
+  berekenStandVoorReeks,
+  type ReeksItem,
+  type PloegItem,
+  type WedstrijdRauw,
+  type SpelerRauw,
+} from "../../lib/supabase-data";
 
 interface Props {
   speler: SpelerProfiel;
-  reeksen: readonly ReeksNaam[];
+  reeksen: readonly string[];
+}
+
+function maakInitialen(naam: string): string {
+  const delen = String(naam || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (delen.length === 0) return "SP";
+  if (delen.length === 1) return delen[0].slice(0, 2).toUpperCase();
+  return `${delen[0][0] || ""}${delen[delen.length - 1][0] || ""}`.toUpperCase() || "SP";
+}
+
+function bouwSpelersProfielenUitSupabase(
+  reeksen: ReeksItem[],
+  ploegen: PloegItem[],
+  wedstrijden: WedstrijdRauw[],
+  spelers: SpelerRauw[]
+): SpelerProfiel[] {
+  const reeksMap = new Map<string, ReeksItem>();
+  for (const r of reeksen) {
+    reeksMap.set(r.id, r);
+  }
+
+  const ploegMap = new Map<string, PloegItem>();
+  for (const p of ploegen) {
+    ploegMap.set(p.id, p);
+  }
+
+  const standPerReeksId = new Map<string, ReturnType<typeof berekenStandVoorReeks>>();
+  for (const r of reeksen) {
+    standPerReeksId.set(r.id, berekenStandVoorReeks(r.id, ploegen, wedstrijden));
+  }
+
+  const ploegGoalsMap = new Map<string, number>();
+  for (const [, standLijst] of standPerReeksId.entries()) {
+    for (const rij of standLijst) {
+      ploegGoalsMap.set(rij.ploegNaam.toLowerCase().trim(), Number(rij.dv || 0));
+    }
+  }
+
+  const eersteSeizoen = reeksen.find((r) => Boolean(r.seizoen_id))?.seizoen_id;
+  const seizoenLabel = eersteSeizoen ? "2026-2027" : "Huidig seizoen";
+
+  const basisLijst = spelers
+    .map((sp) => {
+      const volledigeNaam = [sp.voornaam, sp.achternaam]
+        .map((v) => String(v || "").trim())
+        .filter(Boolean)
+        .join(" ")
+        .trim();
+      if (!volledigeNaam) return null;
+
+      let ploegNaam = String(sp.ploeg_naam || "").trim();
+      let reeksNaam = String(sp.reeks_naam || "").trim();
+
+      if (!ploegNaam && sp.club_id) {
+        const gekoppeldePloeg = ploegen.find((p) => p.club_id === sp.club_id);
+        if (gekoppeldePloeg) {
+          ploegNaam = String(gekoppeldePloeg.naam || "").trim();
+          if (!reeksNaam && gekoppeldePloeg.reeks_id) {
+            reeksNaam = String(reeksMap.get(gekoppeldePloeg.reeks_id)?.naam || "").trim();
+          }
+        }
+      }
+
+      if (!ploegNaam) {
+        ploegNaam = "Onbekende club";
+      }
+
+      const goals = Number(sp.goals || 0);
+      const geel = Number(sp.geel || 0);
+      const rood = Number(sp.rood || 0);
+      const slug = maakSpelerSlug(volledigeNaam, ploegNaam);
+
+      return {
+        slug,
+        naam: volledigeNaam,
+        initialen: maakInitialen(volledigeNaam),
+        ploeg: ploegNaam,
+        reeks: reeksNaam,
+        seizoen: seizoenLabel,
+        goals,
+        geel,
+        rood,
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null);
+
+  return basisLijst.map((sp) => {
+    const reeksSchutters = basisLijst
+      .filter((ander) => {
+        if (!sp.reeks) return ander.goals > 0;
+        return ander.reeks.toLowerCase().trim() === sp.reeks.toLowerCase().trim() && ander.goals > 0;
+      })
+      .sort((a, b) => b.goals - a.goals || a.naam.localeCompare(b.naam, "nl"));
+
+    const rangIdx = sp.goals > 0 ? reeksSchutters.findIndex((s) => s.slug === sp.slug) : -1;
+    const topschuttersRangReeks = rangIdx >= 0 ? rangIdx + 1 : null;
+
+    const ploegGoalsVoor = ploegGoalsMap.get(sp.ploeg.toLowerCase().trim()) ?? 0;
+    const aandeelPloegGoalsPct =
+      ploegGoalsVoor > 0 && sp.goals > 0
+        ? Math.round((sp.goals / ploegGoalsVoor) * 100)
+        : null;
+
+    const ploegmaats = basisLijst
+      .filter(
+        (ander) =>
+          ander.slug !== sp.slug &&
+          ander.ploeg.toLowerCase().trim() === sp.ploeg.toLowerCase().trim() &&
+          (ander.goals > 0 || ander.geel > 0 || ander.rood > 0)
+      )
+      .sort((a, b) => b.goals - a.goals || b.geel - a.geel || a.naam.localeCompare(b.naam, "nl"))
+      .slice(0, 12)
+      .map((m) => ({
+        slug: m.slug,
+        naam: m.naam,
+        goals: m.goals,
+        geel: m.geel,
+        rood: m.rood,
+      }));
+
+    return {
+      slug: sp.slug,
+      naam: sp.naam,
+      initialen: sp.initialen,
+      ploeg: sp.ploeg,
+      reeks: sp.reeks,
+      seizoen: sp.seizoen,
+      goals: sp.goals,
+      geel: sp.geel,
+      rood: sp.rood,
+      aandeelPloegGoalsPct,
+      ploegGoalsVoor,
+      topschuttersRangReeks,
+      seizoenen: [
+        {
+          seizoen: sp.seizoen,
+          ploeg: sp.ploeg,
+          reeks: sp.reeks,
+          goals: sp.goals,
+          geel: sp.geel,
+          rood: sp.rood,
+        },
+      ],
+      ploegmaats,
+    };
+  });
 }
 
 export async function getStaticPaths() {
@@ -21,6 +178,40 @@ export async function getStaticPaths() {
     return [];
   }
 
+  try {
+    const sbData = await laadSupabaseBasisData();
+    if (
+      sbData &&
+      Array.isArray(sbData.spelers) &&
+      sbData.spelers.length > 0 &&
+      Array.isArray(sbData.reeksen) &&
+      sbData.reeksen.length > 0
+    ) {
+      const profielen = bouwSpelersProfielenUitSupabase(
+        sbData.reeksen,
+        sbData.ploegen ?? [],
+        sbData.wedstrijden ?? [],
+        sbData.spelers
+      );
+      const reeksNamen = Array.from(
+        new Set([
+          ...sbData.reeksen.map((r) => String(r.naam || "").trim()).filter(Boolean),
+          ...ALLE_13_REEKSEN,
+        ])
+      );
+
+      return profielen.map((speler) => ({
+        params: { slug: speler.slug },
+        props: {
+          speler,
+          reeksen: reeksNamen,
+        },
+      }));
+    }
+  } catch {
+    // Val netjes terug op fallback
+  }
+
   const data = await loadVoetbalscoresData();
   const profielen = bouwAlleSpelersProfielen(data);
 
@@ -28,7 +219,7 @@ export async function getStaticPaths() {
     params: { slug: speler.slug },
     props: {
       speler,
-      reeksen: data.reeksen,
+      reeksen: data.reeksen as readonly ReeksNaam[],
     },
   }));
 }
