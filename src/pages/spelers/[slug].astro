@@ -26,204 +26,204 @@ interface Props {
   reeksen: readonly ReeksNaam[];
 }
 
-function slugifyLocal(tekst: unknown): string {
-  return String(tekst ?? "")
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/\b(\d+)(?:de|ste|e)(?=\b|-|_|\s|$)/g, "$1e")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-}
-
-function basisPloegSleutel(naam: unknown): string {
-  return slugifyLocal(naam).replace(/-(a|b|c|d)$/, "");
-}
-
-function maakInitialenLocal(naam: string): string {
-  const delen = String(naam || "")
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  if (delen.length === 0) return "?";
-  if (delen.length === 1) return delen[0].slice(0, 2).toUpperCase();
-  return `${delen[0][0] ?? ""}${delen[delen.length - 1][0] ?? ""}`.toUpperCase();
-}
-
-function bepaalHuidigSeizoenLocal(): string {
-  const nu = new Date();
-  const jaar = nu.getUTCFullYear();
-  const maand = nu.getUTCMonth();
-  return maand >= 6 ? `${jaar}-${jaar + 1}` : `${jaar - 1}-${jaar}`;
-}
-
-function parseKaartDatumNaarMs(raw: unknown): number | null {
-  const s = String(raw ?? "").trim().toLowerCase();
-  if (!s) return null;
-
-  // ISO formaat: 2026-12-12
-  const isoMatch = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-  if (isoMatch) {
-    return new Date(
-      Number(isoMatch[1]),
-      Number(isoMatch[2]) - 1,
-      Number(isoMatch[3])
-    ).getTime();
+export async function getStaticPaths() {
+  function slugifyLocal(tekst: unknown): string {
+    return String(tekst ?? "")
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/\b(\d+)(?:de|ste|e)(?=\b|-|_|\s|$)/g, "$1e")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
   }
 
-  // Numeriek formaat: 12/12 of 12-12-2026
-  const numMatch = s.match(/^(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{2,4}))?$/);
-  if (numMatch) {
-    const dag = Number(numMatch[1]);
-    const maandIdx = Number(numMatch[2]) - 1;
-    if (maandIdx < 0 || maandIdx > 11 || dag < 1 || dag > 31) return null;
+  function basisPloegSleutel(naam: unknown): string {
+    return slugifyLocal(naam).replace(/-(a|b|c|d)$/, "");
+  }
+
+  function maakInitialenLocal(naam: string): string {
+    const delen = String(naam || "")
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+    if (delen.length === 0) return "?";
+    if (delen.length === 1) return delen[0].slice(0, 2).toUpperCase();
+    return `${delen[0][0] ?? ""}${delen[delen.length - 1][0] ?? ""}`.toUpperCase();
+  }
+
+  function bepaalHuidigSeizoenLocal(): string {
     const nu = new Date();
-    let jaar = numMatch[3] ? Number(numMatch[3]) : nu.getFullYear();
+    const jaar = nu.getUTCFullYear();
+    const maand = nu.getUTCMonth();
+    return maand >= 6 ? `${jaar}-${jaar + 1}` : `${jaar - 1}-${jaar}`;
+  }
+
+  function parseKaartDatumNaarMs(raw: unknown): number | null {
+    const s = String(raw ?? "").trim().toLowerCase();
+    if (!s) return null;
+
+    // ISO formaat: 2026-12-12
+    const isoMatch = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (isoMatch) {
+      return new Date(
+        Number(isoMatch[1]),
+        Number(isoMatch[2]) - 1,
+        Number(isoMatch[3])
+      ).getTime();
+    }
+
+    // Numeriek formaat: 12/12 of 12-12-2026
+    const numMatch = s.match(/^(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{2,4}))?$/);
+    if (numMatch) {
+      const dag = Number(numMatch[1]);
+      const maandIdx = Number(numMatch[2]) - 1;
+      if (maandIdx < 0 || maandIdx > 11 || dag < 1 || dag > 31) return null;
+      const nu = new Date();
+      let jaar = numMatch[3] ? Number(numMatch[3]) : nu.getFullYear();
+      if (jaar < 100) jaar += 2000;
+      if (!numMatch[3] && nu.getMonth() <= 4 && maandIdx >= 7) jaar -= 1;
+      return new Date(jaar, maandIdx, dag).getTime();
+    }
+
+    // Maandnaam formaat: 12-dec of 12 dec
+    const maanden: Record<string, number> = {
+      jan: 0,
+      januari: 0,
+      feb: 1,
+      februari: 1,
+      mrt: 2,
+      maart: 2,
+      mar: 2,
+      apr: 3,
+      april: 3,
+      mei: 4,
+      may: 4,
+      jun: 5,
+      juni: 5,
+      jul: 6,
+      juli: 6,
+      aug: 7,
+      augustus: 7,
+      sep: 8,
+      sept: 8,
+      september: 8,
+      okt: 9,
+      oktober: 9,
+      oct: 9,
+      nov: 10,
+      november: 10,
+      dec: 11,
+      december: 11,
+    };
+
+    const dmMatch = s.match(/^(\d{1,2})[\s\-/]+([a-z]+)(?:[\s\-/]+(\d{2,4}))?$/);
+    if (!dmMatch) return null;
+
+    const dag = Number(dmMatch[1]);
+    const maandIdx = maanden[dmMatch[2]];
+    if (maandIdx === undefined || dag < 1 || dag > 31) return null;
+
+    const nu = new Date();
+    let jaar = dmMatch[3] ? Number(dmMatch[3]) : nu.getFullYear();
     if (jaar < 100) jaar += 2000;
-    if (!numMatch[3] && nu.getMonth() <= 4 && maandIdx >= 7) jaar -= 1;
+    if (!dmMatch[3] && nu.getMonth() <= 4 && maandIdx >= 7) {
+      jaar -= 1;
+    }
+
     return new Date(jaar, maandIdx, dag).getTime();
   }
 
-  // Maandnaam formaat: 12-dec of 12 dec
-  const maanden: Record<string, number> = {
-    jan: 0,
-    januari: 0,
-    feb: 1,
-    februari: 1,
-    mrt: 2,
-    maart: 2,
-    mar: 2,
-    apr: 3,
-    april: 3,
-    mei: 4,
-    may: 4,
-    jun: 5,
-    juni: 5,
-    jul: 6,
-    juli: 6,
-    aug: 7,
-    augustus: 7,
-    sep: 8,
-    sept: 8,
-    september: 8,
-    okt: 9,
-    oktober: 9,
-    oct: 9,
-    nov: 10,
-    november: 10,
-    dec: 11,
-    december: 11,
-  };
+  function isWedstrijdGespeeld(w: Record<string, unknown>): boolean {
+    const status = String(w?.status ?? "").trim().toLowerCase();
+    if (status === "uitgesteld" || status === "afgelast") return false;
+    if (status === "forfait_thuis" || status === "forfait_uit") return true;
 
-  const dmMatch = s.match(/^(\d{1,2})[\s\-/]+([a-z]+)(?:[\s\-/]+(\d{2,4}))?$/);
-  if (!dmMatch) return null;
-
-  const dag = Number(dmMatch[1]);
-  const maandIdx = maanden[dmMatch[2]];
-  if (maandIdx === undefined || dag < 1 || dag > 31) return null;
-
-  const nu = new Date();
-  let jaar = dmMatch[3] ? Number(dmMatch[3]) : nu.getFullYear();
-  if (jaar < 100) jaar += 2000;
-  if (!dmMatch[3] && nu.getMonth() <= 4 && maandIdx >= 7) {
-    jaar -= 1;
+    const thuis = w?.thuis_score ?? w?.goals_thuis;
+    const uit = w?.uit_score ?? w?.goals_uit;
+    return (
+      thuis !== null &&
+      thuis !== undefined &&
+      thuis !== "" &&
+      uit !== null &&
+      uit !== undefined &&
+      uit !== ""
+    );
   }
 
-  return new Date(jaar, maandIdx, dag).getTime();
-}
+  function bepaalSpelerKaartStatus(
+    geelAantal: number,
+    laatsteGeleKaart: unknown,
+    clubWedstrijden: Array<Record<string, unknown>>
+  ): KaartStatusInfo {
+    const geel = Number(geelAantal || 0);
+    const laatsteTekst = String(laatsteGeleKaart ?? "").trim();
 
-function isWedstrijdGespeeld(w: Record<string, unknown>): boolean {
-  const status = String(w?.status ?? "").trim().toLowerCase();
-  if (status === "uitgesteld" || status === "afgelast") return false;
-  if (status === "forfait_thuis" || status === "forfait_uit") return true;
+    const gespeeldeDatumsMs = clubWedstrijden
+      .filter(isWedstrijdGespeeld)
+      .map((w) => parseKaartDatumNaarMs(w.datum))
+      .filter((ms): ms is number => ms !== null)
+      .sort((a, b) => b - a);
 
-  const thuis = w?.thuis_score ?? w?.goals_thuis;
-  const uit = w?.uit_score ?? w?.goals_uit;
-  return (
-    thuis !== null &&
-    thuis !== undefined &&
-    thuis !== "" &&
-    uit !== null &&
-    uit !== undefined &&
-    uit !== ""
-  );
-}
+    const laatsteGespeeldeMatchMs = gespeeldeDatumsMs[0] ?? null;
+    const kaartMs = parseKaartDatumNaarMs(laatsteTekst);
 
-function bepaalSpelerKaartStatus(
-  geelAantal: number,
-  laatsteGeleKaart: unknown,
-  clubWedstrijden: Array<Record<string, unknown>>
-): KaartStatusInfo {
-  const geel = Number(geelAantal || 0);
-  const laatsteTekst = String(laatsteGeleKaart ?? "").trim();
+    // 3, 6, 9... gele kaarten op/na de laatst gespeelde wedstrijd (3 dagen marge voor dezelfde speeldag)
+    if (
+      geel > 0 &&
+      geel % 3 === 0 &&
+      kaartMs !== null &&
+      laatsteGespeeldeMatchMs !== null &&
+      kaartMs >= laatsteGespeeldeMatchMs - 3 * 24 * 60 * 60 * 1000
+    ) {
+      return {
+        status: "geschorst",
+        titel: "⛔ Geschorst",
+        subtekst: `3e/volgende gele kaart (${laatsteTekst})`,
+      };
+    }
 
-  const gespeeldeDatumsMs = clubWedstrijden
-    .filter(isWedstrijdGespeeld)
-    .map((w) => parseKaartDatumNaarMs(w.datum))
-    .filter((ms): ms is number => ms !== null)
-    .sort((a, b) => b - a);
+    // 2, 5, 8... gele kaarten -> Op scherp
+    if (geel > 0 && geel % 3 === 2) {
+      return {
+        status: "op-scherp",
+        titel: "⚠️ Op scherp",
+        subtekst: `${geel} gele kaarten (1 kaart van schorsing)`,
+      };
+    }
 
-  const laatsteGespeeldeMatchMs = gespeeldeDatumsMs[0] ?? null;
-  const kaartMs = parseKaartDatumNaarMs(laatsteTekst);
-
-  // 3, 6, 9... gele kaarten op/na de laatst gespeelde wedstrijd (3 dagen marge voor dezelfde speeldag)
-  if (
-    geel > 0 &&
-    geel % 3 === 0 &&
-    kaartMs !== null &&
-    laatsteGespeeldeMatchMs !== null &&
-    kaartMs >= laatsteGespeeldeMatchMs - 3 * 24 * 60 * 60 * 1000
-  ) {
     return {
-      status: "geschorst",
-      titel: "⛔ Geschorst",
-      subtekst: `3e/volgende gele kaart (${laatsteTekst})`,
+      status: "speelgerechtigd",
+      titel: "✓ Speelgerechtigd",
+      subtekst: `${geel} gele kaarten dit seizoen`,
     };
   }
 
-  // 2, 5, 8... gele kaarten -> Op scherp
-  if (geel > 0 && geel % 3 === 2) {
-    return {
-      status: "op-scherp",
-      titel: "⚠️ Op scherp",
-      subtekst: `${geel} gele kaarten (1 kaart van schorsing)`,
-    };
+  async function fetchSupabaseAlleRijen(
+    supabaseUrl: string,
+    supabaseKey: string,
+    tabel: string
+  ): Promise<Array<Record<string, unknown>>> {
+    const resultaat: Array<Record<string, unknown>> = [];
+    const stap = 1000;
+
+    for (let offset = 0; offset < 25000; offset += stap) {
+      const res = await fetch(`${supabaseUrl}/rest/v1/${tabel}?select=*`, {
+        headers: {
+          apikey: supabaseKey,
+          Authorization: `Bearer ${supabaseKey}`,
+          Range: `${offset}-${offset + stap - 1}`,
+        },
+      });
+      if (!res.ok) break;
+      const batch = await res.json();
+      if (!Array.isArray(batch) || batch.length === 0) break;
+      resultaat.push(...batch);
+      if (batch.length < stap) break;
+    }
+
+    return resultaat;
   }
 
-  return {
-    status: "speelgerechtigd",
-    titel: "✓ Speelgerechtigd",
-    subtekst: `${geel} gele kaarten dit seizoen`,
-  };
-}
-
-async function fetchSupabaseAlleRijen(
-  supabaseUrl: string,
-  supabaseKey: string,
-  tabel: string
-): Promise<Array<Record<string, unknown>>> {
-  const resultaat: Array<Record<string, unknown>> = [];
-  const stap = 1000;
-
-  for (let offset = 0; offset < 25000; offset += stap) {
-    const res = await fetch(`${supabaseUrl}/rest/v1/${tabel}?select=*`, {
-      headers: {
-        apikey: supabaseKey,
-        Authorization: `Bearer ${supabaseKey}`,
-        Range: `${offset}-${offset + stap - 1}`,
-      },
-    });
-    if (!res.ok) break;
-    const batch = await res.json();
-    if (!Array.isArray(batch) || batch.length === 0) break;
-    resultaat.push(...batch);
-    if (batch.length < stap) break;
-  }
-
-  return resultaat;
-}
-
-export async function getStaticPaths() {
   const huidigSeizoen = bepaalHuidigSeizoenLocal();
 
   // 1. Laad Google Sheets basisdata als veilige fallback (voor seizoenshistoriek e.d.)
@@ -303,7 +303,7 @@ export async function getStaticPaths() {
     }
   }
 
-  // Groepeer gespeelde wedstrijden per ploeg-slug én basisclub-slug (zodat "KFC Lentezon Beerse" en "KFC Lentezon Beerse A" altijd matchen)
+  // Groepeer gespeelde wedstrijden per ploeg-slug én basisclub-slug
   const wedstrijdenPerSleutel = new Map<string, Array<Record<string, unknown>>>();
   const ploegGoalsVoorPerSleutel = new Map<string, number>();
 
