@@ -13,6 +13,8 @@ interface Props {
   activePage?: "home" | "reeksen" | "alle-reeksen" | "basisinfo";
   showReeksSelect?: boolean;
   initialReeks?: string;
+  noindex?: boolean;
+  jsonLd?: Record<string, unknown> | Array<Record<string, unknown>>;
 }
 
 const {
@@ -23,13 +25,65 @@ const {
   activePage = "home",
   showReeksSelect = false,
   initialReeks = "",
+  noindex = false,
+  jsonLd,
 } = Astro.props;
 
 const siteOrigin = (Astro.site ? Astro.site.toString() : Astro.url.origin).replace(/\/+$/, "");
-const canonicalUrl = new URL(Astro.url.pathname + Astro.url.search, `${siteOrigin}/`).toString();
+
+// Strip trackingparameters (zoals fbclid/utm_*) uit canonical, maar behoud reeks-selectie
+const schoneSearchParams = new URLSearchParams(Astro.url.search);
+for (const key of Array.from(schoneSearchParams.keys())) {
+  if (/^(utm_|fbclid|gclid|msclkid|_hs)/i.test(key)) {
+    schoneSearchParams.delete(key);
+  }
+}
+const schoneQueryString = schoneSearchParams.toString();
+const canonicalPath = schoneQueryString
+  ? `${Astro.url.pathname}?${schoneQueryString}`
+  : Astro.url.pathname;
+
+const canonicalUrl = new URL(canonicalPath, `${siteOrigin}/`).toString();
 const ogImageUrl = /^https?:\/\//i.test(image)
   ? image
   : new URL(image.startsWith("/") ? image : `/${image}`, `${siteOrigin}/`).toString();
+
+const robotsContent = noindex
+  ? "noindex, nofollow"
+  : "index, follow, max-image-preview:large, max-snippet:-1";
+
+const basisStructuredData: Array<Record<string, unknown>> = [
+  {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    name: "Voetbalscores Antwerpen",
+    url: `${siteOrigin}/`,
+    inLanguage: "nl-BE",
+    description:
+      "Actuele standen, uitslagen, kalenders, topschutters en kaarten uit de Antwerpse provinciale voetbalreeksen.",
+  },
+  {
+    "@context": "https://schema.org",
+    "@type": "SportsOrganization",
+    name: "Voetbalscores Antwerpen",
+    sport: "Football",
+    url: `${siteOrigin}/`,
+    logo: `${siteOrigin}/logo-embleem.png`,
+    areaServed: {
+      "@type": "AdministrativeArea",
+      name: "Provincie Antwerpen, België",
+    },
+  },
+];
+
+const extraStructuredData = Array.isArray(jsonLd)
+  ? jsonLd
+  : jsonLd
+    ? [jsonLd]
+    : [];
+
+const volledigeStructuredData = [...basisStructuredData, ...extraStructuredData];
+const veiligeJsonLdString = JSON.stringify(volledigeStructuredData).replace(/</g, "\\u003c");
 
 const alleReeksenLijst = Array.from(
   new Set(
@@ -47,6 +101,7 @@ const alleReeksenLijst = Array.from(
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>{title}</title>
     <meta name="description" content={description} />
+    <meta name="robots" content={robotsContent} />
     <link rel="canonical" href={canonicalUrl} />
     <link rel="icon" type="image/png" href="/logo-embleem.png" />
 
@@ -76,6 +131,9 @@ const alleReeksenLijst = Array.from(
     <meta name="twitter:title" content={title} />
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={ogImageUrl} />
+
+    <!-- Structured Data voor Google -->
+    <script type="application/ld+json" set:html={veiligeJsonLdString} />
 
     <script
       is:inline
