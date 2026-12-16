@@ -3502,27 +3502,15 @@ const pageTitle = "Admin — Voetbalscores";
         const autoSaveTimers = new Map();
 
         uitslagenContainer?.addEventListener("input", (e) => {
-          // Score-vakjes auto-jump & debounced auto-save
+          // Score-vakjes debounced auto-save (ook geschikt voor 2 cijfers zoals 10+)
           const box = e.target.closest(".score-box");
           if (box) {
             const matchId = box.dataset.matchId;
-            const side = box.dataset.scoreSide;
-
-            // Spring van thuis naar uit zodra 1 cijfer (0-9) ingevuld is
-            if (side === "thuis" && box.value.length === 1 && Number(box.value) >= 0) {
-              const uitBox = document.querySelector(
-                `.score-box[data-match-id="${matchId}"][data-score-side="uit"]`
-              );
-              if (uitBox && uitBox.value === "") {
-                uitBox.focus();
-                uitBox.select();
-              }
-            }
 
             clearTimeout(autoSaveTimers.get(matchId));
             autoSaveTimers.set(
               matchId,
-              setTimeout(() => verwerkScoreInputOpslaan(matchId), 650)
+              setTimeout(() => verwerkScoreInputOpslaan(matchId), 900)
             );
             return;
           }
@@ -3546,6 +3534,20 @@ const pageTitle = "Admin — Voetbalscores";
           if (box && e.key === "Enter") {
             e.preventDefault();
             const matchId = box.dataset.matchId;
+            const side = box.dataset.scoreSide;
+
+            // Als je in thuis op Enter drukt en uit is nog leeg -> spring naar uit
+            if (side === "thuis") {
+              const uitBox = document.querySelector(
+                `.score-box[data-match-id="${matchId}"][data-score-side="uit"]`
+              );
+              if (uitBox && uitBox.value.trim() === "") {
+                uitBox.focus();
+                uitBox.select();
+                return;
+              }
+            }
+
             clearTimeout(autoSaveTimers.get(matchId));
             await verwerkScoreInputOpslaan(matchId);
           }
