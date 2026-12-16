@@ -148,7 +148,7 @@ function leesScores(w: WedstrijdRauw): {
   };
 }
 
-async function haalAlleRijenOp<T>(
+async function haalAlleRijenOp<T extends { id?: string }>(
   tabel: string,
   selectKolommen: string,
   orderKolom?: string,
@@ -158,6 +158,7 @@ async function haalAlleRijenOp<T>(
   const pageSize = 1000;
   let from = 0;
   const resultaat: T[] = [];
+  const gezieneIds = new Set<string>();
 
   while (true) {
     let query = supabase
@@ -167,6 +168,11 @@ async function haalAlleRijenOp<T>(
 
     if (orderKolom) {
       query = query.order(orderKolom, { ascending });
+      if (orderKolom !== "id") {
+        query = query.order("id", { ascending: true });
+      }
+    } else {
+      query = query.order("id", { ascending: true });
     }
 
     const { data, error } = await query;
@@ -175,7 +181,15 @@ async function haalAlleRijenOp<T>(
     }
 
     const batch = (data ?? []) as T[];
-    resultaat.push(...batch);
+    for (const rij of batch) {
+      const rijId = rij && typeof rij.id === "string" ? rij.id : "";
+      if (rijId) {
+        if (gezieneIds.has(rijId)) continue;
+        gezieneIds.add(rijId);
+      }
+      resultaat.push(rij);
+    }
+
     if (batch.length < pageSize) break;
     from += pageSize;
   }
@@ -236,7 +250,7 @@ export async function laadSpelersStatistieken(
     laatste_gele_kaart?: string | null;
   }
 
-  const rijen = await haalAlleRijenOp<SpelerRauw>("spelers", "*");
+  const rijen = await haalAlleRijenOp<SpelerRauw>("spelers", "*", "id", true);
 
   return rijen.map((s) => {
     const voornaam = String(s.voornaam ?? "").trim();
@@ -277,7 +291,10 @@ export function verrijkWedstrijdenVoorReeks(
       const thuisId = w.thuis_ploeg_id ?? w.thuisploeg_id ?? "";
       const uitId = w.uit_ploeg_id ?? w.uitploeg_id ?? "";
       const { thuis, uit } = leesScores(w);
-      const isGespeeld = thuis !== null && uit !== null;
+      const statusLower = String(w.status ?? "").trim().toLowerCase();
+      const isNietGespeeldStatus =
+        statusLower === "uitgesteld" || statusLower === "afgelast";
+      const isGespeeld = !isNietGespeeldStatus && thuis !== null && uit !== null;
       const sd = parseSpeeldagInfo(w.speeldag);
       const status =
         w.status && String(w.status).trim() !== ""
@@ -296,8 +313,8 @@ export function verrijkWedstrijdenVoorReeks(
         uitPloegId: uitId,
         thuisNaam: ploegNamen[thuisId] ?? "Onbekende ploeg",
         uitNaam: ploegNamen[uitId] ?? "Onbekende ploeg",
-        thuis_score: thuis,
-        uit_score: uit,
+        thuis_score: isGespeeld ? thuis : null,
+        uit_score: isGespeeld ? uit : null,
         isGespeeld,
         status,
       };

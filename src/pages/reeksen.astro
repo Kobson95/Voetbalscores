@@ -1689,12 +1689,19 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         const pageSize = 1000;
         let offset = 0;
         const resultaat = [];
+        const gezieneIds = new Set();
         const baseUrl = String(sbUrl || "").replace(/\/+$/, "");
+
+        const effectieveOrder = orderKolom
+          ? /\bid\.(asc|desc)\b/i.test(orderKolom)
+            ? orderKolom
+            : `${orderKolom},id.asc`
+          : "id.asc";
 
         while (true) {
           const params = new URLSearchParams();
           params.set("select", selectKolommen);
-          if (orderKolom) params.set("order", orderKolom);
+          params.set("order", effectieveOrder);
           params.set("offset", String(offset));
           params.set("limit", String(pageSize));
 
@@ -1717,7 +1724,17 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
 
           const batch = await resp.json();
           if (!Array.isArray(batch)) break;
-          resultaat.push(...batch);
+          for (const rij of batch) {
+            const rijId =
+              rij && rij.id !== undefined && rij.id !== null
+                ? String(rij.id)
+                : "";
+            if (rijId) {
+              if (gezieneIds.has(rijId)) continue;
+              gezieneIds.add(rijId);
+            }
+            resultaat.push(rij);
+          }
           if (batch.length < pageSize) break;
           offset += pageSize;
         }
