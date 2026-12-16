@@ -35,7 +35,7 @@ const {
 <article class="fav-card" data-fav-card>
   <div class="fav-card-head">
     <span class="fav-badge">
-      <span aria-hidden="true">★</span>
+      <span class="fav-badge-star" aria-hidden="true">★</span>
       <span>Mijn favoriete ploeg</span>
     </span>
     <div class="fav-head-actions" data-fav-head-actions hidden>
@@ -45,14 +45,17 @@ const {
     </div>
   </div>
 
-  <!-- Keuze-weergave -->
+  <!-- Keuze-weergave met zoekbalk -->
   <div class="fav-picker-view" data-fav-picker>
-    <h2 class="fav-title">Volg jouw club in één oogopslag</h2>
-    <p class="fav-sub">
-      Kies je favoriete ploeg en zie bij elk bezoek meteen de actuele stand, laatste uitslag en volgende match.
-    </p>
+    <div class="fav-picker-copy">
+      <h2 class="fav-title">Volg jouw club in één oogopslag</h2>
+      <p class="fav-sub">
+        Kies je favoriete ploeg en zie bij elk bezoek meteen de actuele stand, laatste uitslag en volgende match.
+      </p>
+    </div>
 
     <div class="fav-search-wrap">
+      <span class="fav-search-icon" aria-hidden="true">⌕</span>
       <input
         type="text"
         class="fav-search-input"
@@ -70,7 +73,7 @@ const {
 
     <div class="fav-picker-footer" data-fav-picker-footer hidden>
       <button type="button" class="fav-ghost-btn" data-fav-cancel>
-        Annuleer
+        ← Terug naar club
       </button>
       <button type="button" class="fav-ghost-btn fav-ghost-btn--danger" data-fav-clear>
         Verwijder favoriet
@@ -86,7 +89,7 @@ const {
     </div>
 
     <div class="fav-stats-row">
-      <div class="fav-stat-box">
+      <div class="fav-stat-box fav-stat-box--pos">
         <span class="fav-stat-label">Plaats</span>
         <strong class="fav-stat-value fav-stat-value--accent" data-fav-pos>—</strong>
       </div>
@@ -97,12 +100,25 @@ const {
     </div>
 
     <div class="fav-matches">
-      <div class="fav-match-row">
-        <span class="fav-match-tag">Laatste</span>
+      <div class="fav-match-row" data-fav-row="last">
+        <div class="fav-match-head">
+          <span class="fav-match-tag">
+            <span class="fav-match-dot fav-match-dot--last" aria-hidden="true"></span>
+            Vorige
+          </span>
+          <span class="fav-match-date-top" data-fav-last-date></span>
+        </div>
         <div class="fav-match-info" data-fav-last>Geen recente uitslag</div>
       </div>
-      <div class="fav-match-row">
-        <span class="fav-match-tag">Volgende</span>
+
+      <div class="fav-match-row" data-fav-row="next">
+        <div class="fav-match-head">
+          <span class="fav-match-tag">
+            <span class="fav-match-dot fav-match-dot--next" aria-hidden="true"></span>
+            Volgende
+          </span>
+          <span class="fav-match-date-top" data-fav-next-date></span>
+        </div>
         <div class="fav-match-info" data-fav-next>Geen geplande match</div>
       </div>
     </div>
@@ -119,125 +135,171 @@ const {
 </article>
 
 <style is:global>
+  .fav-card [hidden] {
+    display: none !important;
+  }
+
   .fav-card {
     position: relative;
     overflow: visible;
     height: 100%;
     background:
-      radial-gradient(circle at 95% 8%, rgba(34, 197, 94, 0.12), transparent 46%),
-      linear-gradient(155deg, rgba(17, 26, 46, 0.98), rgba(11, 18, 33, 0.98));
-    border: 1px solid rgba(148, 163, 184, 0.16);
-    border-radius: 18px;
-    padding: 1.2rem 1.25rem;
+      radial-gradient(circle at 92% 4%, rgba(34, 197, 94, 0.14), transparent 48%),
+      linear-gradient(160deg, rgba(17, 26, 46, 0.98), rgba(10, 16, 30, 0.99));
+    border: 1px solid rgba(148, 163, 184, 0.18);
+    border-radius: 20px;
+    padding: 1.25rem 1.3rem;
     display: flex;
     flex-direction: column;
-    gap: 0.85rem;
+    gap: 0.9rem;
+    box-shadow: 0 18px 40px -24px rgba(0, 0, 0, 0.75);
   }
 
   .fav-card-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.5rem;
+    gap: 0.6rem;
   }
 
   .fav-badge {
     display: inline-flex;
     align-items: center;
-    gap: 0.35rem;
-    font-size: 0.74rem;
+    gap: 0.38rem;
+    font-size: 0.75rem;
     font-weight: 750;
+    letter-spacing: 0.01em;
     color: #86efac;
-    background: rgba(34, 197, 94, 0.13);
-    border: 1px solid rgba(74, 222, 128, 0.28);
-    padding: 0.24rem 0.65rem;
+    background: rgba(34, 197, 94, 0.14);
+    border: 1px solid rgba(74, 222, 128, 0.3);
+    padding: 0.28rem 0.72rem;
     border-radius: 999px;
   }
 
+  .fav-badge-star {
+    color: #4ade80;
+    font-size: 0.82rem;
+    line-height: 1;
+  }
+
   .fav-ghost-btn {
-    padding: 0.28rem 0.62rem;
-    border-radius: 8px;
-    border: 1px solid rgba(148, 163, 184, 0.22);
-    background: rgba(255, 255, 255, 0.04);
-    color: #cbd5e1;
-    font-size: 0.76rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.34rem 0.74rem;
+    border-radius: 9px;
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    background: rgba(255, 255, 255, 0.05);
+    color: #e2e8f0;
+    font-size: 0.77rem;
     font-weight: 650;
     cursor: pointer;
+    white-space: nowrap;
     transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
   }
 
   .fav-ghost-btn:hover {
-    background: rgba(255, 255, 255, 0.09);
-    border-color: rgba(148, 163, 184, 0.38);
-    color: #f8fafc;
+    background: rgba(255, 255, 255, 0.1);
+    border-color: rgba(148, 163, 184, 0.42);
+    color: #ffffff;
+  }
+
+  .fav-ghost-btn--danger {
+    color: #fca5a5;
+    border-color: rgba(248, 113, 113, 0.24);
+    background: rgba(239, 68, 68, 0.07);
   }
 
   .fav-ghost-btn--danger:hover {
-    background: rgba(239, 68, 68, 0.14);
-    border-color: rgba(248, 113, 113, 0.4);
-    color: #fca5a5;
+    background: rgba(239, 68, 68, 0.16);
+    border-color: rgba(248, 113, 113, 0.45);
+    color: #fecaca;
   }
 
+  /* Keuze-weergave */
   .fav-picker-view {
     display: flex;
     flex-direction: column;
-    gap: 0.65rem;
+    gap: 0.8rem;
     flex: 1;
     justify-content: center;
   }
 
+  .fav-picker-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 0.32rem;
+  }
+
   .fav-title {
     margin: 0;
-    font-size: 1.15rem;
+    font-size: 1.18rem;
     font-weight: 800;
     color: #f8fafc;
     line-height: 1.25;
+    letter-spacing: -0.015em;
   }
 
   .fav-sub {
     margin: 0;
-    font-size: 0.86rem;
+    font-size: 0.85rem;
     color: var(--text-muted, #94a3b8);
     line-height: 1.5;
   }
 
   .fav-search-wrap {
     position: relative;
-    margin-top: 0.2rem;
+    margin-top: 0.1rem;
+  }
+
+  .fav-search-icon {
+    position: absolute;
+    left: 0.85rem;
+    top: 50%;
+    transform: translateY(-50%);
+    color: #64748b;
+    font-size: 1rem;
+    pointer-events: none;
   }
 
   .fav-search-input {
     width: 100%;
-    height: 42px;
-    padding: 0 0.85rem;
-    border-radius: 10px;
-    border: 1px solid #243044;
-    background: #141d30;
+    height: 44px;
+    padding: 0 0.9rem 0 2.3rem;
+    border-radius: 12px;
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    background: rgba(8, 13, 25, 0.82);
     color: #f8fafc;
-    font-size: 0.88rem;
+    font-size: 0.9rem;
     font-weight: 600;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  .fav-search-input::placeholder {
+    color: #64748b;
+    font-weight: 500;
   }
 
   .fav-search-input:focus {
     outline: none;
     border-color: #22c55e;
-    box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.16);
+    box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.18);
   }
 
   .fav-suggestions {
     position: absolute;
-    top: calc(100% + 0.35rem);
+    top: calc(100% + 0.4rem);
     left: 0;
     right: 0;
     z-index: 60;
-    max-height: 220px;
+    max-height: 235px;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
-    background: #0f172a;
-    border: 1px solid rgba(74, 222, 128, 0.35);
-    border-radius: 12px;
-    padding: 0.28rem;
-    box-shadow: 0 16px 32px rgba(0, 0, 0, 0.65);
+    background: #0c1426;
+    border: 1px solid rgba(74, 222, 128, 0.38);
+    border-radius: 13px;
+    padding: 0.32rem;
+    box-shadow: 0 18px 36px rgba(0, 0, 0, 0.72);
   }
 
   .fav-suggestion-btn {
@@ -245,13 +307,13 @@ const {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.6rem;
-    padding: 0.52rem 0.68rem;
+    gap: 0.65rem;
+    padding: 0.56rem 0.72rem;
     border: none;
-    border-radius: 8px;
+    border-radius: 9px;
     background: transparent;
     color: #f8fafc;
-    font-size: 0.84rem;
+    font-size: 0.85rem;
     font-weight: 650;
     text-align: left;
     cursor: pointer;
@@ -259,7 +321,7 @@ const {
 
   .fav-suggestion-btn:hover,
   .fav-suggestion-btn.is-active {
-    background: rgba(34, 197, 94, 0.16);
+    background: rgba(34, 197, 94, 0.18);
     color: #86efac;
   }
 
@@ -275,9 +337,10 @@ const {
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem;
-    margin-top: 0.15rem;
+    padding-top: 0.2rem;
   }
 
+  /* Geselecteerde club-weergave */
   .fav-selected-view {
     display: flex;
     flex-direction: column;
@@ -288,15 +351,17 @@ const {
   .fav-club-header {
     display: flex;
     flex-direction: column;
-    gap: 0.18rem;
+    gap: 0.22rem;
   }
 
   .fav-club-name {
-    font-size: 1.25rem;
+    font-size: 1.35rem;
     font-weight: 850;
     color: #f8fafc;
     letter-spacing: -0.02em;
-    line-height: 1.2;
+    line-height: 1.18;
+    text-decoration: none;
+    width: fit-content;
   }
 
   .fav-club-name:hover {
@@ -312,149 +377,306 @@ const {
   .fav-stats-row {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.55rem;
+    gap: 0.6rem;
   }
 
   .fav-stat-box {
-    background: rgba(8, 13, 25, 0.68);
-    border: 1px solid rgba(148, 163, 184, 0.14);
-    border-radius: 12px;
-    padding: 0.62rem 0.78rem;
+    background: rgba(7, 12, 24, 0.74);
+    border: 1px solid rgba(148, 163, 184, 0.15);
+    border-radius: 13px;
+    padding: 0.65rem 0.85rem;
     display: flex;
     flex-direction: column;
-    gap: 0.15rem;
+    gap: 0.16rem;
+  }
+
+  .fav-stat-box--pos {
+    border-color: rgba(34, 197, 94, 0.26);
+    background: linear-gradient(180deg, rgba(34, 197, 94, 0.09), rgba(7, 12, 24, 0.78));
   }
 
   .fav-stat-label {
-    font-size: 0.7rem;
-    font-weight: 650;
+    font-size: 0.69rem;
+    font-weight: 700;
     color: #94a3b8;
     text-transform: uppercase;
-    letter-spacing: 0.03em;
+    letter-spacing: 0.04em;
   }
 
   .fav-stat-value {
-    font-size: 1.05rem;
-    font-weight: 800;
+    font-size: 1.22rem;
+    font-weight: 850;
     color: #f8fafc;
     font-variant-numeric: tabular-nums;
+    line-height: 1.15;
   }
 
   .fav-stat-value--accent {
     color: #4ade80;
   }
 
+  /* Vorige & Volgende wedstrijd */
   .fav-matches {
     display: flex;
     flex-direction: column;
-    gap: 0.45rem;
+    gap: 0.55rem;
   }
 
   .fav-match-row {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.42rem;
+    background: linear-gradient(180deg, rgba(9, 15, 29, 0.82), rgba(6, 11, 22, 0.88));
+    border: 1px solid rgba(148, 163, 184, 0.15);
+    border-radius: 14px;
+    padding: 0.68rem 0.85rem;
+    transition: border-color 0.16s ease, background-color 0.16s ease;
+  }
+
+  .fav-match-row:hover {
+    border-color: rgba(148, 163, 184, 0.28);
+  }
+
+  .fav-match-head {
     display: flex;
     align-items: center;
-    gap: 0.55rem;
-    background: rgba(8, 13, 25, 0.52);
-    border: 1px solid rgba(148, 163, 184, 0.11);
-    border-radius: 10px;
-    padding: 0.48rem 0.65rem;
-    font-size: 0.81rem;
+    justify-content: space-between;
+    gap: 0.5rem;
   }
 
   .fav-match-tag {
-    font-size: 0.69rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.38rem;
+    font-size: 0.68rem;
     font-weight: 750;
     text-transform: uppercase;
-    letter-spacing: 0.03em;
+    letter-spacing: 0.05em;
     color: #94a3b8;
-    min-width: 58px;
+    white-space: nowrap;
+  }
+
+  .fav-match-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
     flex-shrink: 0;
+  }
+
+  .fav-match-dot--last {
+    background: #64748b;
+  }
+
+  .fav-match-dot--next {
+    background: #22c55e;
+    box-shadow: 0 0 8px rgba(34, 197, 94, 0.65);
+  }
+
+  .fav-match-date-top {
+    font-size: 0.73rem;
+    font-weight: 650;
+    color: #94a3b8;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
   }
 
   .fav-match-info {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.45rem;
-    flex: 1;
+    gap: 0.7rem;
     min-width: 0;
-    color: #e2e8f0;
+    color: #94a3b8;
+    font-size: 0.84rem;
     font-weight: 600;
   }
 
-  .fav-match-text {
+  .fav-match-main {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .fav-loc-pill {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    padding: 0.16rem 0.46rem;
+    border-radius: 6px;
+    font-size: 0.65rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .fav-loc-pill--thuis {
+    background: rgba(34, 197, 94, 0.15);
+    color: #86efac;
+    border: 1px solid rgba(34, 197, 94, 0.3);
+  }
+
+  .fav-loc-pill--uit {
+    background: rgba(148, 163, 184, 0.13);
+    color: #cbd5e1;
+    border: 1px solid rgba(148, 163, 184, 0.24);
+  }
+
+  .fav-match-opponent {
+    color: #f8fafc;
+    font-size: 0.91rem;
+    font-weight: 700;
+    line-height: 1.28;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .fav-match-score-wrap {
+  .fav-scoreboard-pill {
     display: inline-flex;
     align-items: center;
-    gap: 0.32rem;
+    gap: 0.42rem;
     flex-shrink: 0;
+    white-space: nowrap;
+    background: rgba(15, 23, 42, 0.92);
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    border-radius: 9px;
+    padding: 0.22rem 0.3rem 0.22rem 0.58rem;
   }
 
   .fav-match-score {
-    font-weight: 800;
+    font-size: 0.94rem;
+    font-weight: 850;
     font-variant-numeric: tabular-nums;
     color: #f8fafc;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
   }
 
   .fav-res-pill {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 1.25rem;
-    height: 1.25rem;
+    width: 1.32rem;
+    height: 1.32rem;
     border-radius: 6px;
-    font-size: 0.68rem;
-    font-weight: 800;
-  }
-
-  .fav-res-pill--W {
-    background: rgba(34, 197, 94, 0.2);
-    color: #4ade80;
-  }
-
-  .fav-res-pill--G {
-    background: rgba(234, 179, 8, 0.2);
-    color: #facc15;
-  }
-
-  .fav-res-pill--V {
-    background: rgba(239, 68, 68, 0.2);
-    color: #f87171;
-  }
-
-  .fav-match-date {
-    font-size: 0.74rem;
-    color: #94a3b8;
-    font-weight: 600;
+    font-size: 0.69rem;
+    font-weight: 850;
     flex-shrink: 0;
   }
 
-  .fav-actions {
-    display: flex;
+  .fav-res-pill--W {
+    background: rgba(34, 197, 94, 0.22);
+    color: #4ade80;
+    border: 1px solid rgba(34, 197, 94, 0.38);
+  }
+
+  .fav-res-pill--G {
+    background: rgba(234, 179, 8, 0.22);
+    color: #facc15;
+    border: 1px solid rgba(234, 179, 8, 0.38);
+  }
+
+  .fav-res-pill--V {
+    background: rgba(239, 68, 68, 0.22);
+    color: #f87171;
+    border: 1px solid rgba(239, 68, 68, 0.38);
+  }
+
+  .fav-kickoff-pill {
+    display: inline-flex;
     align-items: center;
-    gap: 0.55rem;
+    gap: 0.32rem;
+    flex-shrink: 0;
+    white-space: nowrap;
+    background: rgba(34, 197, 94, 0.1);
+    border: 1px solid rgba(74, 222, 128, 0.24);
+    color: #86efac;
+    border-radius: 8px;
+    padding: 0.24rem 0.56rem;
+    font-size: 0.75rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .fav-kickoff-pill--muted {
+    background: rgba(148, 163, 184, 0.08);
+    border-color: rgba(148, 163, 184, 0.18);
+    color: #94a3b8;
+  }
+
+  @media (min-width: 640px) {
+    .fav-match-row {
+      display: grid;
+      grid-template-columns: 108px minmax(0, 1fr);
+      align-items: center;
+      gap: 0.75rem;
+      padding: 0.66rem 0.9rem;
+    }
+
+    .fav-match-head {
+      flex-direction: column;
+      align-items: flex-start;
+      justify-content: center;
+      gap: 0.16rem;
+      border-right: 1px solid rgba(148, 163, 184, 0.14);
+      padding-right: 0.65rem;
+    }
+
+    .fav-match-date-top {
+      padding-left: 0.76rem;
+      font-size: 0.72rem;
+      color: #94a3b8;
+    }
+  }
+
+  @media (max-width: 480px) {
+    .fav-card {
+      padding: 1.05rem;
+      border-radius: 17px;
+      gap: 0.85rem;
+    }
+
+    .fav-club-name {
+      font-size: 1.24rem;
+    }
+
+    .fav-stat-value {
+      font-size: 1.12rem;
+    }
+
+    .fav-match-opponent {
+      white-space: normal;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      font-size: 0.88rem;
+    }
+  }
+
+  .fav-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.6rem;
     margin-top: auto;
     padding-top: 0.15rem;
   }
 
   .fav-action-btn {
-    flex: 1;
-    height: 38px;
-  }
-
-  @media (max-width: 640px) {
-    .fav-card {
-      padding: 1.05rem;
-    }
-
-    .fav-stat-value {
-      font-size: 0.96rem;
-    }
+    width: 100%;
+    height: 40px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 11px;
+    font-size: 0.84rem;
+    font-weight: 750;
+    white-space: nowrap;
   }
 </style>
 
@@ -479,7 +701,9 @@ const {
     const posEl = card.querySelector("[data-fav-pos]");
     const ptnEl = card.querySelector("[data-fav-ptn]");
     const lastEl = card.querySelector("[data-fav-last]");
+    const lastDateEl = card.querySelector("[data-fav-last-date]");
     const nextEl = card.querySelector("[data-fav-next]");
+    const nextDateEl = card.querySelector("[data-fav-next-date]");
     const clubLinkEl = card.querySelector("[data-fav-club-link]");
     const reeksLinkEl = card.querySelector("[data-fav-reeks-link]");
 
@@ -487,6 +711,7 @@ const {
     let huidigeFavoriet = null;
     let actieveMatches = [];
     let actieveIndex = -1;
+    let internAanHetRenderen = false;
 
     const NL_MAANDEN = {
       januari: 0, jan: 0, februari: 1, feb: 1, maart: 2, mrt: 2,
@@ -501,6 +726,168 @@ const {
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;");
+    }
+
+    function formatKorteDatum(raw) {
+      const schoon = String(raw || "")
+        .replace(/[()]/g, "")
+        .trim();
+      if (!schoon) return "";
+
+      const iso = schoon.match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+      if (iso) {
+        return `${iso[3].padStart(2, "0")}/${iso[2].padStart(2, "0")}`;
+      }
+
+      const be = schoon.match(/^(\d{1,2})[\/.-](\d{1,2})(?:[\/.-]\d{2,4})?$/);
+      if (be) {
+        return `${be[1].padStart(2, "0")}/${be[2].padStart(2, "0")}`;
+      }
+
+      return schoon;
+    }
+
+    function formatScoreNetjes(rawScore) {
+      const s = String(rawScore || "").replace(/^:\s*/, "").trim();
+      const m = s.match(/(\d+)\s*[-–:]\s*(\d+)/);
+      if (m) return `${m[1]} - ${m[2]}`;
+      return s;
+    }
+
+    function buildLaatsteMatchMarkup(match) {
+      const isThuis = Boolean(match.thuis);
+      const locClass = isThuis ? "thuis" : "uit";
+      const locLabel = isThuis ? "Thuis" : "Uit";
+      const scoreNetjes = formatScoreNetjes(match.score || "");
+      const res = String(match.resultaat || "").toUpperCase();
+      const pillHtml =
+        res === "W" || res === "G" || res === "V"
+          ? `<span class="fav-res-pill fav-res-pill--${res}">${res}</span>`
+          : "";
+
+      return {
+        datum: formatKorteDatum(match.datum || ""),
+        html: `
+          <span class="fav-match-main">
+            <span class="fav-loc-pill fav-loc-pill--${locClass}">${locLabel}</span>
+            <span class="fav-match-opponent">${escapeHtml(match.tegenstander || "")}</span>
+          </span>
+          ${
+            scoreNetjes
+              ? `<span class="fav-scoreboard-pill">
+                  <span class="fav-match-score">${escapeHtml(scoreNetjes)}</span>
+                  ${pillHtml}
+                </span>`
+              : ""
+          }
+        `,
+      };
+    }
+
+    function buildVolgendeMatchMarkup(match) {
+      const isThuis = Boolean(match.thuis);
+      const locClass = isThuis ? "thuis" : "uit";
+      const locLabel = isThuis ? "Thuis" : "Uit";
+      const datumNetjes = formatKorteDatum(match.datum || "");
+      const uurNetjes = String(match.uur || "").trim();
+
+      const rightBadge = uurNetjes
+        ? `<span class="fav-kickoff-pill">${escapeHtml(uurNetjes)}</span>`
+        : datumNetjes
+          ? `<span class="fav-kickoff-pill fav-kickoff-pill--muted">${escapeHtml(datumNetjes)}</span>`
+          : "";
+
+      return {
+        datum: datumNetjes,
+        html: `
+          <span class="fav-match-main">
+            <span class="fav-loc-pill fav-loc-pill--${locClass}">${locLabel}</span>
+            <span class="fav-match-opponent">${escapeHtml(match.tegenstander || "")}</span>
+          </span>
+          ${rightBadge}
+        `,
+      };
+    }
+
+    function upgradeExterneMatchText(type, rawText) {
+      const tekst = String(rawText || "").replace(/\s+/g, " ").trim();
+      if (!tekst) return null;
+
+      if (type === "last") {
+        if (/geen recente uitslag/i.test(tekst)) return null;
+        const m = tekst.match(
+          /^(Thuis|Uit)\s*(?:vs|bij|tegen)?\s*(.+?)\s*(?::\s*)?(\d+\s*[-–]\s*\d+)\s*([WGV])?\s*(?:\(([^)]+)\)|•\s*(.+))?$/i
+        );
+        if (!m) return null;
+        return buildLaatsteMatchMarkup({
+          thuis: /^thuis$/i.test(m[1]),
+          tegenstander: m[2].trim(),
+          score: m[3],
+          resultaat: (m[4] || "").toUpperCase(),
+          datum: m[5] || m[6] || "",
+        });
+      }
+
+      if (type === "next") {
+        if (/geen geplande match/i.test(tekst)) return null;
+        const m = tekst.match(
+          /^(Thuis|Uit)\s*(?:vs|bij|tegen)?\s*(.+?)(?:\s*(?:[•|]|\()\s*([^•|)]+?)\)?)?(?:\s*[•|]\s*(\d{1,2}[:u.]\d{2}))?$/i
+        );
+        if (!m) return null;
+        const rest1 = (m[3] || "").trim();
+        const isUurInRest1 = /^\d{1,2}[:u.]\d{2}$/.test(rest1);
+        return buildVolgendeMatchMarkup({
+          thuis: /^thuis$/i.test(m[1]),
+          tegenstander: m[2].trim(),
+          datum: isUurInRest1 ? "" : rest1,
+          uur: m[4] ? m[4].trim() : isUurInRest1 ? rest1 : "",
+        });
+      }
+
+      return null;
+    }
+
+    function installeerLiveUpgradeObserver() {
+      if (typeof MutationObserver === "undefined") return;
+
+      if (ptnEl) {
+        const obsPtn = new MutationObserver(() => {
+          if (internAanHetRenderen) return;
+          const ruw = String(ptnEl.textContent || "").trim();
+          if (/^\d+$/.test(ruw)) {
+            internAanHetRenderen = true;
+            ptnEl.textContent = `${ruw} ptn`;
+            internAanHetRenderen = false;
+          }
+        });
+        obsPtn.observe(ptnEl, { childList: true, characterData: true, subtree: true });
+      }
+
+      if (lastEl) {
+        const obsLast = new MutationObserver(() => {
+          if (internAanHetRenderen || lastEl.querySelector(".fav-match-main")) return;
+          const upgraded = upgradeExterneMatchText("last", lastEl.textContent || "");
+          if (!upgraded) return;
+          internAanHetRenderen = true;
+          if (lastDateEl && upgraded.datum) lastDateEl.textContent = upgraded.datum;
+          lastEl.innerHTML = upgraded.html;
+          internAanHetRenderen = false;
+        });
+        obsLast.observe(lastEl, { childList: true, characterData: true, subtree: true });
+      }
+
+      if (nextEl) {
+        const obsNext = new MutationObserver(() => {
+          if (internAanHetRenderen || nextEl.querySelector(".fav-match-main")) return;
+          const upgraded = upgradeExterneMatchText("next", nextEl.textContent || "");
+          if (!upgraded) return;
+          internAanHetRenderen = true;
+          if (nextDateEl && upgraded.datum) nextDateEl.textContent = upgraded.datum;
+          nextEl.innerHTML = upgraded.html;
+          internAanHetRenderen = false;
+        });
+        obsNext.observe(nextEl, { childList: true, characterData: true, subtree: true });
+      }
     }
 
     function slugifyClient(naam) {
@@ -596,7 +983,7 @@ const {
     function inferSeizoenJaar(maandIdx) {
       const nu = new Date();
       const startJaar = nu.getUTCMonth() >= 6 ? nu.getUTCFullYear() : nu.getUTCFullYear() - 1;
-      return maandIdx >= 7 ? startJaar : startJaar + 1;
+      return maandIdx >= 6 ? startJaar : startJaar + 1;
     }
 
     function parseDatumMs(datumStr) {
@@ -848,38 +1235,31 @@ const {
       nameEl.setAttribute("href", club.clubUrl || "#");
       reeksEl.textContent = club.reeks || "Provinciaal Antwerpen";
 
+      internAanHetRenderen = true;
+
       posEl.textContent = club.positie ? `${club.positie}e` : "—";
-      ptnEl.textContent = club.punten !== null && club.punten !== undefined ? `${club.punten} ptn` : "—";
+      ptnEl.textContent =
+        club.punten !== null && club.punten !== undefined ? `${club.punten} ptn` : "—";
 
       if (club.laatsteMatch) {
-        const prefix = club.laatsteMatch.thuis ? "Thuis vs" : "Uit bij";
-        const res = club.laatsteMatch.resultaat || "";
-        const pillHtml = res
-          ? `<span class="fav-res-pill fav-res-pill--${escapeHtml(res)}">${escapeHtml(res)}</span>`
-          : "";
-        lastEl.innerHTML = `
-          <span class="fav-match-text">${escapeHtml(prefix)} ${escapeHtml(club.laatsteMatch.tegenstander)}</span>
-          <span class="fav-match-score-wrap">
-            <span class="fav-match-score">${escapeHtml(club.laatsteMatch.score || "")}</span>
-            ${pillHtml}
-          </span>
-        `;
+        const renderedLast = buildLaatsteMatchMarkup(club.laatsteMatch);
+        if (lastDateEl) lastDateEl.textContent = renderedLast.datum;
+        lastEl.innerHTML = renderedLast.html;
       } else {
+        if (lastDateEl) lastDateEl.textContent = "";
         lastEl.textContent = "Geen recente uitslag";
       }
 
       if (club.volgendeMatch) {
-        const prefix = club.volgendeMatch.thuis ? "Thuis vs" : "Uit bij";
-        const datumTijd = [club.volgendeMatch.datum, club.volgendeMatch.uur]
-          .filter(Boolean)
-          .join(" • ");
-        nextEl.innerHTML = `
-          <span class="fav-match-text">${escapeHtml(prefix)} ${escapeHtml(club.volgendeMatch.tegenstander)}</span>
-          ${datumTijd ? `<span class="fav-match-date">${escapeHtml(datumTijd)}</span>` : ""}
-        `;
+        const renderedNext = buildVolgendeMatchMarkup(club.volgendeMatch);
+        if (nextDateEl) nextDateEl.textContent = renderedNext.datum;
+        nextEl.innerHTML = renderedNext.html;
       } else {
+        if (nextDateEl) nextDateEl.textContent = "";
         nextEl.textContent = "Geen geplande match";
       }
+
+      internAanHetRenderen = false;
 
       clubLinkEl.setAttribute("href", club.clubUrl || "#");
       reeksLinkEl.setAttribute("href", club.reeksUrl || "/alle-reeksen");
@@ -1024,6 +1404,8 @@ const {
         toonPicker(false);
       });
     }
+
+    installeerLiveUpgradeObserver();
 
     if (!herstelOpgeslagenFavoriet()) {
       toonPicker(false);
