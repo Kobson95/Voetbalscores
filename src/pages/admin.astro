@@ -425,7 +425,7 @@ const pageTitle = "Admin — Voetbalscores";
             <div class="accordion-body">
               <h3>2A. Topschutters CSV</h3>
               <p class="muted">
-                Kolommen: <code>Reeks;Ploeg;Speler;Doelpunten</code>. Koppelt automatisch aan club &amp; speler en behoudt bestaande kaarten.
+                Kolommen: <code>Reeks;Ploeg;Speler;Doelpunten</code>. Koppelt primair aan de exacte ploeg (A of B) en behoudt bestaande kaarten.
               </p>
               <div class="form-grid">
                 <div class="field full">
@@ -455,7 +455,7 @@ const pageTitle = "Admin — Voetbalscores";
                   <thead>
                     <tr>
                       <th>Reeks</th>
-                      <th>Ploeg / Club</th>
+                      <th>Ploeg</th>
                       <th>Speler</th>
                       <th>Goals</th>
                       <th>Actie</th>
@@ -500,7 +500,7 @@ const pageTitle = "Admin — Voetbalscores";
                     <tr>
                       <th>Reeks</th>
                       <th>Speler</th>
-                      <th>Ploeg / Club</th>
+                      <th>Ploeg</th>
                       <th>Geel</th>
                       <th>Rood</th>
                       <th>Laatste geel</th>
@@ -518,6 +518,10 @@ const pageTitle = "Admin — Voetbalscores";
                 <div class="field">
                   <label for="ls-club">Club</label>
                   <select id="ls-club" required></select>
+                </div>
+                <div class="field">
+                  <label for="ls-ploeg">Ploeg (A / B, optioneel)</label>
+                  <select id="ls-ploeg"></select>
                 </div>
                 <div class="field">
                   <label for="ls-reeks">Reeks (optioneel)</label>
@@ -740,6 +744,7 @@ const pageTitle = "Admin — Voetbalscores";
           ploegenByReeks: new Map(),
           ploegenByClub: new Map(),
           spelersById: new Map(),
+          spelersByPloeg: new Map(),
           spelersByClub: new Map(),
           wedstrijdenById: new Map(),
           wedstrijdenByReeks: new Map(),
@@ -757,6 +762,8 @@ const pageTitle = "Admin — Voetbalscores";
 
         // Open drawers per matchId -> "thuis" | "uit"
         openDrawers: new Map(),
+        // Per matchId + side ("matchId:thuis") of ook andere clubspelers getoond worden
+        expandedClubPlayers: new Set(),
         // Open datum-editors per matchId
         openDateEditors: new Set(),
 
@@ -942,6 +949,53 @@ const pageTitle = "Admin — Voetbalscores";
       }
 
       // =====================================================================
+      // PLOEG-SPELERS HELPER (A/B SCHEIDING MET FALLBACK)
+      // =====================================================================
+      function getSpelersVoorPloeg(ploeg, includeClubFallback = false) {
+        if (!ploeg) return [];
+        const ploegSpelers = ploeg.id ? state.maps.spelersByPloeg.get(ploeg.id) || [] : [];
+        const clubSpelers = ploeg.club_id ? state.maps.spelersByClub.get(ploeg.club_id) || [] : [];
+
+        if (ploegSpelers.length === 0) {
+          // Geen expliciete ploeg_id koppeling aanwezig -> fallback op club
+          return {
+            spelers: clubSpelers,
+            isFallback: clubSpelers.length > 0,
+            extraClubSpelers: [],
+          };
+        }
+
+        if (!includeClubFallback) {
+          return {
+            spelers: ploegSpelers,
+            isFallback: false,
+            extraClubSpelers: clubSpelers.filter((s) => s.ploeg_id && s.ploeg_id !== ploeg.id),
+          };
+        }
+
+        const ploegIds = new Set(ploegSpelers.map((s) => s.id));
+        const extra = clubSpelers.filter((s) => !ploegIds.has(s.id));
+        return {
+          spelers: [...ploegSpelers, ...extra],
+          isFallback: false,
+          extraClubSpelers: [],
+        };
+      }
+
+      function getDoelpuntenVoorSpelerInPloeg(spelerId, ploegId) {
+        if (!spelerId || !ploegId) return null;
+        let count = 0;
+        let seenAny = false;
+        for (const d of state.doelpunten) {
+          if (d.ploeg_id === ploegId) seenAny = true;
+          if (d.speler_id === spelerId && d.ploeg_id === ploegId && !d.is_owngoal) {
+            count += 1;
+          }
+        }
+        return seenAny ? count : null;
+      }
+
+      // =====================================================================
       // WINTERSTOP-PROOF SCHORSING & OP SCHERP LOGICA
       // =====================================================================
       function parseKaartDatumNaarDate(rawDatum) {
@@ -980,7 +1034,6 @@ const pageTitle = "Admin — Voetbalscores";
         let jaar = m[3] ? parseInt(m[3], 10) : nu.getFullYear();
         if (jaar < 100) jaar += 2000;
 
-        // Seizoensovergang dec/jan/feb t.o.v. zomer/najaar
         if (!m[3] && nu.getMonth() <= 5 && maandIdx >= 7) {
           jaar -= 1;
         }
@@ -1004,7 +1057,6 @@ const pageTitle = "Admin — Voetbalscores";
         const geel = Number(speler?.geel || 0);
         if (geel <= 0) return { code: "ok", html: "" };
 
-        // 2, 5, 8, ... gele kaarten -> Op scherp
         if (geel % 3 === 2) {
           return {
             code: "op_scherp",
@@ -1012,7 +1064,6 @@ const pageTitle = "Admin — Voetbalscores";
           };
         }
 
-        // 3, 6, 9, ... gele kaarten -> Geschorst tot na eerstvolgende effectief gespeelde match
         if (geel % 3 === 0 && speler?.laatste_gele_kaart) {
           const kaartDt = parseKaartDatumNaarDate(speler.laatste_gele_kaart);
           if (kaartDt) {
@@ -1054,6 +1105,7 @@ const pageTitle = "Admin — Voetbalscores";
         m.ploegenByReeks.clear();
         m.ploegenByClub.clear();
         m.spelersById.clear();
+        m.spelersByPloeg.clear();
         m.spelersByClub.clear();
         m.wedstrijdenById.clear();
         m.wedstrijdenByReeks.clear();
@@ -1083,6 +1135,10 @@ const pageTitle = "Admin — Voetbalscores";
         });
         for (const s of state.spelers) {
           m.spelersById.set(s.id, s);
+          if (s.ploeg_id) {
+            if (!m.spelersByPloeg.has(s.ploeg_id)) m.spelersByPloeg.set(s.ploeg_id, []);
+            m.spelersByPloeg.get(s.ploeg_id).push(s);
+          }
           if (s.club_id) {
             if (!m.spelersByClub.has(s.club_id)) m.spelersByClub.set(s.club_id, []);
             m.spelersByClub.get(s.club_id).push(s);
@@ -1209,7 +1265,6 @@ const pageTitle = "Admin — Voetbalscores";
       // SELECTS, STATISTIEKEN & BEHEER-LIJSTEN VULLEN
       // =====================================================================
       function vulSelectsEnOverzichten() {
-        // Database stats
         const setTxt = (id, v) => {
           const el = document.getElementById(id);
           if (el) el.textContent = String(v);
@@ -1229,13 +1284,11 @@ const pageTitle = "Admin — Voetbalscores";
         setTxt("tab-uitslagen-badge", openTotaal);
         setTxt("tab-beheer-badge", state.spelers.length);
 
-        // Schorsingen teller
         const geschorstAantal = state.spelers.filter(
           (s) => getSpelerKaartStatus(s).code === "geschorst"
         ).length;
         setTxt("schorsing-count-badge", geschorstAantal);
 
-        // Speeldag dropdown
         const sdSelect = document.getElementById("filter-speeldag");
         if (sdSelect) {
           const sdSet = new Set();
@@ -1261,7 +1314,6 @@ const pageTitle = "Admin — Voetbalscores";
           }
         }
 
-        // Reeks selects
         const reeksOpts = state.reeksen
           .map((r) => `<option value="${r.id}">${escapeHtml(r.naam)}</option>`)
           .join("");
@@ -1292,7 +1344,6 @@ const pageTitle = "Admin — Voetbalscores";
           if (prev && state.maps.reeksenById.has(prev)) modalReeks.value = prev;
         }
 
-        // Clubs select
         const lsClub = document.getElementById("ls-club");
         if (lsClub) {
           const prev = lsClub.value;
@@ -1300,9 +1351,9 @@ const pageTitle = "Admin — Voetbalscores";
             .map((c) => `<option value="${c.id}">${escapeHtml(c.naam)}</option>`)
             .join("");
           if (prev && state.maps.clubsById.has(prev)) lsClub.value = prev;
+          vulLosseSpelerPloegen();
         }
 
-        // Seizoenen select & lijst
         const seizoenOpts = state.seizoenen
           .map((s) => `<option value="${s.id}">${escapeHtml(s.naam)}</option>`)
           .join("");
@@ -1359,6 +1410,22 @@ const pageTitle = "Admin — Voetbalscores";
         if (ploegen.length > 1) uitSel.selectedIndex = 1;
       }
 
+      function vulLosseSpelerPloegen() {
+        const clubId = document.getElementById("ls-club")?.value;
+        const ploegSel = document.getElementById("ls-ploeg");
+        if (!ploegSel) return;
+
+        const ploegen = clubId ? state.maps.ploegenByClub.get(clubId) || [] : [];
+        ploegSel.innerHTML =
+          `<option value="">-- Kies ploeg (A / B) --</option>` +
+          ploegen
+            .map((p) => {
+              const rks = state.maps.reeksenById.get(p.reeks_id)?.naam || "";
+              return `<option value="${p.id}">${escapeHtml(p.naam)}${rks ? ` (${escapeHtml(rks)})` : ""}</option>`;
+            })
+            .join("");
+      }
+
       // =====================================================================
       // TAB 1 RENDEREN: WEDSTRIJDEN PER REEKS + GOALS/KAARTEN
       // =====================================================================
@@ -1381,8 +1448,8 @@ const pageTitle = "Admin — Voetbalscores";
               normNaam(thuis?.naam).includes(zoek) || normNaam(uit?.naam).includes(zoek);
 
             if (!ploegMatch) {
-              const thuisSpelers = thuis ? state.maps.spelersByClub.get(thuis.club_id) || [] : [];
-              const uitSpelers = uit ? state.maps.spelersByClub.get(uit.club_id) || [] : [];
+              const thuisSpelers = getSpelersVoorPloeg(thuis, true).spelers || [];
+              const uitSpelers = getSpelersVoorPloeg(uit, true).spelers || [];
               const spelerMatch = [...thuisSpelers, ...uitSpelers].some((s) =>
                 normNaam(`${s.voornaam} ${s.achternaam}`).includes(zoek)
               );
@@ -1399,7 +1466,6 @@ const pageTitle = "Admin — Voetbalscores";
 
         const basisMatchen = getGefilterdeWedstrijdenZonderDag();
 
-        // Update dag-pills met tellers
         const dagTellers = { alle: basisMatchen.length, vr: 0, za: 0, zo: 0, overig: 0 };
         for (const w of basisMatchen) {
           const code = getDagCodeVanIso(w.datum || "");
@@ -1412,7 +1478,6 @@ const pageTitle = "Admin — Voetbalscores";
           pill.classList.toggle("active", d === state.selectedDay);
         });
 
-        // Filter op dag + alleen open
         const gefilterd = basisMatchen.filter((w) => {
           if (state.selectedDay !== "alle") {
             if (getDagCodeVanIso(w.datum || "") !== state.selectedDay) return false;
@@ -1423,7 +1488,6 @@ const pageTitle = "Admin — Voetbalscores";
           return true;
         });
 
-        // Voortgangsbalk bijwerken
         const afgewerkt = basisMatchen.filter(
           (w) => isWedstrijdEffectiefGespeeld(w) || w.status === "uitgesteld"
         ).length;
@@ -1457,7 +1521,6 @@ const pageTitle = "Admin — Voetbalscores";
           return;
         }
 
-        // Groepeer per reeks
         const perReeks = new Map();
         for (const w of gefilterd) {
           if (!perReeks.has(w.reeks_id)) perReeks.set(w.reeks_id, []);
@@ -1672,16 +1735,22 @@ const pageTitle = "Admin — Voetbalscores";
       }
 
       // =====================================================================
-      // GOALS & KAARTEN DRAWER PER WEDSTRIJD
+      // GOALS & KAARTEN DRAWER PER WEDSTRIJD (A/B PLOEG-GESCHEIDEN)
       // =====================================================================
       function renderEventsDrawerHtml(w, side = "thuis") {
         const thuis = state.maps.ploegenById.get(w.thuis_ploeg_id);
         const uit = state.maps.ploegenById.get(w.uit_ploeg_id);
         const actievePloeg = side === "uit" ? uit : thuis;
         const clubId = actievePloeg?.club_id || "";
-        const spelers = clubId ? state.maps.spelersByClub.get(clubId) || [] : [];
+        const reeksNaam = state.maps.reeksenById.get(w.reeks_id)?.naam || "";
 
-        // Check of geregistreerde doelpunten overeenkomen met de matchscore
+        const expandKey = `${w.id}:${side}`;
+        const includeClubFallback = state.expandedClubPlayers.has(expandKey);
+        const { spelers, isFallback, extraClubSpelers } = getSpelersVoorPloeg(
+          actievePloeg,
+          includeClubFallback
+        );
+
         const matchGoals = state.maps.doelpuntenByMatch.get(w.id) || [];
         const thuisLogGoals = matchGoals.filter((g) => g.ploeg_id === w.thuis_ploeg_id).length;
         const uitLogGoals = matchGoals.filter((g) => g.ploeg_id === w.uit_ploeg_id).length;
@@ -1693,7 +1762,6 @@ const pageTitle = "Admin — Voetbalscores";
 
         const matchBadgeDatum = formatDatumKaartBadge(w.datum || "");
 
-        // Historiek van deze wedstrijd
         const matchKaarten = state.maps.kaartenByMatch.get(w.id) || [];
         const eventsLijstHtml = [
           ...matchGoals.map((g) => {
@@ -1763,21 +1831,49 @@ const pageTitle = "Admin — Voetbalscores";
                 data-filter-drawer-players="${w.id}"
                 placeholder="Filter spelers van ${escapeHtml(actievePloeg?.naam || "deze ploeg")}..."
               />
+              ${
+                isFallback
+                  ? `<div class="tiny-lbl" style="margin-top:0.35rem;">ℹ️ Geen aparte ploegkoppeling gevonden; clubspelers worden getoond.</div>`
+                  : extraClubSpelers.length > 0
+                    ? `<button
+                        type="button"
+                        class="btn btn-ghost btn-xxs"
+                        style="margin-top:0.35rem;"
+                        data-toggle-club-players="${w.id}"
+                        data-side="${side}"
+                      >
+                        ${
+                          includeClubFallback
+                            ? "Verberg andere clubploegen"
+                            : `+ Toon ook ${extraClubSpelers.length} speler(s) van andere A/B-ploeg`
+                        }
+                      </button>`
+                    : ""
+              }
             </div>
 
             <div class="drawer-players-list" id="drawer-players-${w.id}">
               ${
                 spelers.length === 0
-                  ? `<p class="muted">Nog geen spelers gekoppeld aan deze club. Voeg hieronder direct een speler toe.</p>`
+                  ? `<p class="muted">Nog geen spelers gekoppeld aan deze ploeg. Voeg hieronder direct een speler toe.</p>`
                   : spelers
                       .map((sp) => {
                         const statusInfo = getSpelerKaartStatus(sp, actievePloeg?.id);
                         const fullName = `${sp.voornaam || ""} ${sp.achternaam || ""}`.trim();
+                        const ploegGoals = getDoelpuntenVoorSpelerInPloeg(sp.id, actievePloeg?.id);
+                        const goalsWeergave =
+                          ploegGoals !== null ? ploegGoals : Number(sp.goals || 0);
+                        const anderePloeg =
+                          sp.ploeg_id && actievePloeg?.id && sp.ploeg_id !== actievePloeg.id
+                            ? state.maps.ploegenById.get(sp.ploeg_id)?.naam
+                            : "";
+
                         return `
                           <div class="player-stat-row" data-player-name="${escapeHtml(normNaam(fullName))}">
                             <div class="player-info">
                               <div class="player-name-line">
                                 <strong>${escapeHtml(fullName)}</strong>
+                                ${anderePloeg ? `<span class="status-tag tag-ok">${escapeHtml(anderePloeg)}</span>` : ""}
                                 ${statusInfo.html}
                               </div>
                               <div class="player-date-line">
@@ -1826,7 +1922,7 @@ const pageTitle = "Admin — Voetbalscores";
                             <div class="stat-steppers">
                               <div class="stepper-group">
                                 <button type="button" class="step-btn step-minus" data-stat-delta="-1" data-stat-type="goals" data-speler-id="${sp.id}" data-ploeg-id="${actievePloeg?.id || ""}" data-match-id="${w.id}">-1</button>
-                                <span class="step-val">⚽ ${Number(sp.goals || 0)}</span>
+                                <span class="step-val" title="Doelpunten voor deze ploeg (totaal speler: ${Number(sp.goals || 0)})">⚽ ${goalsWeergave}</span>
                                 <button type="button" class="step-btn step-plus" data-stat-delta="1" data-stat-type="goals" data-speler-id="${sp.id}" data-ploeg-id="${actievePloeg?.id || ""}" data-match-id="${w.id}">+1</button>
                               </div>
 
@@ -1850,7 +1946,7 @@ const pageTitle = "Admin — Voetbalscores";
 
             <!-- SNEL NIEUWE SPELER TOEVOEGEN IN DEZE WEDSTRIJD -->
             <div class="quick-add-player-box">
-              <span class="tiny-lbl">+ Nieuwe speler bij ${escapeHtml(actievePloeg?.naam || "club")}:</span>
+              <span class="tiny-lbl">+ Nieuwe speler bij ${escapeHtml(actievePloeg?.naam || "ploeg")}:</span>
               <div class="quick-add-player-row">
                 <input type="text" id="qa-voornaam-${w.id}" placeholder="Voornaam" />
                 <input type="text" id="qa-achternaam-${w.id}" placeholder="Achternaam" />
@@ -1859,7 +1955,8 @@ const pageTitle = "Admin — Voetbalscores";
                   class="btn btn-emerald btn-xs"
                   data-quick-add-player="${w.id}"
                   data-club-id="${escapeHtml(clubId)}"
-                  data-reeks-id="${escapeHtml(w.reeks_id)}"
+                  data-ploeg-id="${escapeHtml(actievePloeg?.id || "")}"
+                  data-reeks-naam="${escapeHtml(reeksNaam)}"
                 >
                   ➕ Toevoegen
                 </button>
@@ -1964,7 +2061,6 @@ const pageTitle = "Admin — Voetbalscores";
         }
 
         if (tRaw === "" || uRaw === "") {
-          // Wacht tot beide vakjes ingevuld zijn
           return;
         }
 
@@ -2011,7 +2107,6 @@ const pageTitle = "Admin — Voetbalscores";
 
           Object.assign(sp, updatePayload);
 
-          // Log of verwijder ook in doelpunten / kaarten tabel
           if (delta > 0 && matchId && ploegId) {
             if (veld === "goals") {
               const { data: insData, error: insErr } = await supabase
@@ -2042,7 +2137,9 @@ const pageTitle = "Admin — Voetbalscores";
           } else if (delta < 0 && matchId) {
             if (veld === "goals") {
               const lijst = state.maps.doelpuntenByMatch.get(matchId) || [];
-              const laatste = [...lijst].reverse().find((x) => x.speler_id === spelerId);
+              const laatste = [...lijst]
+                .reverse()
+                .find((x) => x.speler_id === spelerId && (!ploegId || x.ploeg_id === ploegId));
               if (laatste) {
                 await supabase.from("doelpunten").delete().eq("id", laatste.id);
                 state.doelpunten = state.doelpunten.filter((x) => x.id !== laatste.id);
@@ -2280,18 +2377,19 @@ const pageTitle = "Admin — Voetbalscores";
         const opScherp = [];
 
         for (const s of state.spelers) {
-          const st = getSpelerKaartStatus(s);
+          const st = getSpelerKaartStatus(s, s.ploeg_id || null);
           if (st.code === "geschorst") geschorst.push(s);
           else if (st.code === "op_scherp") opScherp.push(s);
         }
 
         const renderRij = (s, badgeHtml) => {
+          const ploeg = s.ploeg_id ? state.maps.ploegenById.get(s.ploeg_id) : null;
           const club = state.maps.clubsById.get(s.club_id);
           return `
             <div class="mini-row">
               <div>
                 <strong>${escapeHtml(`${s.voornaam} ${s.achternaam}`)}</strong>
-                <span class="muted"> — ${escapeHtml(club?.naam || s.reeks_naam || "Onbekende club")}</span>
+                <span class="muted"> — ${escapeHtml(ploeg?.naam || club?.naam || s.reeks_naam || "Onbekende ploeg")}</span>
               </div>
               <div class="row-badges">
                 <span>🟨 ${s.geel || 0}</span>
@@ -2342,12 +2440,15 @@ const pageTitle = "Admin — Voetbalscores";
 
         const matches = state.spelers.filter((s) => {
           if (alleenSchorsing) {
-            const code = getSpelerKaartStatus(s).code;
+            const code = getSpelerKaartStatus(s, s.ploeg_id || null).code;
             if (code !== "geschorst" && code !== "op_scherp") return false;
           }
           if (zoek.length >= 2) {
+            const ploeg = s.ploeg_id ? state.maps.ploegenById.get(s.ploeg_id) : null;
             const club = state.maps.clubsById.get(s.club_id);
-            const hay = normNaam(`${s.voornaam} ${s.achternaam} ${club?.naam || ""} ${s.reeks_naam || ""}`);
+            const hay = normNaam(
+              `${s.voornaam} ${s.achternaam} ${ploeg?.naam || ""} ${club?.naam || ""} ${s.reeks_naam || ""}`
+            );
             if (!hay.includes(zoek)) return false;
           }
           return true;
@@ -2361,13 +2462,14 @@ const pageTitle = "Admin — Voetbalscores";
         container.innerHTML = matches
           .slice(0, 60)
           .map((s) => {
+            const ploeg = s.ploeg_id ? state.maps.ploegenById.get(s.ploeg_id) : null;
             const club = state.maps.clubsById.get(s.club_id);
-            const st = getSpelerKaartStatus(s);
+            const st = getSpelerKaartStatus(s, s.ploeg_id || null);
             return `
               <div class="beheer-speler-card">
                 <div>
                   <strong>${escapeHtml(`${s.voornaam} ${s.achternaam}`)}</strong> ${st.html}
-                  <div class="muted">${escapeHtml(club?.naam || "Geen club")} ${s.reeks_naam ? `· ${escapeHtml(s.reeks_naam)}` : ""}</div>
+                  <div class="muted">${escapeHtml(ploeg?.naam || club?.naam || "Geen ploeg")} ${s.reeks_naam ? `· ${escapeHtml(s.reeks_naam)}` : ""}</div>
                 </div>
                 <div class="beheer-speler-inputs">
                   <label>⚽ <input type="number" min="0" data-bsp-field="goals" data-speler-id="${s.id}" value="${Number(s.goals || 0)}" /></label>
@@ -2449,7 +2551,7 @@ const pageTitle = "Admin — Voetbalscores";
 
       function downloadCsvBackup(type) {
         let lines = [];
-        let filename = `voetbalscores_${type}_${new Date().toISOString().slice(0, 10)}.csv`;
+        const filename = `voetbalscores_${type}_${new Date().toISOString().slice(0, 10)}.csv`;
 
         if (type === "wedstrijden") {
           lines.push("Speeldag;Reeks;Datum;Uur;Thuis;Uit;Goals Thuis;Goals Uit;Status");
@@ -2473,23 +2575,39 @@ const pageTitle = "Admin — Voetbalscores";
           }
         } else if (type === "topschutters") {
           lines.push("Reeks;Ploeg;Speler;Doelpunten");
-          for (const s of state.spelers.filter((x) => Number(x.goals || 0) > 0)) {
-            const club = state.maps.clubsById.get(s.club_id)?.naam || "";
-            lines.push(
-              [s.reeks_naam || "", club, `${s.voornaam} ${s.achternaam}`.trim(), s.goals].join(";")
-            );
+          const perReeksPloegSpeler = new Map();
+          for (const d of state.doelpunten) {
+            if (d.is_owngoal || !d.speler_id || !d.ploeg_id) continue;
+            const match = state.maps.wedstrijdenById.get(d.wedstrijd_id);
+            const rks = match ? state.maps.reeksenById.get(match.reeks_id)?.naam || "" : "";
+            const pl = state.maps.ploegenById.get(d.ploeg_id)?.naam || "";
+            const sp = state.maps.spelersById.get(d.speler_id);
+            if (!sp) continue;
+            const key = `${rks}|${d.ploeg_id}|${d.speler_id}`;
+            const cur = perReeksPloegSpeler.get(key) || {
+              reeks: rks,
+              ploeg: pl,
+              speler: `${sp.voornaam} ${sp.achternaam}`.trim(),
+              goals: 0,
+            };
+            cur.goals += 1;
+            perReeksPloegSpeler.set(key, cur);
+          }
+          for (const row of perReeksPloegSpeler.values()) {
+            lines.push([row.reeks, row.ploeg, row.speler, row.goals].join(";"));
           }
         } else if (type === "kaarten") {
           lines.push("Reeks;Speler;Ploeg;Geel;Rood;Laatste Gele Kaart");
           for (const s of state.spelers.filter(
             (x) => Number(x.geel || 0) > 0 || Number(x.rood || 0) > 0
           )) {
+            const ploeg = s.ploeg_id ? state.maps.ploegenById.get(s.ploeg_id)?.naam || "" : "";
             const club = state.maps.clubsById.get(s.club_id)?.naam || "";
             lines.push(
               [
                 s.reeks_naam || "",
                 `${s.voornaam} ${s.achternaam}`.trim(),
-                club,
+                ploeg || club,
                 s.geel || 0,
                 s.rood || 0,
                 s.laatste_gele_kaart || "",
@@ -2566,8 +2684,15 @@ const pageTitle = "Admin — Voetbalscores";
         };
       }
 
-      function zoekBestaandeSpeler(clubId, volledigeNaam) {
+      function zoekBestaandeSpeler(ploegId, clubId, volledigeNaam) {
         const doel = normNaam(volledigeNaam);
+        if (ploegId) {
+          const ploegSpelers = state.maps.spelersByPloeg.get(ploegId) || [];
+          const hit =
+            ploegSpelers.find((s) => normNaam(`${s.voornaam} ${s.achternaam}`) === doel) ||
+            ploegSpelers.find((s) => normNaam(`${s.achternaam} ${s.voornaam}`) === doel);
+          if (hit) return hit;
+        }
         const kandidaten = clubId ? state.maps.spelersByClub.get(clubId) || [] : state.spelers;
         return (
           kandidaten.find((s) => normNaam(`${s.voornaam} ${s.achternaam}`) === doel) ||
@@ -2675,7 +2800,6 @@ const pageTitle = "Admin — Voetbalscores";
         const btn = document.getElementById("wedstrijd-csv-import-btn");
         if (btn) btn.disabled = true;
 
-        // Indexeer bestaande wedstrijden op sleutel: reeks_id|speeldag|thuis_ploeg_id|uit_ploeg_id
         const bestaandMap = new Map();
         for (const w of state.wedstrijden) {
           const key = `${w.reeks_id}|${parseSpeeldagNummer(w.speeldag)}|${w.thuis_ploeg_id}|${w.uit_ploeg_id}`;
@@ -2790,9 +2914,11 @@ const pageTitle = "Admin — Voetbalscores";
             continue;
           }
 
-          const bestaand = zoekBestaandeSpeler(club.id, spelerNaam);
+          const bestaand = zoekBestaandeSpeler(ploeg?.id || null, club.id, spelerNaam);
           geldig.push({
             reeksNaam: reeks?.naam || reeksNaam,
+            ploegId: ploeg?.id || bestaand?.ploeg_id || null,
+            ploegNaam: ploeg?.naam || club.naam,
             clubId: club.id,
             clubNaam: club.naam,
             spelerNaam,
@@ -2811,7 +2937,7 @@ const pageTitle = "Admin — Voetbalscores";
             (g) => `
             <tr>
               <td>${escapeHtml(g.reeksNaam)}</td>
-              <td>${escapeHtml(g.clubNaam)}</td>
+              <td>${escapeHtml(g.ploegNaam)}</td>
               <td>${escapeHtml(g.spelerNaam)}</td>
               <td><strong>${g.goals}</strong></td>
               <td>${g.bestaandId ? "Bijwerken" : "Nieuw"}</td>
@@ -2842,13 +2968,17 @@ const pageTitle = "Admin — Voetbalscores";
               teUpdaten.push({
                 id: it.bestaandId,
                 goals: it.goals,
+                ploeg_id: it.ploegId || undefined,
+                reeks_naam: it.reeksNaam || undefined,
               });
             } else {
               teInserten.push({
                 club_id: it.clubId,
+                ploeg_id: it.ploegId,
+                reeks_naam: it.reeksNaam || null,
                 voornaam,
                 achternaam,
-                slug: maakSlug(`${voornaam}-${achternaam}-${it.clubId.slice(0, 4)}`),
+                slug: maakSlug(`${voornaam}-${achternaam}-${(it.ploegId || it.clubId).slice(0, 4)}`),
                 actief: true,
                 goals: it.goals,
                 geel: 0,
@@ -2867,9 +2997,12 @@ const pageTitle = "Admin — Voetbalscores";
 
           for (let i = 0; i < teUpdaten.length; i += 50) {
             await Promise.all(
-              teUpdaten.slice(i, i + 50).map((u) =>
-                supabase.from("spelers").update({ goals: u.goals }).eq("id", u.id)
-              )
+              teUpdaten.slice(i, i + 50).map((u) => {
+                const payload = { goals: u.goals };
+                if (u.ploeg_id) payload.ploeg_id = u.ploeg_id;
+                if (u.reeks_naam) payload.reeks_naam = u.reeks_naam;
+                return supabase.from("spelers").update(payload).eq("id", u.id);
+              })
             );
           }
 
@@ -2935,9 +3068,11 @@ const pageTitle = "Admin — Voetbalscores";
             continue;
           }
 
-          const bestaand = zoekBestaandeSpeler(club.id, spelerNaam);
+          const bestaand = zoekBestaandeSpeler(ploeg?.id || null, club.id, spelerNaam);
           geldig.push({
             reeksNaam: reeks?.naam || reeksNaam,
+            ploegId: ploeg?.id || bestaand?.ploeg_id || null,
+            ploegNaam: ploeg?.naam || club.naam,
             clubId: club.id,
             clubNaam: club.naam,
             spelerNaam,
@@ -2959,7 +3094,7 @@ const pageTitle = "Admin — Voetbalscores";
             <tr>
               <td>${escapeHtml(g.reeksNaam)}</td>
               <td>${escapeHtml(g.spelerNaam)}</td>
-              <td>${escapeHtml(g.clubNaam)}</td>
+              <td>${escapeHtml(g.ploegNaam)}</td>
               <td>${g.geel}</td>
               <td>${g.rood}</td>
               <td>${escapeHtml(g.laatsteGeel || "-")}</td>
@@ -2993,13 +3128,17 @@ const pageTitle = "Admin — Voetbalscores";
                 geel: it.geel,
                 rood: it.rood,
                 laatste_gele_kaart: it.laatsteGeel || null,
+                ploeg_id: it.ploegId || undefined,
+                reeks_naam: it.reeksNaam || undefined,
               });
             } else {
               teInserten.push({
                 club_id: it.clubId,
+                ploeg_id: it.ploegId,
+                reeks_naam: it.reeksNaam || null,
                 voornaam,
                 achternaam,
-                slug: maakSlug(`${voornaam}-${achternaam}-${it.clubId.slice(0, 4)}`),
+                slug: maakSlug(`${voornaam}-${achternaam}-${(it.ploegId || it.clubId).slice(0, 4)}`),
                 actief: true,
                 goals: 0,
                 geel: it.geel,
@@ -3019,16 +3158,16 @@ const pageTitle = "Admin — Voetbalscores";
 
           for (let i = 0; i < teUpdaten.length; i += 50) {
             await Promise.all(
-              teUpdaten.slice(i, i + 50).map((u) =>
-                supabase
-                  .from("spelers")
-                  .update({
-                    geel: u.geel,
-                    rood: u.rood,
-                    laatste_gele_kaart: u.laatste_gele_kaart,
-                  })
-                  .eq("id", u.id)
-              )
+              teUpdaten.slice(i, i + 50).map((u) => {
+                const payload = {
+                  geel: u.geel,
+                  rood: u.rood,
+                  laatste_gele_kaart: u.laatste_gele_kaart,
+                };
+                if (u.ploeg_id) payload.ploeg_id = u.ploeg_id;
+                if (u.reeks_naam) payload.reeks_naam = u.reeks_naam;
+                return supabase.from("spelers").update(payload).eq("id", u.id);
+              })
             );
           }
 
@@ -3246,7 +3385,6 @@ const pageTitle = "Admin — Voetbalscores";
         if (btn) btn.disabled = true;
 
         try {
-          // Geen slug meesturen naar ploegen (schema heeft reeks_id, club_id, naam)
           const rows = nieuwe.map((p) => ({
             reeks_id: p.reeks_id,
             club_id: p.club_id,
@@ -3340,7 +3478,6 @@ const pageTitle = "Admin — Voetbalscores";
       document.addEventListener("DOMContentLoaded", () => {
         initAdmin();
 
-        // Waarschuwing bij sluiten als er nog opgeslagen wordt
         window.addEventListener("beforeunload", (e) => {
           if (state.pendingSaves > 0) {
             e.preventDefault();
@@ -3348,7 +3485,6 @@ const pageTitle = "Admin — Voetbalscores";
           }
         });
 
-        // Globale sneltoetsen (Ctrl/Cmd + S, Escape)
         document.addEventListener("keydown", (e) => {
           if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
             e.preventDefault();
@@ -3360,7 +3496,6 @@ const pageTitle = "Admin — Voetbalscores";
           }
         });
 
-        // Toast Undo knop
         document.getElementById("global-toast-undo")?.addEventListener("click", async () => {
           if (typeof state.lastUndo === "function") {
             const fn = state.lastUndo;
@@ -3370,7 +3505,6 @@ const pageTitle = "Admin — Voetbalscores";
           }
         });
 
-        // Login form
         document.getElementById("login-form")?.addEventListener("submit", async (e) => {
           e.preventDefault();
           if (!supabase) return;
@@ -3391,7 +3525,6 @@ const pageTitle = "Admin — Voetbalscores";
           await toonDashboardVoorUser(data.user);
         });
 
-        // Logout, Ververs & Publiceer
         document.getElementById("logout-btn")?.addEventListener("click", async () => {
           if (supabase) await supabase.auth.signOut();
           toonLoginScherm();
@@ -3402,7 +3535,6 @@ const pageTitle = "Admin — Voetbalscores";
         document.getElementById("publish-btn")?.addEventListener("click", triggerVercelDeploy);
         document.getElementById("publish-btn-tab1")?.addEventListener("click", triggerVercelDeploy);
 
-        // Modal knoppen
         document.getElementById("open-stand-modal-btn")?.addEventListener("click", () => openStandModal());
         document
           .getElementById("open-schorsingen-modal-btn")
@@ -3417,7 +3549,6 @@ const pageTitle = "Admin — Voetbalscores";
           renderStandInModal(e.target.value);
         });
 
-        // Deploy hook opslaan / testen
         document.getElementById("save-deploy-hook-btn")?.addEventListener("click", () => {
           const val = document.getElementById("deploy-hook-url")?.value.trim() || "";
           localStorage.setItem(HOOK_STORAGE_KEY, val);
@@ -3429,7 +3560,6 @@ const pageTitle = "Admin — Voetbalscores";
         });
         document.getElementById("test-deploy-hook-btn")?.addEventListener("click", triggerVercelDeploy);
 
-        // Hoofdtabs
         document.querySelectorAll(".tab-btn").forEach((btn) => {
           btn.addEventListener("click", () => {
             const target = btn.dataset.tab;
@@ -3439,7 +3569,6 @@ const pageTitle = "Admin — Voetbalscores";
           });
         });
 
-        // Tab 1 Filters & Speeldag navigatie
         const sdSelect = document.getElementById("filter-speeldag");
         sdSelect?.addEventListener("change", (e) => {
           state.selectedSpeeldag = e.target.value;
@@ -3497,16 +3626,13 @@ const pageTitle = "Admin — Voetbalscores";
           renderUitslagenTab();
         });
 
-        // Delegated Events op Tab 1
         const uitslagenContainer = document.getElementById("uitslagen-lijst");
         const autoSaveTimers = new Map();
 
         uitslagenContainer?.addEventListener("input", (e) => {
-          // Score-vakjes debounced auto-save (ook geschikt voor 2 cijfers zoals 10+)
           const box = e.target.closest(".score-box");
           if (box) {
             const matchId = box.dataset.matchId;
-
             clearTimeout(autoSaveTimers.get(matchId));
             autoSaveTimers.set(
               matchId,
@@ -3515,7 +3641,6 @@ const pageTitle = "Admin — Voetbalscores";
             return;
           }
 
-          // Speler filter binnen open drawer
           const drawerSearch = e.target.closest(".drawer-player-filter");
           if (drawerSearch) {
             const matchId = drawerSearch.dataset.filterDrawerPlayers;
@@ -3536,7 +3661,6 @@ const pageTitle = "Admin — Voetbalscores";
             const matchId = box.dataset.matchId;
             const side = box.dataset.scoreSide;
 
-            // Als je in thuis op Enter drukt en uit is nog leeg -> spring naar uit
             if (side === "thuis") {
               const uitBox = document.querySelector(
                 `.score-box[data-match-id="${matchId}"][data-score-side="uit"]`
@@ -3554,12 +3678,10 @@ const pageTitle = "Admin — Voetbalscores";
         });
 
         uitslagenContainer?.addEventListener("click", async (e) => {
-          // Sluit open overflow menus als je ergens anders klikt
           if (!e.target.closest(".overflow-wrap")) {
             document.querySelectorAll(".overflow-menu").forEach((m) => (m.hidden = true));
           }
 
-          // Reset filter knop
           if (e.target.closest("#reset-open-filter-btn")) {
             state.onlyOpen = false;
             const cb = document.getElementById("filter-alleen-open");
@@ -3568,14 +3690,12 @@ const pageTitle = "Admin — Voetbalscores";
             return;
           }
 
-          // Reeks stand knop
           const standBtn = e.target.closest("[data-open-reeks-stand]");
           if (standBtn) {
             openStandModal(standBtn.dataset.openReeksStand);
             return;
           }
 
-          // Handmatig opslaan knop
           const saveBtn = e.target.closest("[data-save-match]");
           if (saveBtn) {
             const matchId = saveBtn.dataset.saveMatch;
@@ -3584,7 +3704,6 @@ const pageTitle = "Admin — Voetbalscores";
             return;
           }
 
-          // Overflow menu openen/sluiten
           const menuBtn = e.target.closest("[data-toggle-menu]");
           if (menuBtn) {
             const id = menuBtn.dataset.toggleMenu;
@@ -3595,7 +3714,6 @@ const pageTitle = "Admin — Voetbalscores";
             return;
           }
 
-          // Matchstatus wijzigen (Uitgesteld / Forfait / Gepland)
           const statusBtn = e.target.closest("[data-match-status]");
           if (statusBtn) {
             const matchId = statusBtn.dataset.matchStatus;
@@ -3630,7 +3748,6 @@ const pageTitle = "Admin — Voetbalscores";
             return;
           }
 
-          // Datum editor openen/sluiten
           const toggleDateBtn = e.target.closest("[data-toggle-date-editor]");
           if (toggleDateBtn) {
             const matchId = toggleDateBtn.dataset.toggleDateEditor;
@@ -3644,7 +3761,6 @@ const pageTitle = "Admin — Voetbalscores";
             return;
           }
 
-          // Datum opslaan
           const saveDateBtn = e.target.closest("[data-save-date]");
           if (saveDateBtn) {
             const matchId = saveDateBtn.dataset.saveDate;
@@ -3658,7 +3774,6 @@ const pageTitle = "Admin — Voetbalscores";
             return;
           }
 
-          // Goals & Kaarten drawer openen/sluiten
           const drawerBtn = e.target.closest("[data-toggle-drawer]");
           if (drawerBtn) {
             const matchId = drawerBtn.dataset.toggleDrawer;
@@ -3671,7 +3786,6 @@ const pageTitle = "Admin — Voetbalscores";
             return;
           }
 
-          // Wissel tussen Thuis en Uit in drawer
           const sideBtn = e.target.closest("[data-drawer-side]");
           if (sideBtn) {
             state.openDrawers.set(sideBtn.dataset.matchId, sideBtn.dataset.drawerSide);
@@ -3679,7 +3793,18 @@ const pageTitle = "Admin — Voetbalscores";
             return;
           }
 
-          // Score overnemen uit geregistreerde doelpunten
+          const expandClubBtn = e.target.closest("[data-toggle-club-players]");
+          if (expandClubBtn) {
+            const key = `${expandClubBtn.dataset.toggleClubPlayers}:${expandClubBtn.dataset.side}`;
+            if (state.expandedClubPlayers.has(key)) {
+              state.expandedClubPlayers.delete(key);
+            } else {
+              state.expandedClubPlayers.add(key);
+            }
+            renderUitslagenTab();
+            return;
+          }
+
           const applyScoreBtn = e.target.closest("[data-apply-logged-score]");
           if (applyScoreBtn) {
             const matchId = applyScoreBtn.dataset.applyLoggedScore;
@@ -3693,7 +3818,6 @@ const pageTitle = "Admin — Voetbalscores";
             return;
           }
 
-          // -1 / +1 op goals / geel / rood
           const stepBtn = e.target.closest("[data-stat-delta]");
           if (stepBtn) {
             const delta = parseInt(stepBtn.dataset.statDelta, 10);
@@ -3705,7 +3829,6 @@ const pageTitle = "Admin — Voetbalscores";
             return;
           }
 
-          // Laatste gele kaart datum opslaan
           const saveGeelBtn = e.target.closest("[data-save-laatste-geel]");
           if (saveGeelBtn) {
             const spelerId = saveGeelBtn.dataset.saveLaatsteGeel;
@@ -3715,7 +3838,6 @@ const pageTitle = "Admin — Voetbalscores";
             return;
           }
 
-          // Zet laatste gele kaart op matchdatum
           const todayGeelBtn = e.target.closest("[data-set-today-geel]");
           if (todayGeelBtn) {
             await slaLaatsteGeleKaartOp(
@@ -3725,18 +3847,18 @@ const pageTitle = "Admin — Voetbalscores";
             return;
           }
 
-          // Wis laatste gele kaart
           const clearGeelBtn = e.target.closest("[data-clear-laatste-geel]");
           if (clearGeelBtn) {
             await slaLaatsteGeleKaartOp(clearGeelBtn.dataset.clearLaatsteGeel, "");
             return;
           }
 
-          // Snel nieuwe speler toevoegen vanuit match drawer
           const qaBtn = e.target.closest("[data-quick-add-player]");
           if (qaBtn && supabase) {
             const matchId = qaBtn.dataset.quickAddPlayer;
             const clubId = qaBtn.dataset.clubId;
+            const ploegId = qaBtn.dataset.ploegId || null;
+            const reeksNaam = qaBtn.dataset.reeksNaam || null;
             const voornaam = schoonTekst(document.getElementById(`qa-voornaam-${matchId}`)?.value);
             const achternaam = schoonTekst(
               document.getElementById(`qa-achternaam-${matchId}`)?.value
@@ -3750,9 +3872,11 @@ const pageTitle = "Admin — Voetbalscores";
               .from("spelers")
               .insert({
                 club_id: clubId,
+                ploeg_id: ploegId,
+                reeks_naam: reeksNaam,
                 voornaam,
                 achternaam,
-                slug: maakSlug(`${voornaam}-${achternaam}-${clubId.slice(0, 4)}`),
+                slug: maakSlug(`${voornaam}-${achternaam}-${(ploegId || clubId).slice(0, 4)}`),
                 actief: true,
                 goals: 0,
                 geel: 0,
@@ -3774,7 +3898,6 @@ const pageTitle = "Admin — Voetbalscores";
             return;
           }
 
-          // Verwijder losse event uit match-historiek
           const delEvBtn = e.target.closest("[data-delete-event]");
           if (delEvBtn && supabase) {
             const tabel = delEvBtn.dataset.deleteEvent;
@@ -3792,7 +3915,6 @@ const pageTitle = "Admin — Voetbalscores";
               state.kaarten = state.kaarten.filter((x) => x.id !== evId);
             }
 
-            // Verlaag ook teller op speler met 1
             const sp = state.maps.spelersById.get(evObj.speler_id);
             if (sp) {
               const veld = tabel === "doelpunten" ? "goals" : evObj.type === "rood" ? "rood" : "geel";
@@ -3867,14 +3989,12 @@ const pageTitle = "Admin — Voetbalscores";
           }
         });
 
-        // CSV bestandsinputs koppelen
         koppelBestandAanTextarea("wedstrijd-csv-file", "wedstrijd-csv-text");
         koppelBestandAanTextarea("top-csv-file", "top-csv-text");
         koppelBestandAanTextarea("kaart-csv-file", "kaart-csv-text");
         koppelBestandAanTextarea("club-info-csv-file", "club-info-csv-text");
         koppelBestandAanTextarea("ploeg-csv-file", "ploeg-csv-text");
 
-        // CSV knoppen
         document
           .getElementById("wedstrijd-csv-check-btn")
           ?.addEventListener("click", controleerWedstrijdenCsv);
@@ -3910,7 +4030,6 @@ const pageTitle = "Admin — Voetbalscores";
           .getElementById("ploeg-csv-import-btn")
           ?.addEventListener("click", importeerPloegenCsv);
 
-        // Losse wedstrijd form
         document.getElementById("lw-reeks")?.addEventListener("change", vulLosseWedstrijdPloegen);
         document.getElementById("losse-wedstrijd-form")?.addEventListener("submit", async (e) => {
           e.preventDefault();
@@ -3945,11 +4064,14 @@ const pageTitle = "Admin — Voetbalscores";
           await laadAlles();
         });
 
-        // Losse speler form
+        document.getElementById("ls-club")?.addEventListener("change", vulLosseSpelerPloegen);
         document.getElementById("losse-speler-form")?.addEventListener("submit", async (e) => {
           e.preventDefault();
           if (!supabase) return;
           const club_id = document.getElementById("ls-club").value;
+          const ploeg_id = document.getElementById("ls-ploeg")?.value || null;
+          const reeksId = document.getElementById("ls-reeks")?.value || null;
+          const reeks_naam = reeksId ? state.maps.reeksenById.get(reeksId)?.naam || null : null;
           const voornaam = schoonTekst(document.getElementById("ls-voornaam").value);
           const achternaam = schoonTekst(document.getElementById("ls-achternaam").value);
           const goals = Math.max(0, parseInt(document.getElementById("ls-goals").value, 10) || 0);
@@ -3960,9 +4082,11 @@ const pageTitle = "Admin — Voetbalscores";
 
           const { error } = await supabase.from("spelers").insert({
             club_id,
+            ploeg_id,
+            reeks_naam,
             voornaam,
             achternaam,
-            slug: maakSlug(`${voornaam}-${achternaam}-${club_id.slice(0, 4)}`),
+            slug: maakSlug(`${voornaam}-${achternaam}-${(ploeg_id || club_id).slice(0, 4)}`),
             actief: true,
             goals,
             geel,
@@ -3979,7 +4103,6 @@ const pageTitle = "Admin — Voetbalscores";
           await laadAlles();
         });
 
-        // Seizoenen & Reeksen forms
         document.getElementById("nieuw-seizoen-form")?.addEventListener("submit", async (e) => {
           e.preventDefault();
           if (!supabase) return;
@@ -4068,7 +4191,6 @@ const pageTitle = "Admin — Voetbalscores";
         display: none !important;
       }
 
-      /* INPUTS OP 16PX ZODAT IPHONE SAFARI NOOIT INZOOMT */
       input,
       select,
       textarea {
@@ -4090,7 +4212,6 @@ const pageTitle = "Admin — Voetbalscores";
         border-color: var(--sky);
       }
 
-      /* KNOPPEN */
       .btn {
         display: inline-flex;
         align-items: center;
@@ -4185,7 +4306,6 @@ const pageTitle = "Admin — Voetbalscores";
         background: rgba(255, 255, 255, 0.05);
       }
 
-      /* TOAST MET UNDO */
       .toast {
         position: fixed;
         bottom: 1.25rem;
@@ -4238,7 +4358,6 @@ const pageTitle = "Admin — Voetbalscores";
         cursor: pointer;
       }
 
-      /* AUTH */
       .auth-wrap {
         min-height: 100vh;
         display: grid;
@@ -4298,7 +4417,6 @@ const pageTitle = "Admin — Voetbalscores";
         margin-top: 0.8rem;
       }
 
-      /* TOPBAR */
       .topbar {
         position: sticky;
         top: 0;
@@ -4364,7 +4482,6 @@ const pageTitle = "Admin — Voetbalscores";
         color: #fca5a5;
       }
 
-      /* MAIN CONTAINER & HOOFDTABS */
       .main-container {
         max-width: 1040px;
         margin: 0 auto;
@@ -4411,7 +4528,6 @@ const pageTitle = "Admin — Voetbalscores";
         border-radius: 999px;
       }
 
-      /* CARDS */
       .card {
         background: var(--card);
         border: 1px solid var(--border);
@@ -4436,7 +4552,6 @@ const pageTitle = "Admin — Voetbalscores";
         margin: 0;
       }
 
-      /* TAB 1 SNELBALK & VOORTGANG */
       .tab1-quick-actions {
         display: flex;
         flex-wrap: wrap;
@@ -4470,7 +4585,6 @@ const pageTitle = "Admin — Voetbalscores";
         transition: width 0.25s ease;
       }
 
-      /* FILTERBALK */
       .filter-grid-top {
         display: grid;
         grid-template-columns: 1fr 1fr;
@@ -4541,7 +4655,6 @@ const pageTitle = "Admin — Voetbalscores";
         accent-color: var(--emerald);
       }
 
-      /* REEKS GROEP & MATCHKAARTEN */
       .reeks-group {
         margin-bottom: 1.35rem;
       }
@@ -4783,7 +4896,6 @@ const pageTitle = "Admin — Voetbalscores";
         flex: 1 1 130px;
       }
 
-      /* GOALS & KAARTEN DRAWER */
       .events-drawer {
         margin-top: 0.65rem;
         padding: 0.75rem;
@@ -4985,7 +5097,6 @@ const pageTitle = "Admin — Voetbalscores";
         font-size: 0.82rem;
       }
 
-      /* TAB 2 BEHEER & ACCORDIONS */
       .section-head {
         display: flex;
         justify-content: space-between;
@@ -5191,7 +5302,6 @@ const pageTitle = "Admin — Voetbalscores";
         gap: 0.45rem;
       }
 
-      /* TABELLEN & MODAL */
       .table-wrap {
         overflow-x: auto;
         margin-top: 0.7rem;
@@ -5296,7 +5406,6 @@ const pageTitle = "Admin — Voetbalscores";
         padding: 2rem 1rem;
       }
 
-      /* RESPONSIVE MOBIEL */
       @media (max-width: 680px) {
         .filter-grid-top,
         .form-grid,
