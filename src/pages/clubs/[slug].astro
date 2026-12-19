@@ -45,6 +45,7 @@ interface ClubWedstrijdRij {
 
 interface ClubKaartItem {
   speler: string;
+  ploegLabel: string;
   geel: number;
   rood: number;
   laatsteGeel: string;
@@ -90,6 +91,7 @@ interface SupabaseWedstrijdRij {
 interface SupabaseSpelerRij {
   id?: string;
   club_id?: string | null;
+  ploeg_id?: string | null;
   voornaam?: string | null;
   achternaam?: string | null;
   naam?: string | null;
@@ -125,7 +127,7 @@ interface ClubPageProps {
   vorigeWedstrijd: VerrijkteWedstrijd | null;
   volgendeWedstrijd: VerrijkteWedstrijd | null;
   clubWedstrijden: ClubWedstrijdRij[];
-  clubTopschutters: { speler: string; goals: number }[];
+  clubTopschutters: { speler: string; ploegLabel: string; goals: number }[];
   clubKaarten: ClubKaartItem[];
   actueleReeksen: string[];
   heeftSupabaseKaarten: boolean;
@@ -138,33 +140,10 @@ function maakGoogleMapsRouteUrl(adres: string, naam: string): string {
 
 export async function getStaticPaths() {
   const NL_MAANDEN: Record<string, number> = {
-    januari: 0,
-    jan: 0,
-    februari: 1,
-    feb: 1,
-    maart: 2,
-    mrt: 2,
-    mar: 2,
-    april: 3,
-    apr: 3,
-    mei: 4,
-    may: 4,
-    juni: 5,
-    jun: 5,
-    juli: 6,
-    jul: 6,
-    augustus: 7,
-    aug: 7,
-    september: 8,
-    sep: 8,
-    sept: 8,
-    oktober: 9,
-    okt: 9,
-    oct: 9,
-    november: 10,
-    nov: 10,
-    december: 11,
-    dec: 11,
+    januari: 0, jan: 0, februari: 1, feb: 1, maart: 2, mrt: 2, mar: 2,
+    april: 3, apr: 3, mei: 4, may: 4, juni: 5, jun: 5, juli: 6, jul: 6,
+    augustus: 7, aug: 7, september: 8, sep: 8, sept: 8, oktober: 9, okt: 9, oct: 9,
+    november: 10, nov: 10, december: 11, dec: 11,
   };
 
   function parseOptionalCoord(waarde: unknown): number | null {
@@ -749,13 +728,7 @@ export async function getStaticPaths() {
             id: String(p.id),
             naam: String(p.naam || "").trim(),
             slug: slugifyClubLocal(p.slug || p.naam || ""),
-            gs: 0,
-            w: 0,
-            gl: 0,
-            v: 0,
-            dv: 0,
-            dt: 0,
-            ptn: 0,
+            gs: 0, w: 0, gl: 0, v: 0, dv: 0, dt: 0, ptn: 0,
           });
         }
 
@@ -772,29 +745,17 @@ export async function getStaticPaths() {
             thuisRij.gs += 1;
             thuisRij.dv += Math.trunc(gt);
             thuisRij.dt += Math.trunc(gu);
-            if (gt > gu) {
-              thuisRij.w += 1;
-              thuisRij.ptn += 3;
-            } else if (gt < gu) {
-              thuisRij.v += 1;
-            } else {
-              thuisRij.gl += 1;
-              thuisRij.ptn += 1;
-            }
+            if (gt > gu) { thuisRij.w += 1; thuisRij.ptn += 3; }
+            else if (gt < gu) { thuisRij.v += 1; }
+            else { thuisRij.gl += 1; thuisRij.ptn += 1; }
           }
           if (uitRij) {
             uitRij.gs += 1;
             uitRij.dv += Math.trunc(gu);
             uitRij.dt += Math.trunc(gt);
-            if (gu > gt) {
-              uitRij.w += 1;
-              uitRij.ptn += 3;
-            } else if (gu < gt) {
-              uitRij.v += 1;
-            } else {
-              uitRij.gl += 1;
-              uitRij.ptn += 1;
-            }
+            if (gu > gt) { uitRij.w += 1; uitRij.ptn += 3; }
+            else if (gu < gt) { uitRij.v += 1; }
+            else { uitRij.gl += 1; uitRij.ptn += 1; }
           }
         }
 
@@ -884,16 +845,8 @@ export async function getStaticPaths() {
         gewonnenAantal = pickField(rij, ["w", "gewonnen"], "0");
         gelijkAantal = pickField(rij, ["gl", "gelijk", "g_gelijk"], "0");
         verlorenAantal = pickField(rij, ["v", "verloren"], "0");
-        doelpuntenVoor = pickField(
-          rij,
-          ["dv", "goals voor", "doelpunten voor", "gf"],
-          "0"
-        );
-        doelpuntenTegen = pickField(
-          rij,
-          ["dt", "goals tegen", "doelpunten tegen", "ga"],
-          "0"
-        );
+        doelpuntenVoor = pickField(rij, ["dv", "goals voor", "doelpunten voor", "gf"], "0");
+        doelpuntenTegen = pickField(rij, ["dt", "goals tegen", "doelpunten tegen", "ga"], "0");
         const rawDs = pickField(rij, ["ds", "doelsaldo", "saldo", "gd"], "");
         if (rawDs !== "") {
           const numDs = toNumber(rawDs, Number.NaN);
@@ -931,36 +884,30 @@ export async function getStaticPaths() {
       uitkomst: bepaalUitkomst(w, slug),
     }));
 
-    const clubTopschutters = topschuttersRows
-      .filter((row) => {
-        const ploegVeld = pickField(
-          row,
-          ["ploeg", "team", "club", "vereniging"],
-          ""
-        ).trim();
-        return (
-          ploegVeld &&
-          (slugifyClubLocal(ploegVeld) === slug ||
-            basisClubSleutel(ploegVeld) === basisClubSleutel(clubNaam))
-        );
-      })
-      .map((row) => ({
-        speler: pickField(row, ["speler", "naam", "player"], "").trim(),
-        goals: toNumber(
-          pickField(row, ["goals", "doelpunten", "treffers", "aantal"], "0"),
-          0
-        ),
-      }))
-      .filter((s) => s.speler !== "")
-      .sort((a, b) => b.goals - a.goals || a.speler.localeCompare(b.speler, "nl"));
+    const clubTopschutters: { speler: string; ploegLabel: string; goals: number }[] =
+      topschuttersRows
+        .filter((row) => {
+          const ploegVeld = pickField(row, ["ploeg", "team", "club", "vereniging"], "").trim();
+          return (
+            ploegVeld &&
+            (slugifyClubLocal(ploegVeld) === slug ||
+              basisClubSleutel(ploegVeld) === basisClubSleutel(clubNaam))
+          );
+        })
+        .map((row) => ({
+          speler: pickField(row, ["speler", "naam", "player"], "").trim(),
+          ploegLabel: pickField(row, ["ploeg", "team", "club", "vereniging"], "").trim(),
+          goals: toNumber(
+            pickField(row, ["goals", "doelpunten", "treffers", "aantal"], "0"),
+            0
+          ),
+        }))
+        .filter((s) => s.speler !== "")
+        .sort((a, b) => b.goals - a.goals || a.speler.localeCompare(b.speler, "nl"));
 
     const clubKaarten: ClubKaartItem[] = kaartenRows
       .filter((row) => {
-        const ploegVeld = pickField(
-          row,
-          ["ploeg", "team", "club", "vereniging"],
-          ""
-        ).trim();
+        const ploegVeld = pickField(row, ["ploeg", "team", "club", "vereniging"], "").trim();
         return (
           ploegVeld &&
           (slugifyClubLocal(ploegVeld) === slug ||
@@ -977,6 +924,7 @@ export async function getStaticPaths() {
         ).trim();
         return {
           speler: pickField(row, ["speler", "naam", "player"], "").trim(),
+          ploegLabel: pickField(row, ["ploeg", "team", "club", "vereniging"], "").trim(),
           geel,
           rood,
           laatsteGeel,
@@ -990,27 +938,40 @@ export async function getStaticPaths() {
         return a.speler.localeCompare(b.speler, "nl");
       });
 
-    const sbClubSpelers = supabaseSpelers.filter((sp) => {
-      if (sbMatch?.id && sp.club_id && String(sp.club_id) === String(sbMatch.id)) {
-        return true;
-      }
-      const linkedClub = sp.club_id ? supabaseClubsById.get(String(sp.club_id)) : null;
-      if (linkedClub) {
-        const linkedSlug = slugifyClubLocal(linkedClub.slug || linkedClub.naam || "");
-        const linkedBasis = basisClubSleutel(linkedClub.naam || "");
-        if (linkedSlug === slug || (linkedBasis && linkedBasis === basisClubSleutel(clubNaam))) {
-          return true;
-        }
-      }
-      const ploegNaam = String(sp.ploeg_naam || "").trim();
-      if (ploegNaam) {
-        return (
-          slugifyClubLocal(ploegNaam) === slug ||
-          basisClubSleutel(ploegNaam) === basisClubSleutel(clubNaam)
-        );
-      }
-      return false;
-    });
+    // Prioriteer exacte ploeg_id koppeling (A vs B), met fallback op club_id als ploeg_id ontbreekt
+    const spelerMetPloegId = supabaseSpelers.filter((sp) => Boolean(sp.ploeg_id));
+    const sbClubSpelers =
+      clubPloegIds.size > 0 && spelerMetPloegId.length > 0
+        ? supabaseSpelers.filter((sp) => {
+            if (sp.ploeg_id) {
+              return clubPloegIds.has(String(sp.ploeg_id));
+            }
+            if (sbMatch?.id && sp.club_id && String(sp.club_id) === String(sbMatch.id)) {
+              return true;
+            }
+            return false;
+          })
+        : supabaseSpelers.filter((sp) => {
+            if (sbMatch?.id && sp.club_id && String(sp.club_id) === String(sbMatch.id)) {
+              return true;
+            }
+            const linkedClub = sp.club_id ? supabaseClubsById.get(String(sp.club_id)) : null;
+            if (linkedClub) {
+              const linkedSlug = slugifyClubLocal(linkedClub.slug || linkedClub.naam || "");
+              const linkedBasis = basisClubSleutel(linkedClub.naam || "");
+              if (linkedSlug === slug || (linkedBasis && linkedBasis === basisClubSleutel(clubNaam))) {
+                return true;
+              }
+            }
+            const ploegNaam = String(sp.ploeg_naam || "").trim();
+            if (ploegNaam) {
+              return (
+                slugifyClubLocal(ploegNaam) === slug ||
+                basisClubSleutel(ploegNaam) === basisClubSleutel(clubNaam)
+              );
+            }
+            return false;
+          });
 
     let heeftSupabaseKaarten = false;
 
@@ -1021,7 +982,9 @@ export async function getStaticPaths() {
             String(sp.speler || sp.naam || "").trim() ||
             `${String(sp.voornaam || "").trim()} ${String(sp.achternaam || "").trim()}`.trim();
           const goals = toNumber(sp.goals ?? sp.doelpunten ?? 0, 0);
-          return { speler: naam, goals };
+          const ploegObj = sp.ploeg_id ? supabasePloegenById.get(String(sp.ploeg_id)) : null;
+          const ploegLabel = String(ploegObj?.naam || sp.ploeg_naam || sp.reeks_naam || "").trim();
+          return { speler: naam, ploegLabel, goals };
         })
         .filter((s) => s.speler !== "" && s.goals > 0)
         .sort((a, b) => b.goals - a.goals || a.speler.localeCompare(b.speler, "nl"));
@@ -1034,8 +997,11 @@ export async function getStaticPaths() {
           const geel = toNumber(sp.geel ?? 0, 0);
           const rood = toNumber(sp.rood ?? 0, 0);
           const laatsteGeel = String(sp.laatste_gele_kaart || "").trim();
+          const ploegObj = sp.ploeg_id ? supabasePloegenById.get(String(sp.ploeg_id)) : null;
+          const ploegLabel = String(ploegObj?.naam || sp.ploeg_naam || sp.reeks_naam || "").trim();
           return {
             speler: naam,
+            ploegLabel,
             geel,
             rood,
             laatsteGeel,
@@ -1049,13 +1015,9 @@ export async function getStaticPaths() {
           return a.speler.localeCompare(b.speler, "nl");
         });
 
-      if (sbTop.length > 0) {
-        clubTopschutters.splice(0, clubTopschutters.length, ...sbTop);
-      }
-      if (sbCards.length > 0) {
-        clubKaarten.splice(0, clubKaarten.length, ...sbCards);
-        heeftSupabaseKaarten = true;
-      }
+      clubTopschutters.splice(0, clubTopschutters.length, ...sbTop);
+      clubKaarten.splice(0, clubKaarten.length, ...sbCards);
+      heeftSupabaseKaarten = sbCards.length > 0;
     }
 
     const props: ClubPageProps = {
@@ -1085,10 +1047,7 @@ export async function getStaticPaths() {
       heeftSupabaseKaarten,
     };
 
-    return {
-      params: { slug },
-      props,
-    };
+    return { params: { slug }, props };
   });
 
   const stamAliasPaths = Array.from(clubInfoMap.entries())
@@ -1098,10 +1057,7 @@ export async function getStaticPaths() {
       if (!sSlug || !item) return null;
       return {
         params: { slug: sSlug },
-        props: {
-          ...item.props,
-          clubSlug: sSlug,
-        },
+        props: { ...item.props, clubSlug: sSlug },
       };
     })
     .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
@@ -1154,10 +1110,7 @@ const heeftLocatieData =
   />
 
   <style is:global slot="head">
-    .club-head {
-      padding: 1.5rem 0 0.85rem;
-    }
-
+    .club-head { padding: 1.5rem 0 0.85rem; }
     .club-hero-card {
       position: relative;
       overflow: hidden;
@@ -1174,550 +1127,104 @@ const heeftLocatieData =
       flex-wrap: wrap;
       box-shadow: 0 12px 32px rgba(0, 0, 0, 0.24);
     }
-
-    .club-hero-meta {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-      flex-wrap: wrap;
-      margin-bottom: 0.55rem;
-    }
-
+    .club-hero-meta { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.55rem; }
     .club-reeks-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.35rem;
-      font-size: 0.76rem;
-      font-weight: 700;
-      color: #86efac;
-      background: var(--accent-soft);
-      border: 1px solid rgba(34, 197, 94, 0.28);
-      padding: 0.25rem 0.72rem;
-      border-radius: 999px;
+      display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.76rem; font-weight: 700;
+      color: #86efac; background: var(--accent-soft); border: 1px solid rgba(34, 197, 94, 0.28);
+      padding: 0.25rem 0.72rem; border-radius: 999px;
     }
-
     .club-rank-pill {
-      display: inline-flex;
-      align-items: center;
-      font-size: 0.76rem;
-      font-weight: 700;
-      color: #cbd5e1;
-      background: rgba(148, 163, 184, 0.12);
-      border: 1px solid rgba(148, 163, 184, 0.25);
-      padding: 0.25rem 0.7rem;
-      border-radius: 999px;
+      display: inline-flex; align-items: center; font-size: 0.76rem; font-weight: 700;
+      color: #cbd5e1; background: rgba(148, 163, 184, 0.12); border: 1px solid rgba(148, 163, 184, 0.25);
+      padding: 0.25rem 0.7rem; border-radius: 999px;
     }
-
-    .club-hero-card h1 {
-      font-size: clamp(1.55rem, 3.8vw, 2.2rem);
-      line-height: 1.14;
-      letter-spacing: -0.025em;
-      margin: 0 0 0.4rem;
-    }
-
-    .club-address {
-      color: var(--text-muted);
-      font-size: 0.9rem;
-      display: flex;
-      align-items: flex-start;
-      gap: 0.4rem;
-      margin: 0;
-    }
-
-    .club-actions {
-      display: flex;
-      align-items: center;
-      gap: 0.55rem;
-      flex-wrap: wrap;
-    }
-
+    .club-hero-card h1 { font-size: clamp(1.55rem, 3.8vw, 2.2rem); line-height: 1.14; letter-spacing: -0.025em; margin: 0 0 0.4rem; }
+    .club-address { color: var(--text-muted); font-size: 0.9rem; display: flex; align-items: flex-start; gap: 0.4rem; margin: 0; }
+    .club-actions { display: flex; align-items: center; gap: 0.55rem; flex-wrap: wrap; }
     .club-btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 0.35rem;
-      padding: 0.58rem 0.95rem;
-      border-radius: 10px;
-      font-size: 0.85rem;
-      font-weight: 700;
-      border: 1px solid var(--border);
-      background: rgba(255, 255, 255, 0.05);
-      color: var(--text);
-      text-decoration: none;
-      white-space: nowrap;
-      transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+      display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem;
+      padding: 0.58rem 0.95rem; border-radius: 10px; font-size: 0.85rem; font-weight: 700;
+      border: 1px solid var(--border); background: rgba(255, 255, 255, 0.05); color: var(--text);
+      text-decoration: none; white-space: nowrap; transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
     }
-
-    .club-btn:hover {
-      border-color: rgba(34, 197, 94, 0.48);
-      background: var(--accent-soft);
-      transform: translateY(-1px);
-    }
-
-    .club-btn--primary {
-      background: var(--accent);
-      color: #052e16;
-      border-color: transparent;
-    }
-
-    .club-btn--primary:hover {
-      background: var(--accent-hover);
-      color: #052e16;
-    }
-
-    .club-section {
-      padding: 0.45rem 0 2.2rem;
-    }
-
-    .stats-grid {
-      display: grid;
-      grid-template-columns: repeat(6, minmax(110px, 1fr));
-      gap: 0.65rem;
-      margin-bottom: 1.05rem;
-    }
-
-    .stat-box {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 0.8rem 0.85rem;
-      text-align: center;
-      transition: border-color 0.15s ease;
-    }
-
-    .stat-box:hover {
-      border-color: rgba(148, 163, 184, 0.35);
-    }
-
-    .stat-box--highlight {
-      border-color: rgba(34, 197, 94, 0.38);
-      background: linear-gradient(180deg, rgba(34, 197, 94, 0.08), var(--bg-card));
-    }
-
-    .stat-label {
-      display: block;
-      font-size: 0.7rem;
-      color: var(--text-muted);
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      font-weight: 700;
-      margin-bottom: 0.25rem;
-    }
-
-    .stat-value {
-      font-size: 1.2rem;
-      font-weight: 800;
-      font-variant-numeric: tabular-nums;
-      color: var(--text);
-    }
-
-    .stat-box--highlight .stat-value {
-      color: #4ade80;
-    }
-
-    .two-col-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 0.85rem;
-      margin-bottom: 1rem;
-    }
-
-    .panel {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 1.15rem 1.25rem;
-      margin-bottom: 1rem;
-      min-width: 0;
-    }
-
-    .two-col-grid .panel {
-      margin-bottom: 0;
-    }
-
-    .panel-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 0.6rem;
-      flex-wrap: wrap;
-      margin-bottom: 0.75rem;
-    }
-
-    .panel h2 {
-      font-size: 1.04rem;
-      margin: 0;
-      letter-spacing: -0.01em;
-    }
-
-    .panel-sub {
-      font-size: 0.78rem;
-      color: var(--text-muted);
-    }
-
-    .vorm-row {
-      display: flex;
-      align-items: center;
-      gap: 0.45rem;
-      flex-wrap: wrap;
-      margin: 0.5rem 0 0.85rem;
-    }
-
-    .vorm-badge {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 30px;
-      height: 30px;
-      border-radius: 8px;
-      font-size: 0.8rem;
-      font-weight: 800;
-      cursor: help;
-    }
-
-    .vorm-W {
-      background: rgba(34, 197, 94, 0.2);
-      color: #4ade80;
-      border: 1px solid rgba(34, 197, 94, 0.45);
-    }
-
-    .vorm-G {
-      background: rgba(148, 163, 184, 0.2);
-      color: #cbd5e1;
-      border: 1px solid rgba(148, 163, 184, 0.35);
-    }
-
-    .vorm-V {
-      background: rgba(239, 68, 68, 0.18);
-      color: #fca5a5;
-      border: 1px solid rgba(248, 113, 113, 0.4);
-    }
-
-    .match-mini {
-      font-size: 0.86rem;
-      color: var(--text);
-      padding: 0.62rem 0.78rem;
-      border-radius: 11px;
-      background: rgba(11, 16, 27, 0.55);
-      border: 1px solid var(--border);
-      margin-top: 0.5rem;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 0.5rem;
-      flex-wrap: wrap;
-    }
-
-    .match-mini-tag {
-      font-size: 0.72rem;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      color: var(--text-muted);
-    }
-
-    .locatie-adres-box {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 0.75rem;
-      flex-wrap: wrap;
-      padding: 0.7rem 0.85rem;
-      border-radius: 12px;
-      background: rgba(11, 16, 27, 0.55);
-      border: 1px solid var(--border);
-      margin-bottom: 0.8rem;
-      font-size: 0.88rem;
-    }
-
-    .club-map-wrapper {
-      position: relative;
-      width: 100%;
-      height: 270px;
-      border-radius: 14px;
-      overflow: hidden;
-      border: 1px solid var(--border);
-      background: #10192b;
-    }
-
-    #club-map {
-      width: 100%;
-      height: 100%;
-      z-index: 1;
-    }
-
-    .club-map-status {
-      position: absolute;
-      bottom: 0.6rem;
-      left: 0.6rem;
-      z-index: 400;
-      background: rgba(15, 23, 42, 0.9);
-      color: #e2e8f0;
-      border: 1px solid rgba(148, 163, 184, 0.3);
-      padding: 0.3rem 0.65rem;
-      border-radius: 8px;
-      font-size: 0.76rem;
-      pointer-events: none;
-    }
-
-    .list-table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.86rem;
-      font-variant-numeric: tabular-nums;
-    }
-
-    .list-table th,
-    .list-table td {
-      padding: 0.58rem 0.65rem;
-      border-bottom: 1px solid var(--border);
-      text-align: left;
-      vertical-align: middle;
-    }
-
-    .list-table th {
-      color: var(--text-muted);
-      font-size: 0.74rem;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      white-space: nowrap;
-    }
-
-    .list-table tr:last-child td {
-      border-bottom: none;
-    }
-
-    .club-loc-tag {
-      display: inline-block;
-      padding: 0.14rem 0.45rem;
-      border-radius: 6px;
-      font-size: 0.7rem;
-      font-weight: 700;
-      white-space: nowrap;
-    }
-
-    .club-loc-tag .loc-kort {
-      display: none;
-    }
-
-    .club-loc-tag.is-thuis {
-      background: rgba(34, 197, 94, 0.14);
-      color: #86efac;
-      border: 1px solid rgba(34, 197, 94, 0.28);
-    }
-
-    .club-loc-tag.is-uit {
-      background: rgba(148, 163, 184, 0.12);
-      color: #cbd5e1;
-      border: 1px solid rgba(148, 163, 184, 0.24);
-    }
-
-    .club-team-link {
-      color: var(--text);
-      font-weight: 650;
-      text-decoration: none;
-    }
-
-    .club-team-link:hover {
-      color: #4ade80;
-      text-decoration: underline;
-      text-underline-offset: 2px;
-    }
-
-    .club-speler-kaart-wrap {
-      display: flex;
-      flex-direction: column;
-      align-items: flex-start;
-      gap: 0.24rem;
-    }
-
-    .kaart-status-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.24rem;
-      padding: 0.13rem 0.48rem;
-      border-radius: 999px;
-      font-size: 0.69rem;
-      font-weight: 750;
-      line-height: 1.25;
-      white-space: nowrap;
-    }
-
-    .kaart-status-badge.is-op-scherp {
-      background: rgba(245, 158, 11, 0.16);
-      color: #fbbf24;
-      border: 1px solid rgba(245, 158, 11, 0.42);
-    }
-
-    .kaart-status-badge.is-geschorst {
-      background: rgba(239, 68, 68, 0.18);
-      color: #fca5a5;
-      border: 1px solid rgba(248, 113, 113, 0.45);
-    }
-
-    .goal-pill {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      min-width: 1.9rem;
-      padding: 0.18rem 0.5rem;
-      border-radius: 7px;
-      background: rgba(34, 197, 94, 0.15);
-      color: #4ade80;
-      border: 1px solid rgba(34, 197, 94, 0.32);
-      font-size: 0.8rem;
-      font-weight: 800;
-    }
-
-    .club-kaart-geel {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      min-width: 2.1rem;
-      padding: 0.22rem 0.58rem;
-      border-radius: 7px;
-      background: #fef9c3;
-      color: #713f12;
-      border: 1px solid #fde047;
-      font-size: 0.8rem;
-      font-weight: 800;
-    }
-
-    .club-kaart-rood {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      min-width: 2.1rem;
-      padding: 0.22rem 0.58rem;
-      border-radius: 7px;
-      background: #fecaca;
-      color: #7f1d1d;
-      border: 1px solid #fca5a5;
-      font-size: 0.8rem;
-      font-weight: 800;
-    }
-
-    .club-datum-neutraal {
-      color: var(--text-muted);
-      font-size: 0.84rem;
-      font-weight: 500;
-      white-space: nowrap;
-    }
-
-    .uitslag-pill {
-      display: inline-block;
-      padding: 0.2rem 0.55rem;
-      border-radius: 7px;
-      font-weight: 800;
-      font-size: 0.82rem;
-      white-space: nowrap;
-    }
-
-    .uitslag-pill.is-gespeeld {
-      background: rgba(255, 255, 255, 0.06);
-      color: var(--text);
-      border: 1px solid var(--border);
-    }
-
-    .uitslag-pill.is-open {
-      background: rgba(148, 163, 184, 0.1);
-      color: var(--text-muted);
-      font-weight: 600;
-      font-size: 0.78rem;
-    }
-
-    .muted-note {
-      color: var(--text-muted);
-      font-size: 0.85rem;
-      margin: 0;
-    }
+    .club-btn:hover { border-color: rgba(34, 197, 94, 0.48); background: var(--accent-soft); transform: translateY(-1px); }
+    .club-btn--primary { background: var(--accent); color: #052e16; border-color: transparent; }
+    .club-btn--primary:hover { background: var(--accent-hover); color: #052e16; }
+    .club-section { padding: 0.45rem 0 2.2rem; }
+    .stats-grid { display: grid; grid-template-columns: repeat(6, minmax(110px, 1fr)); gap: 0.65rem; margin-bottom: 1.05rem; }
+    .stat-box { background: var(--bg-card); border: 1px solid var(--border); border-radius: 14px; padding: 0.8rem 0.85rem; text-align: center; transition: border-color 0.15s ease; }
+    .stat-box:hover { border-color: rgba(148, 163, 184, 0.35); }
+    .stat-box--highlight { border-color: rgba(34, 197, 94, 0.38); background: linear-gradient(180deg, rgba(34, 197, 94, 0.08), var(--bg-card)); }
+    .stat-label { display: block; font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 700; margin-bottom: 0.25rem; }
+    .stat-value { font-size: 1.2rem; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--text); }
+    .stat-box--highlight .stat-value { color: #4ade80; }
+    .two-col-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.85rem; margin-bottom: 1rem; }
+    .panel { background: var(--bg-card); border: 1px solid var(--border); border-radius: 16px; padding: 1.15rem 1.25rem; margin-bottom: 1rem; min-width: 0; }
+    .two-col-grid .panel { margin-bottom: 0; }
+    .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; flex-wrap: wrap; margin-bottom: 0.75rem; }
+    .panel h2 { font-size: 1.04rem; margin: 0; letter-spacing: -0.01em; }
+    .panel-sub { font-size: 0.78rem; color: var(--text-muted); }
+    .vorm-row { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; margin: 0.5rem 0 0.85rem; }
+    .vorm-badge { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 8px; font-size: 0.8rem; font-weight: 800; cursor: help; }
+    .vorm-W { background: rgba(34, 197, 94, 0.2); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.45); }
+    .vorm-G { background: rgba(148, 163, 184, 0.2); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.35); }
+    .vorm-V { background: rgba(239, 68, 68, 0.18); color: #fca5a5; border: 1px solid rgba(248, 113, 113, 0.4); }
+    .match-mini { font-size: 0.86rem; color: var(--text); padding: 0.62rem 0.78rem; border-radius: 11px; background: rgba(11, 16, 27, 0.55); border: 1px solid var(--border); margin-top: 0.5rem; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; }
+    .match-mini-tag { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); }
+    .locatie-adres-box { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; padding: 0.7rem 0.85rem; border-radius: 12px; background: rgba(11, 16, 27, 0.55); border: 1px solid var(--border); margin-bottom: 0.8rem; font-size: 0.88rem; }
+    .club-map-wrapper { position: relative; width: 100%; height: 270px; border-radius: 14px; overflow: hidden; border: 1px solid var(--border); background: #10192b; }
+    #club-map { width: 100%; height: 100%; z-index: 1; }
+    .club-map-status { position: absolute; bottom: 0.6rem; left: 0.6rem; z-index: 400; background: rgba(15, 23, 42, 0.9); color: #e2e8f0; border: 1px solid rgba(148, 163, 184, 0.3); padding: 0.3rem 0.65rem; border-radius: 8px; font-size: 0.76rem; pointer-events: none; }
+    .list-table { width: 100%; border-collapse: collapse; font-size: 0.86rem; font-variant-numeric: tabular-nums; }
+    .list-table th, .list-table td { padding: 0.58rem 0.65rem; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
+    .list-table th { color: var(--text-muted); font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
+    .list-table tr:last-child td { border-bottom: none; }
+    .club-loc-tag { display: inline-block; padding: 0.14rem 0.45rem; border-radius: 6px; font-size: 0.7rem; font-weight: 700; white-space: nowrap; }
+    .club-loc-tag .loc-kort { display: none; }
+    .club-loc-tag.is-thuis { background: rgba(34, 197, 94, 0.14); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.28); }
+    .club-loc-tag.is-uit { background: rgba(148, 163, 184, 0.12); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.24); }
+    .club-team-link { color: var(--text); font-weight: 650; text-decoration: none; }
+    .club-team-link:hover { color: #4ade80; text-decoration: underline; text-underline-offset: 2px; }
+    .club-speler-sub { display: block; font-size: 0.72rem; color: var(--text-muted); margin-top: 0.1rem; }
+    .club-speler-kaart-wrap { display: flex; flex-direction: column; align-items: flex-start; gap: 0.24rem; }
+    .kaart-status-badge { display: inline-flex; align-items: center; gap: 0.24rem; padding: 0.13rem 0.48rem; border-radius: 999px; font-size: 0.69rem; font-weight: 750; line-height: 1.25; white-space: nowrap; }
+    .kaart-status-badge.is-op-scherp { background: rgba(245, 158, 11, 0.16); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.42); }
+    .kaart-status-badge.is-geschorst { background: rgba(239, 68, 68, 0.18); color: #fca5a5; border: 1px solid rgba(248, 113, 113, 0.45); }
+    .goal-pill { display: inline-flex; align-items: center; justify-content: center; min-width: 1.9rem; padding: 0.18rem 0.5rem; border-radius: 7px; background: rgba(34, 197, 94, 0.15); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.32); font-size: 0.8rem; font-weight: 800; }
+    .club-kaart-geel { display: inline-flex; align-items: center; justify-content: center; min-width: 2.1rem; padding: 0.22rem 0.58rem; border-radius: 7px; background: #fef9c3; color: #713f12; border: 1px solid #fde047; font-size: 0.8rem; font-weight: 800; }
+    .club-kaart-rood { display: inline-flex; align-items: center; justify-content: center; min-width: 2.1rem; padding: 0.22rem 0.58rem; border-radius: 7px; background: #fecaca; color: #7f1d1d; border: 1px solid #fca5a5; font-size: 0.8rem; font-weight: 800; }
+    .club-datum-neutraal { color: var(--text-muted); font-size: 0.84rem; font-weight: 500; white-space: nowrap; }
+    .uitslag-pill { display: inline-block; padding: 0.2rem 0.55rem; border-radius: 7px; font-weight: 800; font-size: 0.82rem; white-space: nowrap; }
+    .uitslag-pill.is-gespeeld { background: rgba(255, 255, 255, 0.06); color: var(--text); border: 1px solid var(--border); }
+    .uitslag-pill.is-open { background: rgba(148, 163, 184, 0.1); color: var(--text-muted); font-weight: 600; font-size: 0.78rem; }
+    .muted-note { color: var(--text-muted); font-size: 0.85rem; margin: 0; }
 
     @media (max-width: 900px) {
-      .stats-grid {
-        grid-template-columns: repeat(3, 1fr);
-      }
-      .two-col-grid {
-        grid-template-columns: 1fr;
-      }
+      .stats-grid { grid-template-columns: repeat(3, 1fr); }
+      .two-col-grid { grid-template-columns: 1fr; }
     }
-
     @media (max-width: 640px) {
-      .club-head {
-        padding: 0.85rem 0 0.65rem;
-      }
-      .club-hero-card {
-        padding: 1rem;
-        border-radius: 16px;
-        gap: 0.85rem;
-      }
-      .club-address {
-        font-size: 0.82rem;
-      }
-      .club-actions {
-        width: 100%;
-        gap: 0.4rem;
-      }
-      .club-btn {
-        padding: 0.46rem 0.72rem;
-        font-size: 0.78rem;
-      }
-      .club-btn--primary {
-        flex: 1 1 100%;
-      }
-      .stats-grid {
-        grid-template-columns: repeat(2, 1fr);
-        gap: 0.5rem;
-        margin-bottom: 0.8rem;
-      }
-      .stat-box {
-        padding: 0.65rem 0.6rem;
-        border-radius: 12px;
-      }
-      .stat-value {
-        font-size: 1.05rem;
-      }
-      .panel {
-        padding: 0.9rem 0.7rem;
-        border-radius: 14px;
-      }
-      .list-table {
-        font-size: 0.75rem;
-      }
-      .list-table th,
-      .list-table td {
-        padding: 0.45rem 0.32rem;
-      }
-      .club-wedstrijden-table .club-datum-neutraal {
-        font-size: 0.72rem;
-      }
-      .club-loc-tag {
-        padding: 0.12rem 0.34rem;
-        font-size: 0.68rem;
-      }
-      .club-loc-tag .loc-full {
-        display: none;
-      }
-      .club-loc-tag .loc-kort {
-        display: inline;
-      }
-      .club-wedstrijd-team {
-        max-width: 82px;
-        line-height: 1.2;
-      }
-      .uitslag-pill {
-        padding: 0.14rem 0.38rem;
-        font-size: 0.72rem;
-      }
-      .uitslag-pill.is-open {
-        font-size: 0.68rem;
-      }
-      .kaart-status-badge {
-        font-size: 0.64rem;
-        padding: 0.11rem 0.4rem;
-      }
-      .club-map-wrapper {
-        height: 210px;
-      }
+      .club-head { padding: 0.85rem 0 0.65rem; }
+      .club-hero-card { padding: 1rem; border-radius: 16px; gap: 0.85rem; }
+      .club-address { font-size: 0.82rem; }
+      .club-actions { width: 100%; gap: 0.4rem; }
+      .club-btn { padding: 0.46rem 0.72rem; font-size: 0.78rem; }
+      .club-btn--primary { flex: 1 1 100%; }
+      .stats-grid { grid-template-columns: repeat(2, 1fr); gap: 0.5rem; margin-bottom: 0.8rem; }
+      .stat-box { padding: 0.65rem 0.6rem; border-radius: 12px; }
+      .stat-value { font-size: 1.05rem; }
+      .panel { padding: 0.9rem 0.7rem; border-radius: 14px; }
+      .list-table { font-size: 0.75rem; }
+      .list-table th, .list-table td { padding: 0.45rem 0.32rem; }
+      .club-wedstrijden-table .club-datum-neutraal { font-size: 0.72rem; }
+      .club-loc-tag { padding: 0.12rem 0.34rem; font-size: 0.68rem; }
+      .club-loc-tag .loc-full { display: none; }
+      .club-loc-tag .loc-kort { display: inline; }
+      .club-wedstrijd-team { max-width: 82px; line-height: 1.2; }
+      .uitslag-pill { padding: 0.14rem 0.38rem; font-size: 0.72rem; }
+      .uitslag-pill.is-open { font-size: 0.68rem; }
+      .kaart-status-badge { font-size: 0.64rem; padding: 0.11rem 0.4rem; }
+      .club-map-wrapper { height: 210px; }
     }
   </style>
 
@@ -1748,20 +1255,11 @@ const heeftLocatieData =
         </div>
 
         <div class="club-actions">
-          <a
-            href={routeUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            class="club-btn club-btn--primary"
-          >
+          <a href={routeUrl} target="_blank" rel="noopener noreferrer" class="club-btn club-btn--primary">
             Route via Google Maps ↗
           </a>
           {reeksSlug && (
-            <a
-              href={`/reeksen?reeks=${encodeURIComponent(reeksSlug)}`}
-              class="club-btn"
-              data-club-reeks-btn
-            >
+            <a href={`/reeksen?reeks=${encodeURIComponent(reeksSlug)}`} class="club-btn" data-club-reeks-btn>
               Bekijk reeks →
             </a>
           )}
@@ -1875,12 +1373,7 @@ const heeftLocatieData =
                     : "Geen exact adres opgegeven")}
               </div>
             </div>
-            <a
-              href={routeUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              class="club-btn"
-            >
+            <a href={routeUrl} target="_blank" rel="noopener noreferrer" class="club-btn">
               Open route ↗
             </a>
           </div>
@@ -1888,9 +1381,7 @@ const heeftLocatieData =
           {heeftLocatieData ? (
             <div class="club-map-wrapper">
               <div id="club-map"></div>
-              <div class="club-map-status" data-map-status>
-                Kaart laden...
-              </div>
+              <div class="club-map-status" data-map-status>Kaart laden...</div>
             </div>
           ) : (
             <p class="muted-note">
@@ -1920,9 +1411,12 @@ const heeftLocatieData =
                   {clubTopschutters.map((s) => (
                     <tr>
                       <td>
-                        <a href={maakSpelerUrl(s.speler, clubNaam)} class="club-team-link">
+                        <a href={maakSpelerUrl(s.speler, s.ploegLabel || clubNaam)} class="club-team-link">
                           {s.speler}
                         </a>
+                        {s.ploegLabel && s.ploegLabel !== clubNaam && (
+                          <span class="club-speler-sub">{s.ploegLabel}</span>
+                        )}
                       </td>
                       <td style="text-align: right;">
                         <span class="goal-pill">{s.goals}</span>
@@ -1932,7 +1426,7 @@ const heeftLocatieData =
                 </tbody>
               </table>
             ) : (
-              <p class="muted-note">Geen topschutters geregistreerd voor deze club.</p>
+              <p class="muted-note">Geen topschutters geregistreerd voor deze ploeg.</p>
             )}
           </div>
         </div>
@@ -1960,9 +1454,12 @@ const heeftLocatieData =
                       <tr>
                         <td>
                           <div class="club-speler-kaart-wrap">
-                            <a href={maakSpelerUrl(k.speler, clubNaam)} class="club-team-link">
+                            <a href={maakSpelerUrl(k.speler, k.ploegLabel || clubNaam)} class="club-team-link">
                               {k.speler}
                             </a>
+                            {k.ploegLabel && k.ploegLabel !== clubNaam && (
+                              <span class="club-speler-sub">{k.ploegLabel}</span>
+                            )}
                             {k.kaartStatus === "geschorst" && (
                               <span class="kaart-status-badge is-geschorst">⛔ Geschorst</span>
                             )}
@@ -1971,22 +1468,16 @@ const heeftLocatieData =
                             )}
                           </div>
                         </td>
-                        <td>
-                          <span class="club-kaart-geel">{k.geel}</span>
-                        </td>
-                        <td>
-                          <span class="club-kaart-rood">{k.rood}</span>
-                        </td>
-                        <td>
-                          <span class="club-datum-neutraal">{k.laatsteGeel || "—"}</span>
-                        </td>
+                        <td><span class="club-kaart-geel">{k.geel}</span></td>
+                        <td><span class="club-kaart-rood">{k.rood}</span></td>
+                        <td><span class="club-datum-neutraal">{k.laatsteGeel || "—"}</span></td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
             ) : (
-              <p class="muted-note" data-club-kaarten-empty>Geen kaarten geregistreerd voor deze club.</p>
+              <p class="muted-note" data-club-kaarten-empty>Geen kaarten geregistreerd voor deze ploeg.</p>
             )}
           </div>
         </div>
@@ -2014,14 +1505,10 @@ const heeftLocatieData =
                 <tbody>
                   {clubWedstrijden.map((w) => (
                     <tr>
-                      <td class="club-datum-neutraal" title={w.datum || undefined}>
-                        {w.korteDatum}
-                      </td>
+                      <td class="club-datum-neutraal" title={w.datum || undefined}>{w.korteDatum}</td>
                       <td>
                         {w.locatieType ? (
-                          <span
-                            class={`club-loc-tag ${w.locatieType === "Thuis" ? "is-thuis" : "is-uit"}`}
-                          >
+                          <span class={`club-loc-tag ${w.locatieType === "Thuis" ? "is-thuis" : "is-uit"}`}>
                             <span class="loc-full">{w.locatieType}</span>
                             <span class="loc-kort">{w.locatieType === "Thuis" ? "T" : "U"}</span>
                           </span>
@@ -2131,18 +1618,10 @@ const heeftLocatieData =
       }
 
       const NL_MAANDEN_CLIENT = {
-        januari: 0, jan: 0,
-        februari: 1, feb: 1,
-        maart: 2, mrt: 2, mar: 2,
-        april: 3, apr: 3,
-        mei: 4, may: 4,
-        juni: 5, jun: 5,
-        juli: 6, jul: 6,
-        augustus: 7, aug: 7,
-        september: 8, sep: 8, sept: 8,
-        oktober: 9, okt: 9, oct: 9,
-        november: 10, nov: 10,
-        december: 11, dec: 11,
+        januari: 0, jan: 0, februari: 1, feb: 1, maart: 2, mrt: 2, mar: 2,
+        april: 3, apr: 3, mei: 4, may: 4, juni: 5, jun: 5, juli: 6, jul: 6,
+        augustus: 7, aug: 7, september: 8, sep: 8, sept: 8, oktober: 9, okt: 9, oct: 9,
+        november: 10, nov: 10, december: 11, dec: 11,
       };
 
       function inferSeizoenJaarClient(maandIndex) {
@@ -2166,9 +1645,7 @@ const heeftLocatieData =
         if (!schoon) return null;
 
         const iso = schoon.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[t\s].*)?$/);
-        if (iso) {
-          return Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
-        }
+        if (iso) return Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
 
         const num = schoon.match(/^(\d{1,2})[-/](\d{1,2})(?:[-/](\d{2,4}))?$/);
         if (num) {
@@ -2224,15 +1701,11 @@ const heeftLocatieData =
         if (status === "uitgesteld" || status === "afgelast") return false;
         if (status === "forfait_thuis" || status === "forfait_uit") return true;
         const gt =
-          w.thuis_score !== null &&
-          w.thuis_score !== undefined &&
-          String(w.thuis_score).trim() !== ""
+          w.thuis_score !== null && w.thuis_score !== undefined && String(w.thuis_score).trim() !== ""
             ? Number(w.thuis_score)
             : NaN;
         const gu =
-          w.uit_score !== null &&
-          w.uit_score !== undefined &&
-          String(w.uit_score).trim() !== ""
+          w.uit_score !== null && w.uit_score !== undefined && String(w.uit_score).trim() !== ""
             ? Number(w.uit_score)
             : NaN;
         return Number.isFinite(gt) && Number.isFinite(gu);
@@ -2271,10 +1744,7 @@ const heeftLocatieData =
             }
           );
 
-          if (!resp.ok) {
-            throw new Error(`Supabase fetch fout (${tabel}): ${resp.status}`);
-          }
-
+          if (!resp.ok) throw new Error(`Supabase fetch fout (${tabel}): ${resp.status}`);
           const batch = await resp.json();
           if (!Array.isArray(batch)) break;
           resultaat.push(...batch);
@@ -2302,19 +1772,13 @@ const heeftLocatieData =
           ]);
 
           const reeksenById = new Map();
-          for (const r of reeksen) {
-            if (r.id) reeksenById.set(String(r.id), r);
-          }
+          for (const r of reeksen) if (r.id) reeksenById.set(String(r.id), r);
 
           const clubsById = new Map();
-          for (const c of clubs) {
-            if (c.id) clubsById.set(String(c.id), c);
-          }
+          for (const c of clubs) if (c.id) clubsById.set(String(c.id), c);
 
           const ploegenById = new Map();
-          for (const p of ploegen) {
-            if (p.id) ploegenById.set(String(p.id), p);
-          }
+          for (const p of ploegen) if (p.id) ploegenById.set(String(p.id), p);
 
           const doelSlug = slugifyClient(clubNaam) || clubSlug;
           const doelBasis = basisClubSleutelClient(clubNaam);
@@ -2348,11 +1812,7 @@ const heeftLocatieData =
               : new Set(
                   ploegen
                     .filter((p) => {
-                      if (
-                        matchedClub?.id &&
-                        p.club_id &&
-                        String(p.club_id) === String(matchedClub.id)
-                      ) {
+                      if (matchedClub?.id && p.club_id && String(p.club_id) === String(matchedClub.id)) {
                         return true;
                       }
                       const pBasis = basisClubSleutelClient(p.naam || "");
@@ -2365,11 +1825,8 @@ const heeftLocatieData =
           const actieveReeksObj = actievePloeg?.reeks_id
             ? reeksenById.get(String(actievePloeg.reeks_id))
             : null;
-          const actieveReeksNaam = String(
-            actieveReeksObj?.naam || clubReeks || ""
-          ).trim();
+          const actieveReeksNaam = String(actieveReeksObj?.naam || clubReeks || "").trim();
 
-          let berekendeRang = null;
           if (actievePloeg?.reeks_id) {
             const reeksPloegen = ploegen.filter(
               (p) => String(p.reeks_id || "") === String(actievePloeg.reeks_id)
@@ -2380,13 +1837,7 @@ const heeftLocatieData =
                 id: String(p.id),
                 naam: String(p.naam || "").trim(),
                 slug: slugifyClient(p.slug || p.naam || ""),
-                gs: 0,
-                w: 0,
-                gl: 0,
-                v: 0,
-                dv: 0,
-                dt: 0,
-                ptn: 0,
+                gs: 0, w: 0, gl: 0, v: 0, dv: 0, dt: 0, ptn: 0,
               });
             }
 
@@ -2399,32 +1850,16 @@ const heeftLocatieData =
               const uRij = kaart.get(String(w.uit_ploeg_id || ""));
 
               if (tRij) {
-                tRij.gs += 1;
-                tRij.dv += gt;
-                tRij.dt += gu;
-                if (gt > gu) {
-                  tRij.w += 1;
-                  tRij.ptn += 3;
-                } else if (gt < gu) {
-                  tRij.v += 1;
-                } else {
-                  tRij.gl += 1;
-                  tRij.ptn += 1;
-                }
+                tRij.gs += 1; tRij.dv += gt; tRij.dt += gu;
+                if (gt > gu) { tRij.w += 1; tRij.ptn += 3; }
+                else if (gt < gu) { tRij.v += 1; }
+                else { tRij.gl += 1; tRij.ptn += 1; }
               }
               if (uRij) {
-                uRij.gs += 1;
-                uRij.dv += gu;
-                uRij.dt += gt;
-                if (gu > gt) {
-                  uRij.w += 1;
-                  uRij.ptn += 3;
-                } else if (gu < gt) {
-                  uRij.v += 1;
-                } else {
-                  uRij.gl += 1;
-                  uRij.ptn += 1;
-                }
+                uRij.gs += 1; uRij.dv += gu; uRij.dt += gt;
+                if (gu > gt) { uRij.w += 1; uRij.ptn += 3; }
+                else if (gu < gt) { uRij.v += 1; }
+                else { uRij.gl += 1; uRij.ptn += 1; }
               }
             }
 
@@ -2438,12 +1873,10 @@ const heeftLocatieData =
               return a.naam.localeCompare(b.naam, "nl");
             });
 
-            const idx = gesorteerd.findIndex(
-              (r) => clubPloegIds.has(r.id) || r.slug === doelSlug
-            );
+            const idx = gesorteerd.findIndex((r) => clubPloegIds.has(r.id) || r.slug === doelSlug);
             if (idx >= 0) {
               const rij = gesorteerd[idx];
-              berekendeRang = idx + 1;
+              const berekendeRang = idx + 1;
               const ds = rij.dv - rij.dt;
 
               const plaatsEl = document.querySelector("[data-stat-plaats]");
@@ -2469,13 +1902,9 @@ const heeftLocatieData =
                     ? String(matchedClub.stamnummer).trim()
                     : clubStamnummer;
                 heroMetaEl.innerHTML = [
-                  actieveReeksNaam
-                    ? `<span class="club-reeks-pill">${escapeHtml(actieveReeksNaam)}</span>`
-                    : "",
+                  actieveReeksNaam ? `<span class="club-reeks-pill">${escapeHtml(actieveReeksNaam)}</span>` : "",
                   `<span class="club-rank-pill">Rangschikking: #${berekendeRang}</span>`,
-                  stam
-                    ? `<span class="club-rank-pill">Stamnummer ${escapeHtml(stam)}</span>`
-                    : "",
+                  stam ? `<span class="club-rank-pill">Stamnummer ${escapeHtml(stam)}</span>` : "",
                 ]
                   .filter(Boolean)
                   .join("");
@@ -2499,9 +1928,7 @@ const heeftLocatieData =
               const gespeeld = isWedstrijdGespeeldClient(w);
               const goalsThuis = gespeeld ? Math.trunc(Number(w.thuis_score)) : null;
               const goalsUit = gespeeld ? Math.trunc(Number(w.uit_score)) : null;
-              const isThuis =
-                clubPloegIds.has(String(w.thuis_ploeg_id || "")) ||
-                thuisSlug === doelSlug;
+              const isThuis = clubPloegIds.has(String(w.thuis_ploeg_id || "")) || thuisSlug === doelSlug;
               const locatieType = isThuis ? "Thuis" : "Uit";
 
               let uitkomst = null;
@@ -2548,10 +1975,7 @@ const heeftLocatieData =
               const gespeeldeMatchen = clubMatchen.filter((w) => w.gespeeld);
               const komendeMatchen = clubMatchen.filter((w) => !w.gespeeld);
               const laatste5 = gespeeldeMatchen.slice(-5);
-              const vorige =
-                gespeeldeMatchen.length > 0
-                  ? gespeeldeMatchen[gespeeldeMatchen.length - 1]
-                  : null;
+              const vorige = gespeeldeMatchen.length > 0 ? gespeeldeMatchen[gespeeldeMatchen.length - 1] : null;
               const volgende = komendeMatchen.length > 0 ? komendeMatchen[0] : null;
 
               const vormHtml =
@@ -2589,9 +2013,7 @@ const heeftLocatieData =
 
             const wedCountEl = document.querySelector("[data-club-wedstrijden-count]");
             const wedContainer = document.querySelector("[data-club-wedstrijden-container]");
-            if (wedCountEl) {
-              wedCountEl.textContent = `${clubMatchen.length} wedstrijden`;
-            }
+            if (wedCountEl) wedCountEl.textContent = `${clubMatchen.length} wedstrijden`;
             if (wedContainer) {
               wedContainer.innerHTML = `<div style="overflow-x: auto;">
                 <table class="list-table club-wedstrijden-table">
@@ -2641,27 +2063,30 @@ const heeftLocatieData =
             }
           }
 
-          const clubSpelers = spelers.filter((sp) => {
-            if (matchedClub?.id && sp.club_id && String(sp.club_id) === String(matchedClub.id)) {
-              return true;
-            }
-            const linkedClub = sp.club_id ? clubsById.get(String(sp.club_id)) : null;
-            if (linkedClub) {
-              const lSlug = slugifyClient(linkedClub.slug || linkedClub.naam || "");
-              const lBasis = basisClubSleutelClient(linkedClub.naam || "");
-              if (lSlug === doelSlug || (lBasis && lBasis === doelBasis)) {
-                return true;
-              }
-            }
-            const pNaam = String(sp.ploeg_naam || "").trim();
-            if (pNaam) {
-              return (
-                slugifyClient(pNaam) === doelSlug ||
-                basisClubSleutelClient(pNaam) === doelBasis
-              );
-            }
-            return false;
-          });
+          // Prioriteer exacte ploeg_id koppeling (A vs B)
+          const spelerMetPloegId = spelers.filter((sp) => Boolean(sp.ploeg_id));
+          const clubSpelers =
+            clubPloegIds.size > 0 && spelerMetPloegId.length > 0
+              ? spelers.filter((sp) => {
+                  if (sp.ploeg_id) return clubPloegIds.has(String(sp.ploeg_id));
+                  return Boolean(matchedClub?.id && sp.club_id && String(sp.club_id) === String(matchedClub.id));
+                })
+              : spelers.filter((sp) => {
+                  if (matchedClub?.id && sp.club_id && String(sp.club_id) === String(matchedClub.id)) {
+                    return true;
+                  }
+                  const linkedClub = sp.club_id ? clubsById.get(String(sp.club_id)) : null;
+                  if (linkedClub) {
+                    const lSlug = slugifyClient(linkedClub.slug || linkedClub.naam || "");
+                    const lBasis = basisClubSleutelClient(linkedClub.naam || "");
+                    if (lSlug === doelSlug || (lBasis && lBasis === doelBasis)) return true;
+                  }
+                  const pNaam = String(sp.ploeg_naam || "").trim();
+                  if (pNaam) {
+                    return slugifyClient(pNaam) === doelSlug || basisClubSleutelClient(pNaam) === doelBasis;
+                  }
+                  return false;
+                });
 
           if (clubSpelers.length > 0) {
             const topSchutters = clubSpelers
@@ -2670,7 +2095,9 @@ const heeftLocatieData =
                   String(sp.speler || sp.naam || "").trim() ||
                   `${String(sp.voornaam || "").trim()} ${String(sp.achternaam || "").trim()}`.trim();
                 const goals = Math.max(0, Math.round(Number(sp.goals ?? sp.doelpunten ?? 0) || 0));
-                return { speler: naam, goals };
+                const ploegObj = sp.ploeg_id ? ploegenById.get(String(sp.ploeg_id)) : null;
+                const ploegLabel = String(ploegObj?.naam || sp.ploeg_naam || sp.reeks_naam || "").trim();
+                return { speler: naam, ploegLabel, goals };
               })
               .filter((s) => s.speler !== "" && s.goals > 0)
               .sort((a, b) => b.goals - a.goals || a.speler.localeCompare(b.speler, "nl"));
@@ -2693,9 +2120,10 @@ const heeftLocatieData =
                           .map(
                             (s) => `<tr>
                               <td>
-                                <a href="${escapeHtml(maakSpelerUrlClient(s.speler, clubNaam))}" class="club-team-link">
+                                <a href="${escapeHtml(maakSpelerUrlClient(s.speler, s.ploegLabel || clubNaam))}" class="club-team-link">
                                   ${escapeHtml(s.speler)}
                                 </a>
+                                ${s.ploegLabel && s.ploegLabel !== clubNaam ? `<span class="club-speler-sub">${escapeHtml(s.ploegLabel)}</span>` : ""}
                               </td>
                               <td style="text-align: right;">
                                 <span class="goal-pill">${s.goals}</span>
@@ -2705,7 +2133,7 @@ const heeftLocatieData =
                           .join("")}
                       </tbody>
                     </table>`
-                  : `<p class="muted-note">Geen topschutters geregistreerd voor deze club.</p>`;
+                  : `<p class="muted-note">Geen topschutters geregistreerd voor deze ploeg.</p>`;
             }
 
             const kaarten = clubSpelers
@@ -2716,7 +2144,9 @@ const heeftLocatieData =
                 const geel = Math.max(0, Math.round(Number(sp.geel ?? 0) || 0));
                 const rood = Math.max(0, Math.round(Number(sp.rood ?? 0) || 0));
                 const laatsteGeel = String(sp.laatste_gele_kaart || "").trim();
-                return { speler: naam, geel, rood, laatsteGeel };
+                const ploegObj = sp.ploeg_id ? ploegenById.get(String(sp.ploeg_id)) : null;
+                const ploegLabel = String(ploegObj?.naam || sp.ploeg_naam || sp.reeks_naam || "").trim();
+                return { speler: naam, ploegLabel, geel, rood, laatsteGeel };
               })
               .filter((k) => k.speler !== "" && (k.geel > 0 || k.rood > 0))
               .sort((a, b) => {
@@ -2747,9 +2177,10 @@ const heeftLocatieData =
                               (k) => `<tr>
                                 <td>
                                   <div class="club-speler-kaart-wrap">
-                                    <a href="${escapeHtml(maakSpelerUrlClient(k.speler, clubNaam))}" class="club-team-link">
+                                    <a href="${escapeHtml(maakSpelerUrlClient(k.speler, k.ploegLabel || clubNaam))}" class="club-team-link">
                                       ${escapeHtml(k.speler)}
                                     </a>
+                                    ${k.ploegLabel && k.ploegLabel !== clubNaam ? `<span class="club-speler-sub">${escapeHtml(k.ploegLabel)}</span>` : ""}
                                     ${getKaartStatusHtmlClient(k.geel, k.laatsteGeel, gespeeldeMatchTijden)}
                                   </div>
                                 </td>
@@ -2762,7 +2193,7 @@ const heeftLocatieData =
                         </tbody>
                       </table>
                     </div>`
-                  : `<p class="muted-note" data-club-kaarten-empty>Geen kaarten geregistreerd voor deze club.</p>`;
+                  : `<p class="muted-note" data-club-kaarten-empty>Geen kaarten geregistreerd voor deze ploeg.</p>`;
             }
           }
 
@@ -2813,10 +2244,7 @@ const heeftLocatieData =
 
       function setStatus(msg, hideAfterMs = 0) {
         if (!statusEl) return;
-        if (statusTimer) {
-          window.clearTimeout(statusTimer);
-          statusTimer = null;
-        }
+        if (statusTimer) { window.clearTimeout(statusTimer); statusTimer = null; }
         statusEl.textContent = msg;
         statusEl.style.display = msg ? "block" : "none";
         if (hideAfterMs > 0) {
@@ -2828,18 +2256,10 @@ const heeftLocatieData =
 
       function renderLeafletMap(lat, lng, labelText) {
         if (mapInitialized) return;
-        if (!window.L) {
-          setStatus("Kaartbibliotheek kon niet geladen worden.");
-          return;
-        }
+        if (!window.L) { setStatus("Kaartbibliotheek kon niet geladen worden."); return; }
 
         mapInitialized = true;
-        const map = window.L.map(mapContainer, {
-          center: [lat, lng],
-          zoom: 15,
-          scrollWheelZoom: false,
-        });
-
+        const map = window.L.map(mapContainer, { center: [lat, lng], zoom: 15, scrollWheelZoom: false });
         window.L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
           attribution: "&copy; OpenStreetMap",
           maxZoom: 19,
@@ -2861,32 +2281,22 @@ const heeftLocatieData =
       async function geocodeAdres(adresText) {
         const query = encodeURIComponent(`${adresText}, België`);
         const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${query}`;
-        const res = await fetch(url, {
-          headers: { Accept: "application/json" },
-        });
+        const res = await fetch(url, { headers: { Accept: "application/json" } });
         if (!res.ok) throw new Error("Geocode mislukt");
         const results = await res.json();
         if (Array.isArray(results) && results.length > 0) {
           const lat = parseFloat(results[0].lat);
           const lng = parseFloat(results[0].lon);
-          if (Number.isFinite(lat) && Number.isFinite(lng)) {
-            return { lat, lng };
-          }
+          if (Number.isFinite(lat) && Number.isFinite(lng)) return { lat, lng };
         }
         return null;
       }
 
       function loadLeafletAndInit() {
         if (mapInitialized) return;
-        if (window.L) {
-          initMap();
-          return;
-        }
+        if (window.L) { initMap(); return; }
         const existingScript = document.querySelector('script[data-leaflet-script="1"]');
-        if (existingScript) {
-          existingScript.addEventListener("load", initMap, { once: true });
-          return;
-        }
+        if (existingScript) { existingScript.addEventListener("load", initMap, { once: true }); return; }
         const script = document.createElement("script");
         script.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
         script.crossOrigin = "";
@@ -2898,25 +2308,16 @@ const heeftLocatieData =
 
       async function initMap() {
         if (mapInitialized) return;
-        if (
-          typeof clubLat === "number" &&
-          typeof clubLng === "number" &&
-          Number.isFinite(clubLat) &&
-          Number.isFinite(clubLng)
-        ) {
+        if (typeof clubLat === "number" && typeof clubLng === "number" && Number.isFinite(clubLat) && Number.isFinite(clubLng)) {
           renderLeafletMap(clubLat, clubLng, clubAdres);
           return;
         }
-
         if (clubAdres && String(clubAdres).trim()) {
           setStatus("Adres opzoeken op kaart...");
           try {
             const coords = await geocodeAdres(String(clubAdres).trim());
-            if (coords) {
-              renderLeafletMap(coords.lat, coords.lng, clubAdres);
-            } else {
-              setStatus("Adres niet gevonden op kaart. Gebruik 'Route via Google Maps'.");
-            }
+            if (coords) renderLeafletMap(coords.lat, coords.lng, clubAdres);
+            else setStatus("Adres niet gevonden op kaart. Gebruik 'Route via Google Maps'.");
           } catch {
             setStatus("Kaart tijdelijk niet beschikbaar. Gebruik 'Route via Google Maps'.");
           }
