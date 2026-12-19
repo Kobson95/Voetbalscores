@@ -1086,6 +1086,9 @@ const {
           const dsB = leesGetal(b, ["ds", "doelsaldo", "saldo"]) ?? 0;
           const dsA = leesGetal(a, ["ds", "doelsaldo", "saldo"]) ?? 0;
           if (dsB !== dsA) return dsB - dsA;
+          const dvB = leesGetal(b, ["dv", "goals voor", "doelpunten voor", "goals_voor", "doelpunten_voor"]) ?? 0;
+          const dvA = leesGetal(a, ["dv", "goals voor", "doelpunten voor", "goals_voor", "doelpunten_voor"]) ?? 0;
+          if (dvB !== dvA) return dvB - dvA;
           return leesTekst(a, ["ploeg", "team", "naam"]).localeCompare(
             leesTekst(b, ["ploeg", "team", "naam"]),
             "nl"
@@ -1404,6 +1407,16 @@ const {
         toonPicker(false);
       });
     }
+
+    window.addEventListener("voetbalscores:favoriete-ploegen-updated", (event) => {
+      const nieuweLijst = event?.detail?.ploegen;
+      if (!Array.isArray(nieuweLijst) || nieuweLijst.length === 0) return;
+      lijst = [...nieuweLijst];
+      if (huidigeFavoriet) {
+        const bijgewerkt = vindPloeg(huidigeFavoriet);
+        if (bijgewerkt) toonFavoriet(bijgewerkt);
+      }
+    });
 
     installeerLiveUpgradeObserver();
 

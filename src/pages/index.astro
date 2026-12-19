@@ -1242,6 +1242,7 @@ const wedstrijdenSheetUrl = "";
             }))
             .sort((a, b) => {
               if (b.punten !== a.punten) return b.punten - a.punten;
+              if (b.winst !== a.winst) return b.winst - a.winst;
               if (b.doelsaldo !== a.doelsaldo) return b.doelsaldo - a.doelsaldo;
               if (b.doelpuntenVoor !== a.doelpuntenVoor) {
                 return b.doelpuntenVoor - a.doelpuntenVoor;
@@ -1344,7 +1345,9 @@ const wedstrijdenSheetUrl = "";
         if (!Array.isArray(ploegenLijst) || ploegenLijst.length === 0) return;
 
         const naamEl = document.querySelector("[data-fav-name]");
+        const reeksEl = document.querySelector("[data-fav-reeks]");
         let gekozenNaam = naamEl ? String(naamEl.textContent || "").trim() : "";
+        let gekozenReeks = reeksEl ? String(reeksEl.textContent || "").trim() : "";
 
         if (!gekozenNaam) {
           try {
@@ -1360,6 +1363,9 @@ const wedstrijdenSheetUrl = "";
                 const parsed = JSON.parse(raw);
                 if (parsed && parsed.naam) {
                   gekozenNaam = String(parsed.naam).trim();
+                  if (!gekozenReeks && parsed.reeks) {
+                    gekozenReeks = String(parsed.reeks).trim();
+                  }
                   break;
                 }
               } else {
@@ -1373,9 +1379,15 @@ const wedstrijdenSheetUrl = "";
         if (!gekozenNaam) return;
 
         const targetNorm = normalizeZoekTekst(gekozenNaam);
-        const item = ploegenLijst.find(
-          (p) => normalizeZoekTekst(p.naam) === targetNorm
-        );
+        const reeksNorm = normalizeZoekTekst(gekozenReeks);
+        const item =
+          (reeksNorm &&
+            ploegenLijst.find(
+              (p) =>
+                normalizeZoekTekst(p.naam) === targetNorm &&
+                normalizeZoekTekst(p.reeks) === reeksNorm
+            )) ||
+          ploegenLijst.find((p) => normalizeZoekTekst(p.naam) === targetNorm);
         if (!item) return;
 
         const posEl = document.querySelector("[data-fav-pos]");

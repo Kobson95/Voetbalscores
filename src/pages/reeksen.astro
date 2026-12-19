@@ -1563,45 +1563,15 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
       const GELDIGE_TABS = new Set(["klassement", "wedstrijden", "topschutters", "kaarten"]);
 
       const MAANDEN_NL = {
-        januari: 0,
-        jan: 0,
-        februari: 1,
-        feb: 1,
-        maart: 2,
-        mrt: 2,
-        april: 3,
-        apr: 3,
-        mei: 4,
-        juni: 5,
-        jun: 5,
-        juli: 6,
-        jul: 6,
-        augustus: 7,
-        aug: 7,
-        september: 8,
-        sep: 8,
-        sept: 8,
-        oktober: 9,
-        okt: 9,
-        november: 10,
-        nov: 10,
-        december: 11,
-        dec: 11,
+        januari: 0, jan: 0, februari: 1, feb: 1, maart: 2, mrt: 2,
+        april: 3, apr: 3, mei: 4, juni: 5, jun: 5, juli: 6, jul: 6,
+        augustus: 7, aug: 7, september: 8, sep: 8, sept: 8,
+        oktober: 9, okt: 9, november: 10, nov: 10, december: 11, dec: 11,
       };
 
       const MAANDEN_KORT_NL = [
-        "jan",
-        "feb",
-        "mrt",
-        "apr",
-        "mei",
-        "jun",
-        "jul",
-        "aug",
-        "sep",
-        "okt",
-        "nov",
-        "dec",
+        "jan", "feb", "mrt", "apr", "mei", "jun",
+        "jul", "aug", "sep", "okt", "nov", "dec",
       ];
 
       let actueleBundel = initieleBundel;
@@ -1874,25 +1844,15 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
             if (!kaart[w.thuisPloegId]) {
               kaart[w.thuisPloegId] = {
                 ploegNaam: w.thuisNaam,
-                gespeeld: 0,
-                winst: 0,
-                gelijk: 0,
-                verlies: 0,
-                doelpuntenVoor: 0,
-                doelpuntenTegen: 0,
-                punten: 0,
+                gespeeld: 0, winst: 0, gelijk: 0, verlies: 0,
+                doelpuntenVoor: 0, doelpuntenTegen: 0, punten: 0,
               };
             }
             if (!kaart[w.uitPloegId]) {
               kaart[w.uitPloegId] = {
                 ploegNaam: w.uitNaam,
-                gespeeld: 0,
-                winst: 0,
-                gelijk: 0,
-                verlies: 0,
-                doelpuntenVoor: 0,
-                doelpuntenTegen: 0,
-                punten: 0,
+                gespeeld: 0, winst: 0, gelijk: 0, verlies: 0,
+                doelpuntenVoor: 0, doelpuntenTegen: 0, punten: 0,
               };
             }
 
@@ -2105,13 +2065,7 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
           const jaar = parseInt(iso[1], 10);
           const maandIdx = parseInt(iso[2], 10) - 1;
           const dag = parseInt(iso[3], 10);
-          return {
-            raw: clean,
-            dag,
-            maandIdx,
-            jaar,
-            ts: Date.UTC(jaar, maandIdx, dag),
-          };
+          return { raw: clean, dag, maandIdx, jaar, ts: Date.UTC(jaar, maandIdx, dag) };
         }
 
         const num = clean.match(/^(\d{1,2})[-/](\d{1,2})(?:[-/](\d{2,4}))?$/);
@@ -2120,13 +2074,7 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
           const maandIdx = parseInt(num[2], 10) - 1;
           let jaar = num[3] ? parseInt(num[3], 10) : inferSeizoenJaarClient(maandIdx);
           if (jaar < 100) jaar += 2000;
-          return {
-            raw: clean,
-            dag,
-            maandIdx,
-            jaar,
-            ts: Date.UTC(jaar, maandIdx, dag),
-          };
+          return { raw: clean, dag, maandIdx, jaar, ts: Date.UTC(jaar, maandIdx, dag) };
         }
 
         const match = clean.match(/^(\d{1,2})[\s\-/]+([a-zà-ÿ]+)(?:[\s\-/]+(\d{2,4}))?$/i);
@@ -2138,13 +2086,7 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
             : inferSeizoenJaarClient(maandIdx);
           if (jaar < 100) jaar += 2000;
           if (Number.isFinite(dag) && maandIdx !== undefined && Number.isFinite(jaar)) {
-            return {
-              raw: clean,
-              dag,
-              maandIdx,
-              jaar,
-              ts: Date.UTC(jaar, maandIdx, dag),
-            };
+            return { raw: clean, dag, maandIdx, jaar, ts: Date.UTC(jaar, maandIdx, dag) };
           }
         }
 
@@ -2236,10 +2178,7 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
               .map((w) => parseDatumObj(w.datum)?.ts)
               .filter((ts) => typeof ts === "number" && Number.isFinite(ts));
             if (!geldigeTs.length) return null;
-            return {
-              speeldag: g.speeldag,
-              maxTs: Math.max(...geldigeTs),
-            };
+            return { speeldag: g.speeldag, maxTs: Math.max(...geldigeTs) };
           })
           .filter(Boolean);
 
@@ -2980,11 +2919,7 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         for (const w of wedstrijdenVerrijkt || []) {
           const sdNr = w.speeldag > 0 ? w.speeldag : 1;
           if (!groepMap.has(sdNr)) {
-            groepMap.set(sdNr, {
-              speeldag: sdNr,
-              datums: [],
-              wedstrijden: [],
-            });
+            groepMap.set(sdNr, { speeldag: sdNr, datums: [], wedstrijden: [] });
           }
           const groep = groepMap.get(sdNr);
           if (w.datum && !groep.datums.includes(w.datum)) {
@@ -3002,10 +2937,7 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
               if (tsA !== tsB) return tsA - tsB;
               return (a.oorspronkelijkeIndex ?? 0) - (b.oorspronkelijkeIndex ?? 0);
             });
-            return {
-              ...groep,
-              wedstrijden: gesorteerdeWedstrijden,
-            };
+            return { ...groep, wedstrijden: gesorteerdeWedstrijden };
           });
 
         const vorigeKeuze = geselecteerdeSpeeldag;
@@ -3027,12 +2959,16 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
       }
 
       function updatePeriodesClient(ploegenRows, wedstrijdenVerrijkt) {
+        const algemeneRangorde = ploegenRows
+          .map((p) =>
+            normalizeTeamClient(pickFieldClient(p, ["ploeg", "team", "naam"], ""))
+          )
+          .filter(Boolean);
+
         const ploegenNamen = Array.from(
           new Set(
             [
-              ...ploegenRows.map((p) =>
-                normalizeTeamClient(pickFieldClient(p, ["ploeg", "team", "naam"], ""))
-              ),
+              ...algemeneRangorde,
               ...wedstrijdenVerrijkt
                 .flatMap((w) => [w.thuis, w.uit])
                 .map((n) => normalizeTeamClient(n)),
@@ -3051,27 +2987,9 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         const maxDag3 = Math.max(21, hoogsteSpeeldag);
 
         const vensters = [
-          {
-            periode: 1,
-            titel: "Periode 1",
-            min: 1,
-            max: 10,
-            rangeLabel: "Speeldag 1 – 10",
-          },
-          {
-            periode: 2,
-            titel: "Periode 2",
-            min: 11,
-            max: 20,
-            rangeLabel: "Speeldag 11 – 20",
-          },
-          {
-            periode: 3,
-            titel: "Periode 3",
-            min: 21,
-            max: maxDag3,
-            rangeLabel: `Speeldag 21 – ${maxDag3}`,
-          },
+          { periode: 1, titel: "Periode 1", min: 1, max: 10, rangeLabel: "Speeldag 1 – 10" },
+          { periode: 2, titel: "Periode 2", min: 11, max: 20, rangeLabel: "Speeldag 11 – 20" },
+          { periode: 3, titel: "Periode 3", min: 21, max: maxDag3, rangeLabel: `Speeldag 21 – ${maxDag3}` },
         ];
 
         const reedsToegekend = new Set();
@@ -3082,15 +3000,8 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
             if (!map.has(naam)) {
               map.set(naam, {
                 ploeg: naam,
-                gespeeld: 0,
-                winst: 0,
-                gelijk: 0,
-                verlies: 0,
-                dv: 0,
-                dt: 0,
-                ds: 0,
-                uitWinst: 0,
-                punten: 0,
+                gespeeld: 0, winst: 0, gelijk: 0, verlies: 0,
+                dv: 0, dt: 0, ds: 0, uitWinst: 0, punten: 0,
               });
             }
             return map.get(naam);
@@ -3171,10 +3082,13 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
               winnaar = kandidaat;
               reedsToegekend.add(kandidaat);
             } else {
-              const ontvanger = klassement.find((r) => !reedsToegekend.has(r.ploeg));
+              const ontvanger =
+                algemeneRangorde.find((naam) => !reedsToegekend.has(naam)) ??
+                klassement.find((r) => !reedsToegekend.has(r.ploeg))?.ploeg ??
+                null;
               if (ontvanger) {
-                ticketNaar = ontvanger.ploeg;
-                reedsToegekend.add(ontvanger.ploeg);
+                ticketNaar = ontvanger;
+                reedsToegekend.add(ontvanger);
               }
             }
           }

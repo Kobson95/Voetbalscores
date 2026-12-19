@@ -494,6 +494,7 @@ export function berekenStandVoorReeks(
 
   rijen.sort((a, b) => {
     if (b.punten !== a.punten) return b.punten - a.punten;
+    if (b.winst !== a.winst) return b.winst - a.winst;
     if (b.doelsaldo !== a.doelsaldo) return b.doelsaldo - a.doelsaldo;
     if (b.doelpuntenVoor !== a.doelpuntenVoor) {
       return b.doelpuntenVoor - a.doelpuntenVoor;
