@@ -60,7 +60,7 @@ const veiligePeriodes = Array.isArray(periodes) ? periodes : [];
     <slot />
   </div>
 
-  <!-- 2. PERIODE 1, 2 & 3 -->
+  <!-- 2. PERIODE 1, 2 & 3 (zelfde kaart- en tabelopmaak als Algemeen) -->
   {veiligePeriodes.map((p) => {
     const rijen = Array.isArray(p.klassement) ? p.klassement : [];
     const heeftMatchen = rijen.some((r) => r.gespeeld > 0);
@@ -78,28 +78,39 @@ const veiligePeriodes = Array.isArray(periodes) ? periodes : [];
         data-periode-index={p.periode}
         hidden
       >
-        <article class="periode-card">
-          <header class="periode-card-head">
-            <div>
-              <h3>{p.titel} — <span data-periode-reeks>{reeksNaam}</span></h3>
-              <span class="periode-range" data-periode-range>{p.rangeLabel}</span>
+        <section class="periode-card" aria-label={`${p.titel} — ${reeksNaam}`}>
+          <div class="periode-head">
+            <div class="periode-title-wrap">
+              <span class="periode-accent" aria-hidden="true"></span>
+              <div>
+                <h3>{p.titel} — <span data-periode-reeks>{reeksNaam}</span></h3>
+                <span class="periode-range" data-periode-range>{p.rangeLabel}</span>
+              </div>
             </div>
 
-            <span data-periode-status>
-              {winnaarNaam ? (
-                <span class="periode-badge-winnaar">
-                  🏆 Periodetitel: {winnaarNaam}
-                </span>
-              ) : (
-                <span class="periode-badge-pending">Nog bezig</span>
-              )}
-            </span>
-          </header>
+            <div class="periode-head-right">
+              <span data-periode-status>
+                {winnaarNaam ? (
+                  <span class="periode-badge-winnaar">
+                    🏆 Periodetitel: {winnaarNaam}
+                  </span>
+                ) : (
+                  <span class="periode-badge-pending">
+                    {p.periode === 3 && !heeftMatchen ? "Nog niet gestart" : "Nog bezig"}
+                  </span>
+                )}
+              </span>
+              <span class="periode-count-pill" data-periode-count={p.periode}>
+                {rijen.length} ploegen
+              </span>
+            </div>
+          </div>
 
           <div data-periode-doorschuif-wrap>
             {doorschuifNaam && (
               <div class="periode-doorschuif">
                 🎟️ Eindrondeticket schuift door naar <strong>{doorschuifNaam}</strong>
+                <span> — omdat de periodewinnaar al een ticket heeft, gaat het ticket naar de hoogst geplaatste ploeg zonder ticket.</span>
               </div>
             )}
           </div>
@@ -109,14 +120,16 @@ const veiligePeriodes = Array.isArray(periodes) ? periodes : [];
               <table class="periode-stand-table">
                 <thead>
                   <tr>
-                    <th class="col-num sticky-col sticky-rang">Rang</th>
+                    <th class="col-num sticky-col sticky-rang">#</th>
                     <th class="sticky-col sticky-team">Ploeg</th>
-                    <th class="col-num sticky-col sticky-gespeeld" title="Gespeeld">Wed.</th>
+                    <th class="col-num sticky-col sticky-gespeeld" title="Gespeeld">G</th>
                     <th class="col-num" title="Gewonnen">W</th>
-                    <th class="col-num" title="Gelijk">G</th>
+                    <th class="col-num" title="Gelijk">GL</th>
                     <th class="col-num" title="Verloren">V</th>
+                    <th class="col-num" title="Doelpunten voor">DV</th>
+                    <th class="col-num" title="Doelpunten tegen">DT</th>
                     <th class="col-num" title="Doelsaldo">DS</th>
-                    <th class="col-num" title="Punten">Ptn</th>
+                    <th class="col-num col-pts" title="Punten">PTN</th>
                   </tr>
                 </thead>
                 <tbody data-periode-tbody={p.periode}>
@@ -127,10 +140,12 @@ const veiligePeriodes = Array.isArray(periodes) ? periodes : [];
                       doorschuifNaam && doorschuifNaam === rij.ploeg
                     );
                     const slug = slugifyClub(rij.ploeg);
-                    const ds = Number(rij.ds ?? 0);
+                    const dv = Number(rij.dv ?? 0);
+                    const dt = Number(rij.dt ?? 0);
+                    const ds = Number(rij.ds ?? dv - dt);
 
                     return (
-                      <tr class={isWinnaar ? "row-periode-winnaar" : ""}>
+                      <tr class={isWinnaar ? "row-periode-winnaar is-leader" : ""}>
                         <td class="col-num sticky-col sticky-rang">
                           <span class={rang === 1 ? "periode-rang-pill is-top" : "periode-rang-pill"}>
                             {rang}
@@ -161,10 +176,14 @@ const veiligePeriodes = Array.isArray(periodes) ? periodes : [];
                         <td class="col-num">{rij.winst}</td>
                         <td class="col-num">{rij.gelijk}</td>
                         <td class="col-num">{rij.verlies}</td>
-                        <td class="col-num">
+                        <td class="col-num">{dv}</td>
+                        <td class="col-num">{dt}</td>
+                        <td class:list={["col-num", "periode-ds", { "is-pos": ds > 0, "is-neg": ds < 0 }]}>
                           {ds > 0 ? `+${ds}` : ds}
                         </td>
-                        <td class="col-num col-pts">{rij.punten}</td>
+                        <td class="col-num col-pts">
+                          <span class="periode-pts-badge">{rij.punten}</span>
+                        </td>
                       </tr>
                     );
                   })}
@@ -174,9 +193,11 @@ const veiligePeriodes = Array.isArray(periodes) ? periodes : [];
           </div>
 
           <p class="periode-empty" data-periode-empty={p.periode} hidden={heeftMatchen}>
-            Nog geen gespeelde wedstrijden in deze periode.
+            {p.periode === 3
+              ? "Periode 3 is nog niet gestart — zodra de eerste wedstrijden vanaf speeldag 21 zijn gespeeld, verschijnt hier de stand."
+              : "Nog geen gespeelde wedstrijden in deze periode."}
           </p>
-        </article>
+        </section>
       </div>
     );
   })}
@@ -239,7 +260,7 @@ const veiligePeriodes = Array.isArray(periodes) ? periodes : [];
 
 <style is:global>
   .klassement-switcher {
-    margin-bottom: 1.4rem;
+    margin-bottom: 1.3rem;
   }
 
   .klassement-tabs-bar {
@@ -277,45 +298,88 @@ const veiligePeriodes = Array.isArray(periodes) ? periodes : [];
 
   .tab-winnaar-dot {
     font-size: 0.74rem;
-    opacity: 0.9;
+    opacity: 0.92;
   }
 
   .periode-card {
+    position: relative;
     background: linear-gradient(180deg, rgba(17, 26, 46, 0.96), rgba(11, 18, 33, 0.98));
     border: 1px solid rgba(148, 163, 184, 0.14);
-    border-radius: 16px;
-    overflow: hidden;
+    border-radius: 18px;
+    padding: 1.2rem 1.3rem;
+    box-shadow:
+      0 18px 40px -20px rgba(0, 0, 0, 0.65),
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.04);
   }
 
-  .periode-card-head {
-    background: rgba(22, 32, 53, 0.95);
-    border-bottom: 1px solid rgba(148, 163, 184, 0.14);
-    padding: 0.85rem 1.1rem;
+  .periode-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.6rem;
+    gap: 0.75rem;
+    padding-bottom: 0.85rem;
+    margin-bottom: 0.9rem;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.12);
     flex-wrap: wrap;
   }
 
-  .periode-card-head h3 {
-    font-size: 1rem;
-    margin: 0 0 0.1rem;
+  .periode-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+  }
+
+  .periode-accent {
+    width: 4px;
+    height: 1.2rem;
+    border-radius: 999px;
+    background: linear-gradient(180deg, #4ade80, #16a34a);
+    box-shadow: 0 0 12px rgba(34, 197, 94, 0.45);
+  }
+
+  .periode-head h3 {
+    margin: 0;
+    font-size: 1.08rem;
+    font-weight: 750;
+    letter-spacing: -0.015em;
+    color: var(--text, #f8fafc);
   }
 
   .periode-range {
+    display: block;
     font-size: 0.76rem;
     color: var(--text-muted, #94a3b8);
     font-weight: 600;
+    margin-top: 0.12rem;
+  }
+
+  .periode-head-right {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+
+  .periode-count-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.25rem 0.68rem;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.08);
+    border: 1px solid rgba(148, 163, 184, 0.14);
+    color: var(--text-muted, #94a3b8);
+    font-size: 0.78rem;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
   }
 
   .periode-badge-winnaar {
     display: inline-flex;
     align-items: center;
-    padding: 0.25rem 0.65rem;
+    padding: 0.25rem 0.72rem;
     border-radius: 999px;
-    background: rgba(34, 197, 94, 0.18);
-    border: 1px solid rgba(34, 197, 94, 0.45);
+    background: rgba(34, 197, 94, 0.16);
+    border: 1px solid rgba(74, 222, 128, 0.42);
     color: #4ade80;
     font-size: 0.78rem;
     font-weight: 800;
@@ -324,20 +388,24 @@ const veiligePeriodes = Array.isArray(periodes) ? periodes : [];
   .periode-badge-pending {
     display: inline-flex;
     align-items: center;
-    padding: 0.25rem 0.65rem;
+    padding: 0.25rem 0.68rem;
     border-radius: 999px;
-    background: rgba(148, 163, 184, 0.14);
+    background: rgba(148, 163, 184, 0.12);
+    border: 1px solid rgba(148, 163, 184, 0.16);
     color: var(--text-muted, #94a3b8);
     font-size: 0.76rem;
     font-weight: 700;
   }
 
   .periode-doorschuif {
-    background: rgba(245, 158, 11, 0.12);
-    border-bottom: 1px solid rgba(245, 158, 11, 0.28);
-    color: #fbbf24;
-    font-size: 0.8rem;
-    padding: 0.5rem 1.1rem;
+    background: rgba(245, 158, 11, 0.11);
+    border: 1px solid rgba(245, 158, 11, 0.28);
+    border-radius: 12px;
+    color: #fcd34d;
+    font-size: 0.82rem;
+    padding: 0.62rem 0.9rem;
+    margin-bottom: 0.95rem;
+    line-height: 1.4;
   }
 
   .periode-table-wrap {
@@ -348,15 +416,15 @@ const veiligePeriodes = Array.isArray(periodes) ? periodes : [];
 
   .periode-stand-table {
     width: 100%;
-    min-width: 560px;
+    min-width: 660px;
     border-collapse: separate;
     border-spacing: 0;
-    font-size: 0.85rem;
+    font-size: 0.86rem;
     font-variant-numeric: tabular-nums;
   }
 
   .periode-stand-table thead th {
-    padding: 0.65rem 0.75rem;
+    padding: 0.68rem 0.75rem;
     font-size: 0.72rem;
     font-weight: 750;
     text-transform: uppercase;
@@ -369,7 +437,7 @@ const veiligePeriodes = Array.isArray(periodes) ? periodes : [];
   }
 
   .periode-stand-table tbody td {
-    padding: 0.62rem 0.75rem;
+    padding: 0.68rem 0.75rem;
     background: #0d1526;
     border-bottom: 1px solid rgba(148, 163, 184, 0.1);
     color: #e2e8f0;
@@ -381,11 +449,13 @@ const veiligePeriodes = Array.isArray(periodes) ? periodes : [];
     background: #142038;
   }
 
-  .periode-stand-table tbody tr.row-periode-winnaar td {
+  .periode-stand-table tbody tr.row-periode-winnaar td,
+  .periode-stand-table tbody tr.is-leader td {
     background: #10212b;
   }
 
-  .periode-stand-table tbody tr.row-periode-winnaar:hover td {
+  .periode-stand-table tbody tr.row-periode-winnaar:hover td,
+  .periode-stand-table tbody tr.is-leader:hover td {
     background: #152b38;
   }
 
@@ -397,8 +467,8 @@ const veiligePeriodes = Array.isArray(periodes) ? periodes : [];
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 1.65rem;
-    height: 1.65rem;
+    min-width: 1.7rem;
+    height: 1.7rem;
     padding: 0 0.35rem;
     border-radius: 8px;
     background: rgba(148, 163, 184, 0.1);
@@ -420,13 +490,13 @@ const veiligePeriodes = Array.isArray(periodes) ? periodes : [];
     align-items: center;
     gap: 0.45rem;
     flex-wrap: wrap;
-    font-weight: 650;
+    font-weight: 700;
   }
 
   .periode-club-link {
-    color: #f1f5f9;
+    color: #f8fafc;
     text-decoration: none;
-    font-weight: 650;
+    font-weight: 700;
   }
 
   .periode-club-link:hover {
@@ -438,19 +508,21 @@ const veiligePeriodes = Array.isArray(periodes) ? periodes : [];
   .mini-tag {
     font-size: 0.68rem;
     font-weight: 800;
-    padding: 0.12rem 0.46rem;
+    padding: 0.14rem 0.5rem;
     border-radius: 999px;
     text-transform: uppercase;
     white-space: nowrap;
   }
 
   .mini-winnaar {
-    background: rgba(34, 197, 94, 0.22);
+    background: rgba(34, 197, 94, 0.18);
+    border: 1px solid rgba(74, 222, 128, 0.35);
     color: #4ade80;
   }
 
   .mini-ticket {
-    background: rgba(245, 158, 11, 0.2);
+    background: rgba(245, 158, 11, 0.18);
+    border: 1px solid rgba(251, 191, 36, 0.38);
     color: #fbbf24;
   }
 
@@ -460,13 +532,32 @@ const veiligePeriodes = Array.isArray(periodes) ? periodes : [];
     white-space: nowrap;
   }
 
-  .periode-stand-table td.col-pts {
-    font-weight: 800;
+  .periode-ds.is-pos {
     color: #4ade80;
+    font-weight: 700;
+  }
+
+  .periode-ds.is-neg {
+    color: #f87171;
+    font-weight: 700;
+  }
+
+  .periode-pts-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.3rem;
+    padding: 0.24rem 0.6rem;
+    border-radius: 8px;
+    background: rgba(34, 197, 94, 0.16);
+    border: 1px solid rgba(74, 222, 128, 0.35);
+    color: #4ade80;
+    font-weight: 800;
+    font-size: 0.84rem;
   }
 
   .periode-empty {
-    padding: 1rem 1.1rem;
+    padding: 0.85rem 0.25rem 0.2rem;
     color: var(--text-muted, #94a3b8);
     font-size: 0.88rem;
     margin: 0;
@@ -500,18 +591,19 @@ const veiligePeriodes = Array.isArray(periodes) ? periodes : [];
       font-size: 0.79rem;
     }
 
-    .periode-card-head {
-      padding: 0.68rem 0.85rem;
+    .periode-card {
+      padding: 0.95rem 0.9rem;
+      border-radius: 15px;
     }
 
     .periode-stand-table {
-      min-width: 480px;
+      min-width: 540px;
       font-size: 0.79rem;
     }
 
     .periode-stand-table thead th,
     .periode-stand-table tbody td {
-      padding: 0.5rem 0.45rem;
+      padding: 0.52rem 0.48rem;
     }
 
     .periode-stand-table .sticky-col {
@@ -533,11 +625,13 @@ const veiligePeriodes = Array.isArray(periodes) ? periodes : [];
       background: #142038;
     }
 
-    .periode-stand-table tbody tr.row-periode-winnaar .sticky-col {
+    .periode-stand-table tbody tr.row-periode-winnaar .sticky-col,
+    .periode-stand-table tbody tr.is-leader .sticky-col {
       background: #10212b;
     }
 
-    .periode-stand-table tbody tr.row-periode-winnaar:hover .sticky-col {
+    .periode-stand-table tbody tr.row-periode-winnaar:hover .sticky-col,
+    .periode-stand-table tbody tr.is-leader:hover .sticky-col {
       background: #152b38;
     }
 

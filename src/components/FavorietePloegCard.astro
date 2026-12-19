@@ -216,7 +216,6 @@ const {
     color: #fecaca;
   }
 
-  /* Keuze-weergave */
   .fav-picker-view {
     display: flex;
     flex-direction: column;
@@ -340,7 +339,6 @@ const {
     padding-top: 0.2rem;
   }
 
-  /* Geselecteerde club-weergave */
   .fav-selected-view {
     display: flex;
     flex-direction: column;
@@ -415,7 +413,6 @@ const {
     color: #4ade80;
   }
 
-  /* Vorige & Volgende wedstrijd */
   .fav-matches {
     display: flex;
     flex-direction: column;
@@ -729,20 +726,14 @@ const {
     }
 
     function formatKorteDatum(raw) {
-      const schoon = String(raw || "")
-        .replace(/[()]/g, "")
-        .trim();
+      const schoon = String(raw || "").replace(/[()]/g, "").trim();
       if (!schoon) return "";
 
       const iso = schoon.match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
-      if (iso) {
-        return `${iso[3].padStart(2, "0")}/${iso[2].padStart(2, "0")}`;
-      }
+      if (iso) return `${iso[3].padStart(2, "0")}/${iso[2].padStart(2, "0")}`;
 
       const be = schoon.match(/^(\d{1,2})[\/.-](\d{1,2})(?:[\/.-]\d{2,4})?$/);
-      if (be) {
-        return `${be[1].padStart(2, "0")}/${be[2].padStart(2, "0")}`;
-      }
+      if (be) return `${be[1].padStart(2, "0")}/${be[2].padStart(2, "0")}`;
 
       return schoon;
     }
@@ -910,6 +901,10 @@ const {
         .trim();
     }
 
+    function normalizeReeksTekst(str) {
+      return normalizeTekst(str).replace(/\bantwerpen\b/g, "").replace(/\s+/g, " ").trim();
+    }
+
     function parseCsvToObjects(csvText) {
       if (!csvText) return [];
       const rows = [];
@@ -1000,7 +995,7 @@ const {
       const iso = cleaned.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
       if (iso) return Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
 
-      const be = cleaned.match(/^(\d{1,2})[\/.-](\d{1,2})(?:[\/.-](\d{2,4}))?$/);
+      const be = cleaned.match(/^(\d{1,2})[\/.-](\d{1,2})(?:[\/.-]\d{2,4})?$/);
       if (be) {
         const maandIdx = Number(be[2]) - 1;
         const jaar = be[3]
@@ -1063,7 +1058,7 @@ const {
             thuisNorm: normalizeTekst(thuis),
             uit,
             uitNorm: normalizeTekst(uit),
-            reeksNorm: normalizeTekst(reeks),
+            reeksNorm: normalizeReeksTekst(reeks),
             datum,
             datumMs: parseDatumMs(datum),
             uur,
@@ -1095,15 +1090,14 @@ const {
           );
         });
 
-        const reeksNorm = normalizeTekst(reeks);
+        const reeksNorm = normalizeReeksTekst(reeks);
         const reeksSlug = slugifyClient(reeks);
 
         gesorteerd.forEach((p, idx) => {
           const naam = leesTekst(p, ["ploeg", "team", "naam"]);
           const naamNorm = normalizeTekst(naam);
           const clubSlug = slugifyClient(naam);
-          const explicietePos = leesGetal(p, ["positie", "rang", "plaats"]);
-          const positie = explicietePos && explicietePos > 0 ? explicietePos : idx + 1;
+          const positie = idx + 1;
 
           const alleClubMatchen = wedstrijden.filter(
             (w) => w.thuisNorm === naamNorm || w.uitNorm === naamNorm
@@ -1183,16 +1177,18 @@ const {
     function vindPloeg(opgeslagen) {
       if (!opgeslagen) return null;
       const doelNaam = normalizeTekst(opgeslagen.naam || opgeslagen);
-      const doelReeks = normalizeTekst(opgeslagen.reeks || "");
-      if (!doelNaam) return null;
+      const doelSlug = slugifyClient(opgeslagen.naam || opgeslagen);
+      const doelReeks = normalizeReeksTekst(opgeslagen.reeks || "");
+      if (!doelNaam && !doelSlug) return null;
 
       return (
         lijst.find(
           (p) =>
             normalizeTekst(p.naam) === doelNaam &&
-            (!doelReeks || normalizeTekst(p.reeks) === doelReeks)
+            (!doelReeks || normalizeReeksTekst(p.reeks) === doelReeks)
         ) ||
         lijst.find((p) => normalizeTekst(p.naam) === doelNaam) ||
+        lijst.find((p) => doelSlug && slugifyClient(p.naam) === doelSlug) ||
         null
       );
     }
@@ -1240,7 +1236,8 @@ const {
 
       internAanHetRenderen = true;
 
-      posEl.textContent = club.positie ? `${club.positie}e` : "—";
+      const posNum = Number(club.positie);
+      posEl.textContent = Number.isFinite(posNum) && posNum > 0 ? `${posNum}e` : "—";
       ptnEl.textContent =
         club.punten !== null && club.punten !== undefined ? `${club.punten} ptn` : "—";
 
@@ -1415,6 +1412,8 @@ const {
       if (huidigeFavoriet) {
         const bijgewerkt = vindPloeg(huidigeFavoriet);
         if (bijgewerkt) toonFavoriet(bijgewerkt);
+      } else {
+        herstelOpgeslagenFavoriet();
       }
     });
 

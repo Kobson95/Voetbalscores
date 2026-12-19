@@ -3108,21 +3108,27 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
           const rangeEl = panel.querySelector("[data-periode-range]");
           if (rangeEl) rangeEl.textContent = v.rangeLabel;
 
+          const heeftGespeeldInPeriode = klassement.some((r) => r.gespeeld > 0);
+
+          const countEl = panel.querySelector(`[data-periode-count="${v.periode}"]`);
+          if (countEl) countEl.textContent = `${klassement.length} ploegen`;
+
           const statusEl = panel.querySelector("[data-periode-status]");
           if (statusEl) {
             statusEl.innerHTML = winnaar
               ? `<span class="periode-badge-winnaar">🏆 Periodetitel: ${escapeHtml(winnaar)}</span>`
-              : `<span class="periode-badge-pending">Nog bezig</span>`;
+              : `<span class="periode-badge-pending">${
+                  v.periode === 3 && !heeftGespeeldInPeriode ? "Nog niet gestart" : "Nog bezig"
+                }</span>`;
           }
 
           const doorschuifWrap = panel.querySelector("[data-periode-doorschuif-wrap]");
           if (doorschuifWrap) {
             doorschuifWrap.innerHTML = ticketNaar
-              ? `<div class="periode-doorschuif">🎟️ Eindrondeticket schuift door naar <strong>${escapeHtml(ticketNaar)}</strong></div>`
+              ? `<div class="periode-doorschuif">🎟️ Eindrondeticket schuift door naar <strong>${escapeHtml(ticketNaar)}</strong><span> — omdat de periodewinnaar al een ticket heeft, gaat het ticket naar de hoogst geplaatste ploeg zonder ticket.</span></div>`
               : "";
           }
 
-          const heeftGespeeldInPeriode = klassement.some((r) => r.gespeeld > 0);
           const tableWrap = panel.querySelector("[data-periode-table-wrap]");
           const emptyEl = panel.querySelector(`[data-periode-empty="${v.periode}"]`);
 
@@ -3144,8 +3150,9 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
                 const clubLink = slug
                   ? `<a href="/clubs/${encodeURIComponent(slug)}" class="periode-club-link">${escapeHtml(rij.ploeg)}</a>`
                   : `<span>${escapeHtml(rij.ploeg)}</span>`;
+                const dsClass = rij.ds > 0 ? "is-pos" : rij.ds < 0 ? "is-neg" : "";
 
-                return `<tr class="${isWinnaar ? "row-periode-winnaar" : ""}">
+                return `<tr class="${isWinnaar ? "row-periode-winnaar is-leader" : ""}">
                   <td class="col-num sticky-col sticky-rang"><span class="${rang === 1 ? "periode-rang-pill is-top" : "periode-rang-pill"}">${rang}</span></td>
                   <td class="col-team sticky-col sticky-team">
                     <span class="periode-team-inner">
@@ -3158,8 +3165,10 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
                   <td class="col-num">${rij.winst}</td>
                   <td class="col-num">${rij.gelijk}</td>
                   <td class="col-num">${rij.verlies}</td>
-                  <td class="col-num">${rij.ds > 0 ? `+${rij.ds}` : rij.ds}</td>
-                  <td class="col-num col-pts">${rij.punten}</td>
+                  <td class="col-num">${rij.dv}</td>
+                  <td class="col-num">${rij.dt}</td>
+                  <td class="col-num periode-ds ${dsClass}">${rij.ds > 0 ? `+${rij.ds}` : rij.ds}</td>
+                  <td class="col-num col-pts"><span class="periode-pts-badge">${rij.punten}</span></td>
                 </tr>`;
               })
               .join("");
