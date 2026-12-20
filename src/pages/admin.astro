@@ -528,12 +528,12 @@ const pageTitle = "Admin — Voetbalscores";
                   <select id="ls-reeks"></select>
                 </div>
                 <div class="field">
-                  <label for="ls-voornaam">Voornaam</label>
-                  <input id="ls-voornaam" type="text" required placeholder="bv. Seppe" />
-                </div>
-                <div class="field">
                   <label for="ls-achternaam">Achternaam</label>
                   <input id="ls-achternaam" type="text" required placeholder="bv. Peeters" />
+                </div>
+                <div class="field">
+                  <label for="ls-voornaam">Voornaam</label>
+                  <input id="ls-voornaam" type="text" required placeholder="bv. Seppe" />
                 </div>
                 <div class="field">
                   <label for="ls-goals">Goals</label>
@@ -1948,8 +1948,8 @@ const pageTitle = "Admin — Voetbalscores";
             <div class="quick-add-player-box">
               <span class="tiny-lbl">+ Nieuwe speler bij ${escapeHtml(actievePloeg?.naam || "ploeg")}:</span>
               <div class="quick-add-player-row">
-                <input type="text" id="qa-voornaam-${w.id}" placeholder="Voornaam" />
                 <input type="text" id="qa-achternaam-${w.id}" placeholder="Achternaam" />
+                <input type="text" id="qa-voornaam-${w.id}" placeholder="Voornaam" />
                 <button
                   type="button"
                   class="btn btn-emerald btn-xs"
