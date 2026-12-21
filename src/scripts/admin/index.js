@@ -4,26 +4,15 @@ import {
   state,
   HOOK_STORAGE_KEY,
   schoonTekst,
-  escapeHtml,
   normNaam,
   maakSlug,
-  stripTeamLetter,
   setSyncStatus,
   beginSave,
   endSave,
   toonToast,
   zetMelding,
-  parseSpeeldagNummer,
-  parseDatumNaarIso,
-  formatDatumKortNl,
   formatDatumKaartBadge,
-  getDagCodeVanIso,
   reeksVolgordeIndex,
-  getSpelersVoorPloeg,
-  getDoelpuntenVoorSpelerInPloeg,
-  parseKaartDatumNaarDate,
-  isWedstrijdEffectiefGespeeld,
-  getSpelerKaartStatus,
   rebuildIndexen,
   fetchAlleRijen,
   bepaalActueleSpeeldag,
@@ -31,14 +20,8 @@ import {
 
 import {
   setCsvReloadHandler,
-  parseCsv,
   koppelBestandAanTextarea,
   downloadCsvBackup,
-  zoekReeksOpNaam,
-  zoekPloegInReeks,
-  zoekClubOpNaam,
-  splitsSpelerNaam,
-  zoekBestaandeSpeler,
   controleerWedstrijdenCsv,
   importeerWedstrijdenCsv,
   controleerTopschuttersCsv,
@@ -55,11 +38,7 @@ import {
   vulSelectsEnOverzichten,
   vulLosseWedstrijdPloegen,
   vulLosseSpelerPloegen,
-  getGefilterdeWedstrijdenZonderDag,
   renderUitslagenTab,
-  renderMatchCardHtml,
-  renderEventsDrawerHtml,
-  berekenStandVoorReeks,
   openStandModal,
   renderStandInModal,
   openSchorsingenModal,
@@ -67,6 +46,7 @@ import {
 } from "./render.js";
 
 setCsvReloadHandler(laadAlles);
+
       async function laadAlles() {
         if (!supabase) return;
         setSyncStatus("busy", "⏳ Laden...");
@@ -108,8 +88,6 @@ setCsvReloadHandler(laadAlles);
           toonToast(err?.message || "Fout bij laden uit Supabase.", "error");
         }
       }
-
-      
 
       // =====================================================================
       // OPSLAAN VAN WEDSTRIJD-UITSLAGEN, STATUS & DATUM
@@ -342,7 +320,6 @@ setCsvReloadHandler(laadAlles);
           toonToast(`Fout bij kaartdatum: ${err?.message || err}`, "error");
         }
       }
-
 
       // =====================================================================
       // VERCEL DEPLOY HOOK
