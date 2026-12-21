@@ -5,15 +5,7 @@ import FavorietePloegCard, {
 } from "../components/FavorietePloegCard.astro";
 import SponsorCard from "../components/SponsorCard.astro";
 import { ALLE_13_REEKSEN, maakClubUrl, maakReeksUrl } from "../lib/reeks-routing";
-import {
-  REEKSEN,
-  STANDAARD_REEKS,
-  loadVoetbalscoresData,
-  pickField,
-  toNumber,
-  verrijkWedstrijdenMetSpeeldag,
-  parseWedstrijdDatum,
-} from "../lib/sheets";
+import { parseWedstrijdDatum, STANDAARD_REEKS } from "../lib/voetbal-helpers";
 import {
   laadSupabaseBasisData,
   berekenStandVoorReeks,
@@ -64,54 +56,12 @@ const standaardTeksten: HomeTeksten = {
 };
 
 let actueleReeksen: string[] = Array.from(
-  new Set(
-    [...(Array.isArray(REEKSEN) ? REEKSEN : []), ...ALLE_13_REEKSEN]
-      .map((r) => String(r || "").trim())
-      .filter(Boolean)
-  )
+  new Set(ALLE_13_REEKSEN.map((r) => String(r || "").trim()).filter(Boolean))
 );
 
 let clubNamen: string[] = [];
 let favorietePloegenData: FavorietePloegItem[] = [];
 const teksten: HomeTeksten = { ...standaardTeksten };
-
-function poetsSheetTekst(raw: string, sleutel: keyof HomeTeksten): string {
-  const schoon = String(raw || "")
-    .replace(/\bVoetbalscore\b/g, "Voetbalscores")
-    .replace(/\blay-out\b/gi, "layout")
-    .replace(/\s+—\s+/g, " — ")
-    .trim();
-
-  if (!schoon) return standaardTeksten[sleutel];
-  return schoon;
-}
-
-function leesSleutelWaardeUitRecords(records: unknown): Record<string, string> {
-  const map: Record<string, string> = {};
-  if (!Array.isArray(records)) return map;
-
-  for (const row of records) {
-    if (!row || typeof row !== "object") continue;
-    const entries = Object.entries(row as Record<string, unknown>);
-    const sleutelEntry = entries.find(([k]) =>
-      ["sleutel", "key", "veld", "naam", "label"].includes(k.toLowerCase().trim())
-    );
-    const waardeEntry = entries.find(([k]) =>
-      ["waarde", "value", "tekst", "inhoud", "content"].includes(k.toLowerCase().trim())
-    );
-
-    const sleutel = String(sleutelEntry?.[1] ?? entries[0]?.[1] ?? "")
-      .trim()
-      .toLowerCase()
-      .replace(/\s+/g, "_");
-    const waarde = String(waardeEntry?.[1] ?? entries[1]?.[1] ?? "").trim();
-
-    if (sleutel && waarde) {
-      map[sleutel] = waarde;
-    }
-  }
-  return map;
-}
 
 function normaliseerNaam(str: string): string {
   return String(str || "")
@@ -120,159 +70,6 @@ function normaliseerNaam(str: string): string {
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/\s+/g, " ")
     .trim();
-}
-
-function bouwFavorietePloegenData(
-  ploegenRaw: Record<string, string>[],
-  wedstrijdenRaw: Record<string, string>[]
-): FavorietePloegItem[] {
-  const perReeks = new Map<string, Record<string, string>[]>();
-
-  for (const rec of ploegenRaw) {
-    const naam = pickField(rec, ["ploeg", "team", "naam"], "").trim();
-    if (!naam) continue;
-    const reeks =
-      pickField(rec, ["reeks", "divisie", "competitie"], "").trim() ||
-      STANDAARD_REEKS;
-    const list = perReeks.get(reeks) ?? [];
-    list.push(rec);
-    perReeks.set(reeks, list);
-  }
-
-  const now = new Date();
-  const vandaagMs = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
-
-  const verrijkt = verrijkWedstrijdenMetSpeeldag(wedstrijdenRaw).map((w, idx) => {
-    const datumObj = parseWedstrijdDatum(w.datum);
-    const rawRec = wedstrijdenRaw[idx];
-    const uur = rawRec ? pickField(rawRec, ["uur", "tijd", "time"], "").trim() : "";
-    return {
-      ...w,
-      thuisNorm: normaliseerNaam(w.thuis),
-      uitNorm: normaliseerNaam(w.uit),
-      reeksNorm: normaliseerNaam(w.reeks),
-      datumMs: datumObj ? datumObj.getTime() : null,
-      uur,
-      idx,
-    };
-  });
-
-  const resultaat: FavorietePloegItem[] = [];
-
-  for (const [reeks, rijen] of perReeks.entries()) {
-    const gesorteerd = [...rijen].sort((a, b) => {
-      const ptnDiff =
-        toNumber(pickField(b, ["punten", "ptn", "pts"], "0")) -
-        toNumber(pickField(a, ["punten", "ptn", "pts"], "0"));
-      if (ptnDiff !== 0) return ptnDiff;
-
-      const wDiff =
-        toNumber(pickField(b, ["w", "gewonnen"], "0")) -
-        toNumber(pickField(a, ["w", "gewonnen"], "0"));
-      if (wDiff !== 0) return wDiff;
-
-      const dsDiff =
-        toNumber(pickField(b, ["ds", "doelsaldo", "saldo"], "0")) -
-        toNumber(pickField(a, ["ds", "doelsaldo", "saldo"], "0"));
-      if (dsDiff !== 0) return dsDiff;
-
-      const dvDiff =
-        toNumber(pickField(b, ["dv", "goals voor", "doelpunten voor"], "0")) -
-        toNumber(pickField(a, ["dv", "goals voor", "doelpunten voor"], "0"));
-      if (dvDiff !== 0) return dvDiff;
-
-      return pickField(a, ["ploeg", "team", "naam"], "").localeCompare(
-        pickField(b, ["ploeg", "team", "naam"], ""),
-        "nl"
-      );
-    });
-
-    const reeksNorm = normaliseerNaam(reeks);
-
-    gesorteerd.forEach((p, idx) => {
-      const naam = pickField(p, ["ploeg", "team", "naam"], "").trim();
-      const naamNorm = normaliseerNaam(naam);
-      const explicietePos = toNumber(pickField(p, ["positie", "rang", "plaats"], ""), 0);
-      const positie = explicietePos > 0 ? explicietePos : idx + 1;
-      const ptnRaw = pickField(p, ["punten", "ptn", "pts"], "");
-      const punten = ptnRaw !== "" ? toNumber(ptnRaw, 0) : null;
-
-      const alleClubMatchen = verrijkt.filter(
-        (w) => w.thuisNorm === naamNorm || w.uitNorm === naamNorm
-      );
-      const reeksMatchen = alleClubMatchen.filter(
-        (w) => !w.reeksNorm || w.reeksNorm === reeksNorm
-      );
-      const clubMatchen = reeksMatchen.length > 0 ? reeksMatchen : alleClubMatchen;
-
-      const gespeeldeMatchen = clubMatchen
-        .filter((w) => w.gespeeld && w.goalsThuis !== null && w.goalsUit !== null)
-        .sort((a, b) => {
-          if (a.datumMs !== null && b.datumMs !== null && b.datumMs !== a.datumMs) {
-            return b.datumMs - a.datumMs;
-          }
-          if (b.speeldag !== a.speeldag) return b.speeldag - a.speeldag;
-          return b.idx - a.idx;
-        });
-
-      const komendeMatchen = clubMatchen
-        .filter((w) => !w.gespeeld)
-        .sort((a, b) => {
-          const aToekomst = a.datumMs !== null ? a.datumMs >= vandaagMs : true;
-          const bToekomst = b.datumMs !== null ? b.datumMs >= vandaagMs : true;
-          if (aToekomst !== bToekomst) return aToekomst ? -1 : 1;
-          if (a.datumMs !== null && b.datumMs !== null && a.datumMs !== b.datumMs) {
-            return a.datumMs - b.datumMs;
-          }
-          if (a.speeldag !== b.speeldag) return a.speeldag - b.speeldag;
-          return a.idx - b.idx;
-        });
-
-      const laatste = gespeeldeMatchen[0];
-      const volgende = komendeMatchen[0];
-
-      let laatsteMatch: FavorietePloegItem["laatsteMatch"] = null;
-      if (laatste && laatste.goalsThuis !== null && laatste.goalsUit !== null) {
-        const isThuis = laatste.thuisNorm === naamNorm;
-        const eigenGoals = isThuis ? laatste.goalsThuis : laatste.goalsUit;
-        const tegenGoals = isThuis ? laatste.goalsUit : laatste.goalsThuis;
-        const res =
-          eigenGoals > tegenGoals ? "W" : eigenGoals < tegenGoals ? "V" : "G";
-
-        laatsteMatch = {
-          tegenstander: isThuis ? laatste.uit : laatste.thuis,
-          thuis: isThuis,
-          score: `${laatste.goalsThuis}-${laatste.goalsUit}`,
-          resultaat: res,
-          datum: laatste.datum,
-        };
-      }
-
-      let volgendeMatch: FavorietePloegItem["volgendeMatch"] = null;
-      if (volgende) {
-        const isThuis = volgende.thuisNorm === naamNorm;
-        volgendeMatch = {
-          tegenstander: isThuis ? volgende.uit : volgende.thuis,
-          thuis: isThuis,
-          datum: volgende.datum,
-          uur: volgende.uur,
-        };
-      }
-
-      resultaat.push({
-        naam,
-        reeks,
-        clubUrl: maakClubUrl(naam),
-        reeksUrl: maakReeksUrl(reeks),
-        positie,
-        punten,
-        laatsteMatch,
-        volgendeMatch,
-      });
-    });
-  }
-
-  return resultaat.sort((a, b) => a.naam.localeCompare(b.naam, "nl"));
 }
 
 function bouwFavorietePloegenUitSupabase(
@@ -416,66 +213,8 @@ try {
     clubNamen = sbOpgebouwd.clubNamen;
     favorietePloegenData = sbOpgebouwd.favorietePloegen;
   }
-} catch {
-  // Val netjes terug op fallback
-}
-
-if (!heeftSupabaseData) {
-  try {
-    const data = await loadVoetbalscoresData();
-    if (data) {
-      if (Array.isArray(data.reeksen) && data.reeksen.length > 0) {
-        actueleReeksen = Array.from(
-          new Set(
-            [...data.reeksen, ...ALLE_13_REEKSEN]
-              .map((r) => String(r).trim())
-              .filter(Boolean)
-          )
-        );
-      }
-
-      const anyData = data as Record<string, unknown>;
-      const kvFromMap =
-        anyData.homepageTeksten && typeof anyData.homepageTeksten === "object"
-          ? Object.fromEntries(
-              Object.entries(anyData.homepageTeksten as Record<string, unknown>).map(([k, v]) => [
-                String(k).trim().toLowerCase().replace(/\s+/g, "_"),
-                String(v ?? "").trim(),
-              ])
-            )
-          : {};
-
-      const rawHome = {
-        ...leesSleutelWaardeUitRecords(anyData.homepage),
-        ...leesSleutelWaardeUitRecords(anyData.homeTeksten),
-        ...leesSleutelWaardeUitRecords(anyData.home),
-        ...leesSleutelWaardeUitRecords(anyData.teksten),
-        ...kvFromMap,
-      };
-
-      (Object.keys(standaardTeksten) as (keyof HomeTeksten)[]).forEach((sleutel) => {
-        if (rawHome[sleutel]) {
-          teksten[sleutel] = poetsSheetTekst(rawHome[sleutel], sleutel);
-        }
-      });
-
-      if (Array.isArray(data.ploegen)) {
-        const uniekeClubs = new Set<string>();
-        for (const p of data.ploegen) {
-          const naam = pickField(p, ["ploeg", "team", "naam"], "").trim();
-          if (naam) uniekeClubs.add(naam);
-        }
-        clubNamen = Array.from(uniekeClubs).sort((a, b) => a.localeCompare(b, "nl"));
-
-        favorietePloegenData = bouwFavorietePloegenData(
-          data.ploegen,
-          Array.isArray(data.wedstrijden) ? data.wedstrijden : []
-        );
-      }
-    }
-  } catch {
-    // Val netjes terug op standaardwaarden als het sheet tijdelijk niet bereikbaar is
-  }
+} catch (err) {
+  console.error("Fout bij laden Supabase-data op homepage:", err);
 }
 
 const clubItems = clubNamen.map((naam) => ({

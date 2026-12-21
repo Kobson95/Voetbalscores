@@ -1,12 +1,8 @@
 ---
 import BaseLayout from "../../layouts/BaseLayout.astro";
-import { loadVoetbalscoresData, type ReeksNaam } from "../../lib/sheets";
+import type { ReeksNaam } from "../../lib/voetbal-helpers";
 import { ALLE_13_REEKSEN, maakReeksUrl } from "../../lib/reeks-routing";
-import {
-  bouwAlleSpelersProfielen,
-  maakClubSlug,
-  type SpelerProfiel,
-} from "../../lib/spelers";
+import { maakClubSlug, type SpelerProfiel } from "../../lib/spelers";
 
 interface KaartStatusInfo {
   status: "speelgerechtigd" | "op-scherp" | "geschorst";
@@ -244,19 +240,7 @@ export async function getStaticPaths() {
   }
 
   const huidigSeizoen = bepaalHuidigSeizoenLocal();
-
-  // 1. Laad Google Sheets basisdata als veilige fallback
-  let sheetReeksen: readonly ReeksNaam[] = ALLE_13_REEKSEN;
-  let basisProfielen: SpelerProfiel[] = [];
-  try {
-    const data = await loadVoetbalscoresData();
-    if (Array.isArray(data?.reeksen) && data.reeksen.length > 0) {
-      sheetReeksen = data.reeksen;
-    }
-    basisProfielen = bouwAlleSpelersProfielen(data);
-  } catch {
-    basisProfielen = [];
-  }
+  const alleReeksen: readonly ReeksNaam[] = ALLE_13_REEKSEN;
 
   const supabaseUrl = String(import.meta.env.PUBLIC_SUPABASE_URL ?? "").replace(/\/+$/, "");
   const supabaseKey = String(
@@ -401,16 +385,7 @@ export async function getStaticPaths() {
     return wedstrijdenPerSleutel.get(basisPloegSleutel(ploegNaam)) ?? [];
   }
 
-  // Indexeer bestaande basisprofielen op mogelijke sleutels
-  const basisMap = new Map<string, SpelerProfiel>();
-  for (const bp of basisProfielen) {
-    basisMap.set(slugifyLocal(bp.slug), bp);
-    basisMap.set(`${slugifyLocal(bp.naam)}|${slugifyLocal(bp.ploeg)}`, bp);
-    basisMap.set(`${slugifyLocal(bp.naam)}|${basisPloegSleutel(bp.ploeg)}`, bp);
-  }
-
   const alleProfielen: UitgebreidSpelerProfiel[] = [];
-  const verwerkteBasisSlugs = new Set<string>();
 
   for (const sp of sbSpelers) {
     const spId = sp.id !== undefined && sp.id !== null ? String(sp.id) : null;
@@ -474,22 +449,8 @@ export async function getStaticPaths() {
     const laatsteGeleKaart = String(sp.laatste_gele_kaart ?? "").trim() || null;
     const seizoen = String(sp.seizoen ?? "").trim() || huidigSeizoen;
 
-    const omgekeerdeNaamCheck = [achternaam, voornaam].filter(Boolean).join(" ").trim();
-    const bestaand =
-      (sp.slug ? basisMap.get(slugifyLocal(sp.slug)) : undefined) ||
-      basisMap.get(`${slugifyLocal(volledigeNaam)}|${slugifyLocal(ploegNaam)}`) ||
-      basisMap.get(`${slugifyLocal(volledigeNaam)}|${basisPloegSleutel(ploegNaam)}`) ||
-      (omgekeerdeNaamCheck
-        ? basisMap.get(`${slugifyLocal(omgekeerdeNaamCheck)}|${basisPloegSleutel(ploegNaam)}`)
-        : undefined);
-
-    if (bestaand) {
-      verwerkteBasisSlugs.add(bestaand.slug);
-    }
-
     const primaireSlug =
       slugifyLocal(sp.slug) ||
-      bestaand?.slug ||
       slugifyLocal(`${volledigeNaam}-${ploegNaam}`);
 
     const ploegGoalsVoor =
@@ -497,19 +458,12 @@ export async function getStaticPaths() {
       ploegGoalsVoorPerSleutel.get(slugifyLocal(ploegNaam)) ??
       (effectieveClubId ? ploegGoalsVoorPerSleutel.get(`club:${effectieveClubId}`) : undefined) ??
       ploegGoalsVoorPerSleutel.get(basisPloegSleutel(ploegNaam)) ??
-      bestaand?.ploegGoalsVoor ??
       null;
 
     const aandeelPloegGoalsPct =
-      goals <= 0
-        ? null
-        : ploegGoalsVoor !== null && ploegGoalsVoor > 0
-          ? Math.min(100, Math.round((goals / ploegGoalsVoor) * 100))
-          : bestaand?.aandeelPloegGoalsPct ?? null;
-
-    const oudereSeizoenen = (bestaand?.seizoenen ?? []).filter(
-      (item) => item.seizoen !== seizoen
-    );
+      goals > 0 && ploegGoalsVoor !== null && ploegGoalsVoor > 0
+        ? Math.min(100, Math.round((goals / ploegGoalsVoor) * 100))
+        : null;
 
     const seizoenen = [
       {
@@ -520,7 +474,6 @@ export async function getStaticPaths() {
         geel,
         rood,
       },
-      ...oudereSeizoenen,
     ];
 
     const clubWedstrijden = haalWedstrijdenVoorSpeler(ploegNaam, pId, effectieveClubId);
@@ -539,30 +492,14 @@ export async function getStaticPaths() {
       rood,
       ploegGoalsVoor,
       aandeelPloegGoalsPct,
-      topschuttersRangReeks: bestaand?.topschuttersRangReeks ?? null,
+      topschuttersRangReeks: null,
       seizoenen,
-      ploegmaats: bestaand?.ploegmaats ?? [],
+      ploegmaats: [],
       laatsteGeleKaart,
       kaartStatus,
       clubId: effectieveClubId,
       ploegId: pId,
       clubPloegIds: Array.from(clubPloegIdsSet),
-    });
-  }
-
-  // Voeg eventuele sheet-spelers toe die nog niet in Supabase stonden
-  for (const bp of basisProfielen) {
-    if (verwerkteBasisSlugs.has(bp.slug)) continue;
-    const clubWedstrijden = haalWedstrijdenVoorSpeler(bp.ploeg, null, null);
-    const kaartStatus = bepaalSpelerKaartStatus(bp.geel, null, clubWedstrijden);
-    alleProfielen.push({
-      ...bp,
-      spelerId: null,
-      laatsteGeleKaart: null,
-      kaartStatus,
-      clubId: null,
-      ploegId: null,
-      clubPloegIds: [],
     });
   }
 
@@ -627,7 +564,7 @@ export async function getStaticPaths() {
     gebruikteSlugs.add(schoon);
     routes.push({
       params: { slug: schoon },
-      props: { speler: spelerObj, reeksen: sheetReeksen },
+      props: { speler: spelerObj, reeksen: alleReeksen },
     });
   }
 
