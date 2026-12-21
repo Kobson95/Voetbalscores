@@ -60,31 +60,43 @@ export async function getStaticPaths() {
     return maand >= 6 ? `${jaar}-${jaar + 1}` : `${jaar - 1}-${jaar}`;
   }
 
+  function inferSeizoenJaar(maandIndex: number, nu = new Date()): number {
+    const huidigJaar = nu.getUTCFullYear();
+    const huidigSeizoenStart = nu.getUTCMonth() >= 6 ? huidigJaar : huidigJaar - 1;
+    return maandIndex >= 6 ? huidigSeizoenStart : huidigSeizoenStart + 1;
+  }
+
   function parseKaartDatumNaarMs(raw: unknown): number | null {
-    const s = String(raw ?? "").trim().toLowerCase();
-    if (!s) return null;
+    const schoon = String(raw ?? "")
+      .toLowerCase()
+      .replace(
+        /\b(ma|di|wo|do|vr|za|zo|maandag|dinsdag|woensdag|donderdag|vrijdag|zaterdag|zondag)\b/g,
+        " "
+      )
+      .replace(/\./g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!schoon) return null;
 
     // ISO formaat: 2026-12-12
-    const isoMatch = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    const isoMatch = schoon.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[t\s].*)?$/);
     if (isoMatch) {
-      return new Date(
+      return Date.UTC(
         Number(isoMatch[1]),
         Number(isoMatch[2]) - 1,
         Number(isoMatch[3])
-      ).getTime();
+      );
     }
 
     // Numeriek formaat: 12/12 of 12-12-2026
-    const numMatch = s.match(/^(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{2,4}))?$/);
+    const numMatch = schoon.match(/^(\d{1,2})[-/](\d{1,2})(?:[-/](\d{2,4}))?$/);
     if (numMatch) {
       const dag = Number(numMatch[1]);
       const maandIdx = Number(numMatch[2]) - 1;
       if (maandIdx < 0 || maandIdx > 11 || dag < 1 || dag > 31) return null;
-      const nu = new Date();
-      let jaar = numMatch[3] ? Number(numMatch[3]) : nu.getFullYear();
+      let jaar = numMatch[3] ? Number(numMatch[3]) : inferSeizoenJaar(maandIdx);
       if (jaar < 100) jaar += 2000;
-      if (!numMatch[3] && nu.getMonth() <= 4 && maandIdx >= 7) jaar -= 1;
-      return new Date(jaar, maandIdx, dag).getTime();
+      return Date.UTC(jaar, maandIdx, dag);
     }
 
     // Maandnaam formaat: 12-dec of 12 dec
@@ -118,21 +130,17 @@ export async function getStaticPaths() {
       december: 11,
     };
 
-    const dmMatch = s.match(/^(\d{1,2})[\s\-/]+([a-z]+)(?:[\s\-/]+(\d{2,4}))?$/);
+    const dmMatch = schoon.match(/^(\d{1,2})[\s\-/]+([a-zà-ÿ]+)(?:[\s\-/]+(\d{2,4}))?$/);
     if (!dmMatch) return null;
 
     const dag = Number(dmMatch[1]);
     const maandIdx = maanden[dmMatch[2]];
     if (maandIdx === undefined || dag < 1 || dag > 31) return null;
 
-    const nu = new Date();
-    let jaar = dmMatch[3] ? Number(dmMatch[3]) : nu.getFullYear();
+    let jaar = dmMatch[3] ? Number(dmMatch[3]) : inferSeizoenJaar(maandIdx);
     if (jaar < 100) jaar += 2000;
-    if (!dmMatch[3] && nu.getMonth() <= 4 && maandIdx >= 7) {
-      jaar -= 1;
-    }
 
-    return new Date(jaar, maandIdx, dag).getTime();
+    return Date.UTC(jaar, maandIdx, dag);
   }
 
   function isWedstrijdGespeeld(w: Record<string, unknown>): boolean {
@@ -169,13 +177,13 @@ export async function getStaticPaths() {
     const laatsteGespeeldeMatchMs = gespeeldeDatumsMs[0] ?? null;
     const kaartMs = parseKaartDatumNaarMs(laatsteTekst);
 
-    // 3, 6, 9... gele kaarten op/na de laatst gespeelde wedstrijd (3 dagen marge voor dezelfde speeldag)
+    // 3, 6, 9... gele kaarten op/na de laatst gespeelde wedstrijd (2 dagen marge voor dezelfde speeldag)
     if (
       geel > 0 &&
       geel % 3 === 0 &&
       kaartMs !== null &&
       laatsteGespeeldeMatchMs !== null &&
-      kaartMs >= laatsteGespeeldeMatchMs - 3 * 24 * 60 * 60 * 1000
+      kaartMs >= laatsteGespeeldeMatchMs - 2 * 24 * 60 * 60 * 1000
     ) {
       return {
         status: "geschorst",
@@ -206,10 +214,11 @@ export async function getStaticPaths() {
     tabel: string
   ): Promise<Array<Record<string, unknown>>> {
     const resultaat: Array<Record<string, unknown>> = [];
+    const gezieneIds = new Set<string>();
     const stap = 1000;
 
     for (let offset = 0; offset < 25000; offset += stap) {
-      const res = await fetch(`${supabaseUrl}/rest/v1/${tabel}?select=*`, {
+      const res = await fetch(`${supabaseUrl}/rest/v1/${tabel}?select=*&order=id.asc`, {
         headers: {
           apikey: supabaseKey,
           Authorization: `Bearer ${supabaseKey}`,
@@ -219,7 +228,15 @@ export async function getStaticPaths() {
       if (!res.ok) break;
       const batch = await res.json();
       if (!Array.isArray(batch) || batch.length === 0) break;
-      resultaat.push(...batch);
+      for (const rij of batch) {
+        const rijId =
+          rij && rij.id !== undefined && rij.id !== null ? String(rij.id) : "";
+        if (rijId) {
+          if (gezieneIds.has(rijId)) continue;
+          gezieneIds.add(rijId);
+        }
+        resultaat.push(rij);
+      }
       if (batch.length < stap) break;
     }
 
@@ -484,9 +501,11 @@ export async function getStaticPaths() {
       null;
 
     const aandeelPloegGoalsPct =
-      ploegGoalsVoor !== null && ploegGoalsVoor > 0
-        ? Math.round((goals / ploegGoalsVoor) * 100)
-        : bestaand?.aandeelPloegGoalsPct ?? null;
+      goals <= 0
+        ? null
+        : ploegGoalsVoor !== null && ploegGoalsVoor > 0
+          ? Math.min(100, Math.round((goals / ploegGoalsVoor) * 100))
+          : bestaand?.aandeelPloegGoalsPct ?? null;
 
     const oudereSeizoenen = (bestaand?.seizoenen ?? []).filter(
       (item) => item.seizoen !== seizoen
@@ -547,18 +566,18 @@ export async function getStaticPaths() {
     });
   }
 
-  // Bereken topschuttersrang per reeks en ploegmaats opnieuw op de volledige dataset
+  // Bereken topschuttersrang per reeks en ploegmaats opnieuw op de volledige dataset (A en B gescheiden)
   const spelersPerReeks = new Map<string, UitgebreidSpelerProfiel[]>();
   const spelersPerPloeg = new Map<string, UitgebreidSpelerProfiel[]>();
 
   for (const prof of alleProfielen) {
     if (prof.reeks && prof.goals > 0) {
-      const rKey = slugifyLocal(prof.reeks);
+      const rKey = slugifyLocal(String(prof.reeks).replace(/\bantwerpen\b/gi, ""));
       const lijst = spelersPerReeks.get(rKey) ?? [];
       lijst.push(prof);
       spelersPerReeks.set(rKey, lijst);
     }
-    const pKey = basisPloegSleutel(prof.ploeg) || slugifyLocal(prof.ploeg);
+    const pKey = slugifyLocal(prof.ploeg) || basisPloegSleutel(prof.ploeg);
     const pLijst = spelersPerPloeg.get(pKey) ?? [];
     pLijst.push(prof);
     spelersPerPloeg.set(pKey, pLijst);
@@ -576,7 +595,7 @@ export async function getStaticPaths() {
   }
 
   for (const prof of alleProfielen) {
-    const pKey = basisPloegSleutel(prof.ploeg) || slugifyLocal(prof.ploeg);
+    const pKey = slugifyLocal(prof.ploeg) || basisPloegSleutel(prof.ploeg);
     const maats = (spelersPerPloeg.get(pKey) ?? [])
       .filter((m) => m.slug !== prof.slug && (m.goals > 0 || m.geel > 0 || m.rood > 0))
       .sort(
@@ -943,29 +962,42 @@ const publiekeSupabaseKey = String(
         return slugifyClient(tekst).replace(/-(a|b|c|d)$/, "");
       }
 
-      function parseKaartDatumClient(raw) {
-        const s = String(raw ?? "").trim().toLowerCase();
-        if (!s) return null;
+      function inferSeizoenJaarClient(maandIndex) {
+        const nu = new Date();
+        const huidigJaar = nu.getUTCFullYear();
+        const huidigSeizoenStart = nu.getUTCMonth() >= 6 ? huidigJaar : huidigJaar - 1;
+        return maandIndex >= 6 ? huidigSeizoenStart : huidigSeizoenStart + 1;
+      }
 
-        const isoMatch = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+      function parseKaartDatumClient(raw) {
+        const schoon = String(raw ?? "")
+          .toLowerCase()
+          .replace(
+            /\b(ma|di|wo|do|vr|za|zo|maandag|dinsdag|woensdag|donderdag|vrijdag|zaterdag|zondag)\b/g,
+            " "
+          )
+          .replace(/\./g, "")
+          .replace(/\s+/g, " ")
+          .trim();
+        if (!schoon) return null;
+
+        const isoMatch = schoon.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[t\s].*)?$/);
         if (isoMatch) {
-          return new Date(
+          return Date.UTC(
             Number(isoMatch[1]),
             Number(isoMatch[2]) - 1,
             Number(isoMatch[3])
-          ).getTime();
+          );
         }
 
-        const numMatch = s.match(/^(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{2,4}))?$/);
+        const numMatch = schoon.match(/^(\d{1,2})[-/](\d{1,2})(?:[-/](\d{2,4}))?$/);
         if (numMatch) {
           const dag = Number(numMatch[1]);
           const maandIdx = Number(numMatch[2]) - 1;
           if (maandIdx < 0 || maandIdx > 11 || dag < 1 || dag > 31) return null;
-          const nu = new Date();
-          let jaar = numMatch[3] ? Number(numMatch[3]) : nu.getFullYear();
+          let jaar = numMatch[3] ? Number(numMatch[3]) : inferSeizoenJaarClient(maandIdx);
           if (jaar < 100) jaar += 2000;
-          if (!numMatch[3] && nu.getMonth() <= 4 && maandIdx >= 7) jaar -= 1;
-          return new Date(jaar, maandIdx, dag).getTime();
+          return Date.UTC(jaar, maandIdx, dag);
         }
 
         const maanden = {
@@ -998,21 +1030,17 @@ const publiekeSupabaseKey = String(
           december: 11,
         };
 
-        const dmMatch = s.match(/^(\d{1,2})[\s\-/]+([a-z]+)(?:[\s\-/]+(\d{2,4}))?$/);
+        const dmMatch = schoon.match(/^(\d{1,2})[\s\-/]+([a-zà-ÿ]+)(?:[\s\-/]+(\d{2,4}))?$/);
         if (!dmMatch) return null;
 
         const dag = Number(dmMatch[1]);
         const maandIdx = maanden[dmMatch[2]];
         if (maandIdx === undefined || dag < 1 || dag > 31) return null;
 
-        const nu = new Date();
-        let jaar = dmMatch[3] ? Number(dmMatch[3]) : nu.getFullYear();
+        let jaar = dmMatch[3] ? Number(dmMatch[3]) : inferSeizoenJaarClient(maandIdx);
         if (jaar < 100) jaar += 2000;
-        if (!dmMatch[3] && nu.getMonth() <= 4 && maandIdx >= 7) {
-          jaar -= 1;
-        }
 
-        return new Date(jaar, maandIdx, dag).getTime();
+        return Date.UTC(jaar, maandIdx, dag);
       }
 
       function isWedstrijdGespeeldClient(w) {
@@ -1050,7 +1078,7 @@ const publiekeSupabaseKey = String(
           geel % 3 === 0 &&
           kaartMs !== null &&
           laatsteGespeeldeMatchMs !== null &&
-          kaartMs >= laatsteGespeeldeMatchMs - 3 * 24 * 60 * 60 * 1000
+          kaartMs >= laatsteGespeeldeMatchMs - 2 * 24 * 60 * 60 * 1000
         ) {
           return {
             status: "geschorst",
@@ -1092,34 +1120,67 @@ const publiekeSupabaseKey = String(
         return Array.isArray(data) ? data : [];
       }
 
+      async function fetchSupabaseAlleRijenLive(tabel, selectCols = "*") {
+        if (!supabaseConfig?.url || !supabaseConfig?.key) return [];
+        const pageSize = 1000;
+        let offset = 0;
+        const resultaat = [];
+        const gezieneIds = new Set();
+
+        while (true) {
+          const params = new URLSearchParams();
+          params.set("select", selectCols);
+          params.set("order", "id.asc");
+          params.set("offset", String(offset));
+          params.set("limit", String(pageSize));
+          params.set("_t", String(Date.now()));
+
+          const res = await fetch(
+            `${supabaseConfig.url}/rest/v1/${encodeURIComponent(tabel)}?${params.toString()}`,
+            {
+              cache: "no-store",
+              headers: {
+                apikey: supabaseConfig.key,
+                Authorization: `Bearer ${supabaseConfig.key}`,
+              },
+            }
+          );
+          if (!res.ok) break;
+          const batch = await res.json();
+          if (!Array.isArray(batch) || batch.length === 0) break;
+
+          for (const rij of batch) {
+            const rijId =
+              rij && rij.id !== undefined && rij.id !== null ? String(rij.id) : "";
+            if (rijId) {
+              if (gezieneIds.has(rijId)) continue;
+              gezieneIds.add(rijId);
+            }
+            resultaat.push(rij);
+          }
+
+          if (batch.length < pageSize) break;
+          offset += pageSize;
+        }
+
+        return resultaat;
+      }
+
       async function verversSpelerLive() {
         if (!supabaseConfig?.url || !supabaseConfig?.key) return;
         try {
-          // 1. Haal ploegen op om ID's aan namen en club_id te koppelen
-          const ploegen = await fetchSupabaseQuery("ploegen?select=id,naam,club_id&limit=500");
+          // 1. Haal alle ploegen gepagineerd op
+          const ploegen = await fetchSupabaseAlleRijenLive("ploegen", "id,naam,club_id");
           const ploegMap = new Map();
-          const relevantePloegIds = new Set(
-            Array.isArray(kaartData.clubPloegIds) ? kaartData.clubPloegIds.map(String) : []
-          );
-          if (kaartData.ploegId) relevantePloegIds.add(String(kaartData.ploegId));
-
           const doelPloegSlug = slugifyClient(kaartData.ploeg);
           const doelBasisSlug = basisPloegClient(kaartData.ploeg);
 
           for (const p of ploegen) {
             if (!p?.id) continue;
-            const idStr = String(p.id);
-            ploegMap.set(idStr, p);
-            if (
-              (kaartData.clubId && String(p.club_id ?? "") === String(kaartData.clubId)) ||
-              slugifyClient(p.naam) === doelPloegSlug ||
-              (doelBasisSlug && basisPloegClient(p.naam) === doelBasisSlug)
-            ) {
-              relevantePloegIds.add(idStr);
-            }
+            ploegMap.set(String(p.id), p);
           }
 
-          // 2. Haal speler op (via ID indien gekend, anders via naam/club)
+          // 2. Haal speler op (via ID, anders gepagineerde fallback)
           let gevondenSpeler = null;
           if (kaartData.spelerId) {
             const rij = await fetchSupabaseQuery(
@@ -1129,7 +1190,7 @@ const publiekeSupabaseKey = String(
           }
 
           if (!gevondenSpeler) {
-            const alleSpelers = await fetchSupabaseQuery("spelers?select=*&limit=5000");
+            const alleSpelers = await fetchSupabaseAlleRijenLive("spelers", "*");
             const doelNaamSlug = slugifyClient(kaartData.naam);
             gevondenSpeler = alleSpelers.find((sp) => {
               const vNaam = String(sp.voornaam ?? "").trim();
@@ -1151,7 +1212,8 @@ const publiekeSupabaseKey = String(
               ) {
                 return true;
               }
-              const spPloeg = String(sp.ploeg_naam ?? sp.ploeg ?? "").trim();
+              const spPloegObj = sp.ploeg_id ? ploegMap.get(String(sp.ploeg_id)) : null;
+              const spPloeg = String(sp.ploeg_naam ?? sp.ploeg ?? spPloegObj?.naam ?? "").trim();
               return (
                 slugifyClient(spPloeg) === doelPloegSlug ||
                 (doelBasisSlug && basisPloegClient(spPloeg) === doelBasisSlug)
@@ -1161,8 +1223,42 @@ const publiekeSupabaseKey = String(
 
           if (!gevondenSpeler) return;
 
-          // 3. Haal wedstrijden op voor de ploeg(en) van deze club
-          const idLijst = Array.from(relevantePloegIds);
+          // 3. Bepaal exacte ploeg-ID('s) zodat A- en B-ploegen niet mengen
+          const exactePloegIds = new Set();
+          const spelerPloegId = gevondenSpeler.ploeg_id
+            ? String(gevondenSpeler.ploeg_id)
+            : kaartData.ploegId
+              ? String(kaartData.ploegId)
+              : "";
+          if (spelerPloegId) exactePloegIds.add(spelerPloegId);
+
+          for (const p of ploegen) {
+            if (!p?.id) continue;
+            if (slugifyClient(p.naam) === doelPloegSlug) {
+              exactePloegIds.add(String(p.id));
+            }
+          }
+
+          const heeftExactePloeg = exactePloegIds.size > 0;
+          const spelerPloegIds = new Set(exactePloegIds);
+
+          if (!heeftExactePloeg) {
+            if (Array.isArray(kaartData.clubPloegIds)) {
+              kaartData.clubPloegIds.forEach((id) => spelerPloegIds.add(String(id)));
+            }
+            for (const p of ploegen) {
+              if (!p?.id) continue;
+              if (
+                (kaartData.clubId && String(p.club_id ?? "") === String(kaartData.clubId)) ||
+                (doelBasisSlug && basisPloegClient(p.naam) === doelBasisSlug)
+              ) {
+                spelerPloegIds.add(String(p.id));
+              }
+            }
+          }
+
+          // 4. Haal wedstrijden op voor uitsluitend deze ploeg (of fallback)
+          const idLijst = Array.from(spelerPloegIds);
           let clubWedstrijden = [];
           if (idLijst.length > 0) {
             const inFilter = `(${idLijst.join(",")})`;
@@ -1251,11 +1347,11 @@ const publiekeSupabaseKey = String(
             const uitPloeg = ploegMap.get(uitId);
 
             const isThuisOnzePloeg =
-              relevantePloegIds.has(thuisId) ||
-              (thuisPloeg && basisPloegClient(thuisPloeg.naam) === doelBasisSlug);
+              spelerPloegIds.has(thuisId) ||
+              (!heeftExactePloeg && thuisPloeg && basisPloegClient(thuisPloeg.naam) === doelBasisSlug);
             const isUitOnzePloeg =
-              relevantePloegIds.has(uitId) ||
-              (uitPloeg && basisPloegClient(uitPloeg.naam) === doelBasisSlug);
+              spelerPloegIds.has(uitId) ||
+              (!heeftExactePloeg && uitPloeg && basisPloegClient(uitPloeg.naam) === doelBasisSlug);
 
             if (isThuisOnzePloeg) {
               ploegGoalsVoor += Number(w.thuis_score ?? 0) || 0;
@@ -1265,11 +1361,18 @@ const publiekeSupabaseKey = String(
             }
           }
 
-          if (ploegGoalsVoor > 0) {
-            const pct = Math.round((nieuwGoals / ploegGoalsVoor) * 100);
+          const ctxSection = document.getElementById("speler-context-section");
+          const aandeelItem = document.getElementById("context-aandeel-item");
+          const rangItem = document.getElementById("context-rang-item");
+
+          if (nieuwGoals <= 0) {
+            kaartData.rang = null;
+            if (rangItem) rangItem.hidden = true;
+          }
+
+          if (nieuwGoals > 0 && ploegGoalsVoor > 0) {
+            const pct = Math.min(100, Math.round((nieuwGoals / ploegGoalsVoor) * 100));
             kaartData.aandeelPct = pct;
-            const ctxSection = document.getElementById("speler-context-section");
-            const aandeelItem = document.getElementById("context-aandeel-item");
             const pctEl = document.querySelector("[data-context-pct]");
             const barEl = document.querySelector("[data-context-bar]");
             const tekstEl = document.querySelector("[data-context-aandeel-tekst]");
@@ -1282,6 +1385,12 @@ const publiekeSupabaseKey = String(
             }
             if (tekstEl) {
               tekstEl.textContent = `Scoorde ${nieuwGoals} van de ${ploegGoalsVoor} doelpunten van ${kaartData.ploeg}.`;
+            }
+          } else {
+            kaartData.aandeelPct = null;
+            if (aandeelItem) aandeelItem.hidden = true;
+            if (ctxSection && (!rangItem || rangItem.hidden)) {
+              ctxSection.hidden = true;
             }
           }
 
@@ -1387,7 +1496,8 @@ const publiekeSupabaseKey = String(
         ctx.fillStyle = "#86efac";
         ctx.font = "700 28px system-ui, -apple-system, sans-serif";
         ctx.textAlign = "center";
-        ctx.fillText(`SEIZOEN ${String(kaartData.seizoen || "").toUpperCase()}`, 540, 145);
+        const seizoenTekst = String(kaartData.seizoen || "").trim().toUpperCase();
+        ctx.fillText(seizoenTekst ? `SEIZOEN ${seizoenTekst}` : "SPELERSFICHE", 540, 145);
 
         ctx.beginPath();
         ctx.arc(540, 290, 92, 0, Math.PI * 2);

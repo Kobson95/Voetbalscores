@@ -1,7 +1,15 @@
 import type { APIRoute } from "astro";
-import { ALLE_13_REEKSEN, maakClubUrl, maakReeksUrl } from "../lib/reeks-routing";
-import { loadVoetbalscoresData, pickField } from "../lib/sheets";
-import { bouwAlleSpelersProfielen } from "../lib/spelers";
+import {
+  ALLE_13_REEKSEN,
+  maakClubUrl,
+  maakReeksUrl,
+  reeksenKomenOvereen,
+} from "../lib/reeks-routing";
+import {
+  laadSpelersStatistieken,
+  laadSupabaseBasisData,
+  type PloegItem,
+} from "../lib/supabase-data";
 
 const SITE_ORIGIN = "https://voetbalscores.be";
 
@@ -23,6 +31,50 @@ function escapeXml(value: string): string {
 function naarVolledigeUrl(pad: string): string {
   const schoonPad = pad.startsWith("/") ? pad : `/${pad}`;
   return new URL(schoonPad, `${SITE_ORIGIN}/`).toString();
+}
+
+function normaliseerSlug(tekst: string): string {
+  return String(tekst ?? "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\b(\d+)(?:de|ste|e)(?=\b|-|_|\s|$)/g, "$1e")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+function maakSpelerSlug(naam: string, ploegOfClub: string): string {
+  const naamSlug = normaliseerSlug(naam);
+  const ploegSlug = normaliseerSlug(ploegOfClub);
+  if (!naamSlug) return "";
+  return ploegSlug ? `${naamSlug}-${ploegSlug}` : naamSlug;
+}
+
+function bepaalPloegNaamVoorSpeler(
+  speler: { clubId: string | null; clubNaam: string; reeksNaam: string },
+  ploegenPerClubId: Map<string, PloegItem[]>,
+  reeksNaamPerId: Map<string, string>
+): string {
+  const clubId = speler.clubId ?? "";
+  const clubPloegen = clubId ? ploegenPerClubId.get(clubId) ?? [] : [];
+
+  if (clubPloegen.length === 1) {
+    return String(clubPloegen[0].naam ?? "").trim() || speler.clubNaam;
+  }
+
+  if (clubPloegen.length > 1 && speler.reeksNaam) {
+    const match = clubPloegen.find((p) => {
+      const reeksNaam = reeksNaamPerId.get(p.reeks_id) ?? "";
+      return reeksNaam && reeksenKomenOvereen(reeksNaam, speler.reeksNaam);
+    });
+    if (match?.naam) {
+      return String(match.naam).trim();
+    }
+  }
+
+  return String(speler.clubNaam ?? "").trim();
 }
 
 export const GET: APIRoute = async () => {
@@ -49,34 +101,63 @@ export const GET: APIRoute = async () => {
     voegToe(maakReeksUrl(reeksNaam), "daily", "0.9");
   }
 
-  // 2. Clubs & spelers uit live data
+  // 2. Reeksen, ploegen & spelers uit Supabase (actief seizoen)
   try {
-    const data = await loadVoetbalscoresData();
+    const basis = await laadSupabaseBasisData();
 
-    if (Array.isArray(data.reeksen)) {
-      for (const reeksNaam of data.reeksen) {
-        if (reeksNaam) {
-          voegToe(maakReeksUrl(reeksNaam), "daily", "0.9");
-        }
+    const actiefSeizoen =
+      basis.seizoenen.find((s) => s.is_actief) ?? basis.seizoenen[0] ?? null;
+    const gefilterdeReeksen = actiefSeizoen
+      ? basis.reeksen.filter((r) => r.seizoen_id === actiefSeizoen.id)
+      : basis.reeksen;
+    const relevanteReeksen =
+      gefilterdeReeksen.length > 0 ? gefilterdeReeksen : basis.reeksen;
+
+    const reeksNaamPerId = new Map<string, string>();
+    for (const reeks of relevanteReeksen) {
+      const reeksNaam = String(reeks?.naam ?? "").trim();
+      if (reeksNaam) {
+        reeksNaamPerId.set(reeks.id, reeksNaam);
+        voegToe(maakReeksUrl(reeksNaam), "daily", "0.9");
       }
     }
 
-    if (Array.isArray(data.ploegen)) {
-      for (const rec of data.ploegen) {
-        const ploegNaam = pickField(rec, ["ploeg", "team", "naam"], "").trim();
-        if (ploegNaam) {
-          voegToe(maakClubUrl(ploegNaam), "weekly", "0.8");
-        }
+    const relevanteReeksIds = new Set(relevanteReeksen.map((r) => r.id));
+    const relevantePloegen =
+      relevanteReeksIds.size > 0
+        ? basis.ploegen.filter((p) => relevanteReeksIds.has(p.reeks_id))
+        : basis.ploegen;
+
+    const ploegenPerClubId = new Map<string, PloegItem[]>();
+    for (const ploeg of relevantePloegen) {
+      const ploegNaam = String(ploeg?.naam ?? "").trim();
+      if (ploegNaam) {
+        voegToe(maakClubUrl(ploegNaam), "weekly", "0.8");
+      }
+      if (ploeg.club_id) {
+        const lijst = ploegenPerClubId.get(ploeg.club_id) ?? [];
+        lijst.push(ploeg);
+        ploegenPerClubId.set(ploeg.club_id, lijst);
       }
     }
 
-    const profielen = bouwAlleSpelersProfielen(data);
-    for (const speler of profielen) {
-      if (speler?.slug) {
-        voegToe(`/spelers/${speler.slug}`, "weekly", "0.6");
+    const spelers = await laadSpelersStatistieken(basis.clubs);
+    for (const speler of spelers) {
+      const naam = String(speler?.naam ?? "").trim();
+      if (!naam || naam === "Onbekende speler") continue;
+
+      const ploegOfClub = bepaalPloegNaamVoorSpeler(
+        speler,
+        ploegenPerClubId,
+        reeksNaamPerId
+      );
+      const slug = maakSpelerSlug(naam, ploegOfClub);
+      if (slug) {
+        voegToe(`/spelers/${slug}`, "weekly", "0.6");
       }
     }
-  } catch {
+  } catch (err) {
+    console.error("Fout bij bouwen van sitemap vanuit Supabase:", err);
     // Fallback: basispagina's en 13 reeksen blijven altijd in de sitemap staan
   }
 
