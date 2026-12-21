@@ -3859,14 +3859,21 @@ const pageTitle = "Admin — Voetbalscores";
             const clubId = qaBtn.dataset.clubId;
             const ploegId = qaBtn.dataset.ploegId || null;
             const reeksNaam = qaBtn.dataset.reeksNaam || null;
-            const voornaam = schoonTekst(document.getElementById(`qa-voornaam-${matchId}`)?.value);
-            const achternaam = schoonTekst(
+            const invoerVoornaam = schoonTekst(
+              document.getElementById(`qa-voornaam-${matchId}`)?.value
+            );
+            const invoerAchternaam = schoonTekst(
               document.getElementById(`qa-achternaam-${matchId}`)?.value
             );
-            if (!voornaam || !achternaam || !clubId) {
+            if (!invoerVoornaam || !invoerAchternaam || !clubId) {
               toonToast("Vul voornaam én achternaam in.", "warn");
               return;
             }
+            // Optie A: in Supabase staat de achternaam in kolom 'voornaam'
+            // en de voornaam in kolom 'achternaam' (zoals de bestaande rijen).
+            const dbVoornaam = invoerAchternaam;
+            const dbAchternaam = invoerVoornaam;
+
             qaBtn.disabled = true;
             const { data, error } = await supabase
               .from("spelers")
@@ -3874,9 +3881,9 @@ const pageTitle = "Admin — Voetbalscores";
                 club_id: clubId,
                 ploeg_id: ploegId,
                 reeks_naam: reeksNaam,
-                voornaam,
-                achternaam,
-                slug: maakSlug(`${voornaam}-${achternaam}-${(ploegId || clubId).slice(0, 4)}`),
+                voornaam: dbVoornaam,
+                achternaam: dbAchternaam,
+                slug: maakSlug(`${dbVoornaam}-${dbAchternaam}-${(ploegId || clubId).slice(0, 4)}`),
                 actief: true,
                 goals: 0,
                 geel: 0,
@@ -3893,7 +3900,7 @@ const pageTitle = "Admin — Voetbalscores";
               rebuildIndexen();
               vulSelectsEnOverzichten();
               renderUitslagenTab();
-              toonToast(`${voornaam} ${achternaam} toegevoegd ✓`, "ok");
+              toonToast(`${dbVoornaam} ${dbAchternaam} toegevoegd ✓`, "ok");
             }
             return;
           }
@@ -4072,21 +4079,25 @@ const pageTitle = "Admin — Voetbalscores";
           const ploeg_id = document.getElementById("ls-ploeg")?.value || null;
           const reeksId = document.getElementById("ls-reeks")?.value || null;
           const reeks_naam = reeksId ? state.maps.reeksenById.get(reeksId)?.naam || null : null;
-          const voornaam = schoonTekst(document.getElementById("ls-voornaam").value);
-          const achternaam = schoonTekst(document.getElementById("ls-achternaam").value);
+          const invoerVoornaam = schoonTekst(document.getElementById("ls-voornaam").value);
+          const invoerAchternaam = schoonTekst(document.getElementById("ls-achternaam").value);
           const goals = Math.max(0, parseInt(document.getElementById("ls-goals").value, 10) || 0);
           const geel = Math.max(0, parseInt(document.getElementById("ls-geel").value, 10) || 0);
           const rood = Math.max(0, parseInt(document.getElementById("ls-rood").value, 10) || 0);
           const laatste_gele_kaart =
             schoonTekst(document.getElementById("ls-laatste-geel").value) || null;
 
+          // Optie A: achternaam -> kolom 'voornaam', voornaam -> kolom 'achternaam'
+          const dbVoornaam = invoerAchternaam;
+          const dbAchternaam = invoerVoornaam;
+
           const { error } = await supabase.from("spelers").insert({
             club_id,
             ploeg_id,
             reeks_naam,
-            voornaam,
-            achternaam,
-            slug: maakSlug(`${voornaam}-${achternaam}-${(ploeg_id || club_id).slice(0, 4)}`),
+            voornaam: dbVoornaam,
+            achternaam: dbAchternaam,
+            slug: maakSlug(`${dbVoornaam}-${dbAchternaam}-${(ploeg_id || club_id).slice(0, 4)}`),
             actief: true,
             goals,
             geel,
@@ -4098,7 +4109,7 @@ const pageTitle = "Admin — Voetbalscores";
             zetMelding("ls-msg", `Fout: ${error.message}`, "error");
             return;
           }
-          zetMelding("ls-msg", "Speler opgeslagen ✓", "ok");
+          zetMelding("ls-msg", `${dbVoornaam} ${dbAchternaam} opgeslagen ✓`, "ok");
           e.target.reset();
           await laadAlles();
         });
