@@ -1,4 +1,4 @@
-import { pickField, toNumber } from "./sheets";
+import { pickField, toNumber } from "./voetbal-helpers";
 
 export interface SpelerSeizoenStat {
   seizoen: string;

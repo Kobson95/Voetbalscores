@@ -3,14 +3,9 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
 import { ALLE_13_REEKSEN, reeksenKomenOvereen, slugifyReeks } from "../../lib/reeks-routing";
 import { maakSpelerUrl } from "../../lib/spelers";
 import {
-  REEKSEN,
-  loadVoetbalscoresData,
-  pickField,
   toNumber,
-  toPloegCoords,
-  verrijkWedstrijdenMetSpeeldag,
   type VerrijkteWedstrijd,
-} from "../../lib/sheets";
+} from "../../lib/voetbal-helpers";
 import { supabase, hasSupabaseConfig } from "../../lib/supabase";
 
 const sbUrl = String(import.meta.env.PUBLIC_SUPABASE_URL ?? "").trim();
@@ -385,35 +380,8 @@ export async function getStaticPaths() {
   }
 
   let actueleReeksen: string[] = Array.from(
-    new Set(
-      [...(Array.isArray(REEKSEN) ? REEKSEN : []), ...ALLE_13_REEKSEN]
-        .map((r) => String(r || "").trim())
-        .filter(Boolean)
-    )
+    new Set(ALLE_13_REEKSEN.map((r) => String(r || "").trim()).filter(Boolean))
   );
-  let ploegenRows: Record<string, string>[] = [];
-  let wedstrijdenRows: Record<string, string>[] = [];
-  let topschuttersRows: Record<string, string>[] = [];
-  let kaartenRows: Record<string, string>[] = [];
-
-  try {
-    const data = await loadVoetbalscoresData();
-    if (data && Array.isArray(data.reeksen) && data.reeksen.length > 0) {
-      actueleReeksen = Array.from(
-        new Set(
-          [...data.reeksen, ...ALLE_13_REEKSEN]
-            .map((r) => String(r).trim())
-            .filter(Boolean)
-        )
-      );
-    }
-    ploegenRows = Array.isArray(data?.ploegen) ? data.ploegen : [];
-    wedstrijdenRows = Array.isArray(data?.wedstrijden) ? data.wedstrijden : [];
-    topschuttersRows = Array.isArray(data?.topschutters) ? data.topschutters : [];
-    kaartenRows = Array.isArray(data?.kaarten) ? data.kaarten : [];
-  } catch {
-    // Gebruik fallback
-  }
 
   const supabaseReeksenById = new Map<string, SupabaseReeksRij>();
   const supabaseClubsBySlug = new Map<string, SupabaseClubRij>();
@@ -514,8 +482,8 @@ export async function getStaticPaths() {
       if (Array.isArray(sbSpelersData)) {
         supabaseSpelers = sbSpelersData;
       }
-    } catch {
-      // Fallback naar sheet-data
+    } catch (err) {
+      console.error("Fout bij laden Supabase-data voor clubpagina's:", err);
     }
   }
 
@@ -538,32 +506,6 @@ export async function getStaticPaths() {
     }
   }
 
-  for (const row of ploegenRows) {
-    const naam = pickField(row, ["ploeg", "team", "naam", "club"], "").trim();
-    const stam = pickField(row, ["stamnummer", "stam nr", "stam", "matricule"], "").trim();
-    const s = slugifyClubLocal(naam);
-    if (s && !clubInfoMap.has(s)) {
-      clubInfoMap.set(s, {
-        naam,
-        reeks: pickField(row, ["reeks", "divisie", "competitie"], "").trim(),
-        stamnummer: stam,
-      });
-    }
-  }
-
-  for (const row of wedstrijdenRows) {
-    const reeks = pickField(row, ["reeks", "divisie", "competitie"], "").trim();
-    for (const veld of [
-      pickField(row, ["thuis", "thuisploeg", "home"], "").trim(),
-      pickField(row, ["uit", "uitploeg", "away"], "").trim(),
-    ]) {
-      const s = slugifyClubLocal(veld);
-      if (s && !clubInfoMap.has(s)) {
-        clubInfoMap.set(s, { naam: veld, reeks, stamnummer: "" });
-      }
-    }
-  }
-
   for (const sbClub of supabaseClubsBySlug.values()) {
     const naam = String(sbClub.naam || "").trim();
     const s = slugifyClubLocal(sbClub.slug || naam);
@@ -582,9 +524,6 @@ export async function getStaticPaths() {
   if (clubInfoMap.size === 0) {
     clubInfoMap.set("club", { naam: "Club", reeks: "", stamnummer: "" });
   }
-
-  const coordsList = ploegenRows.map(toPloegCoords);
-  const alleVerrijkteWedstrijden = verrijkWedstrijdenMetSpeeldag(wedstrijdenRows);
 
   const generatedPaths = Array.from(clubInfoMap.entries()).map(([slug, info]) => {
     const clubNaam = info.naam;
@@ -615,23 +554,6 @@ export async function getStaticPaths() {
       if (sbLat !== null && sbLng !== null) {
         clubLat = sbLat;
         clubLng = sbLng;
-      }
-    }
-
-    const matchCoord =
-      coordsList.find((c) => slugifyClubLocal(c.naam) === slug) ??
-      coordsList.find((c) => basisClubSleutel(c.naam) === basisClubSleutel(clubNaam));
-
-    if (matchCoord) {
-      if (!clubAdres && matchCoord.adres) {
-        clubAdres = matchCoord.adres;
-      }
-      if ((clubLat === null || clubLng === null) && matchCoord.lat !== null && matchCoord.lng !== null) {
-        clubLat = matchCoord.lat;
-        clubLng = matchCoord.lng;
-      }
-      if (!clubReeks && matchCoord.reeks) {
-        clubReeks = matchCoord.reeks;
       }
     }
 
@@ -674,41 +596,29 @@ export async function getStaticPaths() {
           )
         : [];
 
-    const verrijkt: VerrijkteWedstrijd[] =
-      sbClubWedstrijdenRaw.length > 0
-        ? sbClubWedstrijdenRaw
-            .map((w) => {
-              const thuisPloeg = supabasePloegenById.get(String(w.thuis_ploeg_id || ""));
-              const uitPloeg = supabasePloegenById.get(String(w.uit_ploeg_id || ""));
-              const rObj = w.reeks_id ? supabaseReeksenById.get(String(w.reeks_id)) : undefined;
-              const scores = haalSupabaseScores(w);
-              const gespeeld = scores !== null;
-              return {
-                reeks: String(rObj?.naam || clubReeks || ""),
-                speeldag: parseSpeeldagNum(w.speeldag),
-                datum: String(w.datum || ""),
-                thuis: String(thuisPloeg?.naam || "Onbekende ploeg"),
-                uit: String(uitPloeg?.naam || "Onbekende ploeg"),
-                goalsThuis: scores ? scores.gt : null,
-                goalsUit: scores ? scores.gu : null,
-                gespeeld,
-              };
-            })
-            .sort((a, b) => {
-              const datumDiff = parseDatumTimestamp(a.datum) - parseDatumTimestamp(b.datum);
-              if (datumDiff !== 0) return datumDiff;
-              return (a.speeldag || 999) - (b.speeldag || 999);
-            })
-        : alleVerrijkteWedstrijden
-            .filter(
-              (w) =>
-                slugifyClubLocal(w.thuis) === slug || slugifyClubLocal(w.uit) === slug
-            )
-            .sort((a, b) => {
-              const datumDiff = parseDatumTimestamp(a.datum) - parseDatumTimestamp(b.datum);
-              if (datumDiff !== 0) return datumDiff;
-              return (a.speeldag || 999) - (b.speeldag || 999);
-            });
+    const verrijkt: VerrijkteWedstrijd[] = sbClubWedstrijdenRaw
+      .map((w) => {
+        const thuisPloeg = supabasePloegenById.get(String(w.thuis_ploeg_id || ""));
+        const uitPloeg = supabasePloegenById.get(String(w.uit_ploeg_id || ""));
+        const rObj = w.reeks_id ? supabaseReeksenById.get(String(w.reeks_id)) : undefined;
+        const scores = haalSupabaseScores(w);
+        const gespeeld = scores !== null;
+        return {
+          reeks: String(rObj?.naam || clubReeks || ""),
+          speeldag: parseSpeeldagNum(w.speeldag),
+          datum: String(w.datum || ""),
+          thuis: String(thuisPloeg?.naam || "Onbekende ploeg"),
+          uit: String(uitPloeg?.naam || "Onbekende ploeg"),
+          goalsThuis: scores ? scores.gt : null,
+          goalsUit: scores ? scores.gu : null,
+          gespeeld,
+        };
+      })
+      .sort((a, b) => {
+        const datumDiff = parseDatumTimestamp(a.datum) - parseDatumTimestamp(b.datum);
+        if (datumDiff !== 0) return datumDiff;
+        return (a.speeldag || 999) - (b.speeldag || 999);
+      });
 
     const gespeeldeMatchTijdenMs: number[] = verrijkt
       .filter((w) => w.gespeeld)
@@ -737,7 +647,6 @@ export async function getStaticPaths() {
       )?.id ||
       null;
 
-    let berekendUitSupabaseStand = false;
     if (doelReeksId && supabasePloegen.length > 0) {
       const sbReeksPloegen = supabasePloegen.filter(
         (p) => String(p.reeks_id || "") === String(doelReeksId)
@@ -819,83 +728,7 @@ export async function getStaticPaths() {
           const ds = rij.dv - rij.dt;
           doelsaldoFormatted = ds > 0 ? `+${ds}` : String(ds);
           puntenAantal = rij.ptn;
-          berekendUitSupabaseStand = true;
         }
-      }
-    }
-
-    if (!berekendUitSupabaseStand && clubReeks) {
-      const reeksPloegen = ploegenRows
-        .filter(
-          (row) =>
-            reeksenKomenOvereen(
-              pickField(row, ["reeks", "divisie", "competitie"], "").trim(),
-              clubReeks
-            ) &&
-            pickField(row, ["ploeg", "team", "naam", "club"], "").trim() !== ""
-        )
-        .sort((a, b) => {
-          const ptnDiff =
-            toNumber(pickField(b, ["punten", "ptn", "pts"], "0"), 0) -
-            toNumber(pickField(a, ["punten", "ptn", "pts"], "0"), 0);
-          if (ptnDiff !== 0) return ptnDiff;
-          const wDiff =
-            toNumber(pickField(b, ["w", "gewonnen"], "0"), 0) -
-            toNumber(pickField(a, ["w", "gewonnen"], "0"), 0);
-          if (wDiff !== 0) return wDiff;
-          const dsDiff =
-            toNumber(pickField(b, ["ds", "doelsaldo", "saldo"], "0"), 0) -
-            toNumber(pickField(a, ["ds", "doelsaldo", "saldo"], "0"), 0);
-          if (dsDiff !== 0) return dsDiff;
-          const dvDiff =
-            toNumber(pickField(b, ["dv", "goals voor", "doelpunten voor"], "0"), 0) -
-            toNumber(pickField(a, ["dv", "goals voor", "doelpunten voor"], "0"), 0);
-          if (dvDiff !== 0) return dvDiff;
-          return pickField(a, ["ploeg", "team", "naam", "club"], "").localeCompare(
-            pickField(b, ["ploeg", "team", "naam", "club"], ""),
-            "nl"
-          );
-        });
-
-      const idx = reeksPloegen.findIndex(
-        (row) =>
-          slugifyClubLocal(pickField(row, ["ploeg", "team", "naam", "club"], "")) ===
-          slug
-      );
-      if (idx >= 0) {
-        const rij = reeksPloegen[idx];
-        rangschikking = idx + 1;
-
-        const wVal = toNumber(pickField(rij, ["w", "gewonnen"], "0"), 0);
-        const glVal = toNumber(pickField(rij, ["gl", "gelijk", "g_gelijk"], "0"), 0);
-        const vVal = toNumber(pickField(rij, ["v", "verloren"], "0"), 0);
-        const gsRaw = pickField(rij, ["gs", "gespeeld", "wed", "m"], "").trim();
-
-        gespeeldAantal =
-          gsRaw !== ""
-            ? toNumber(gsRaw, gespeeldUitWedstrijden)
-            : gespeeldUitWedstrijden > 0
-              ? gespeeldUitWedstrijden
-              : wVal + glVal + vVal;
-        gewonnenAantal = pickField(rij, ["w", "gewonnen"], "0");
-        gelijkAantal = pickField(rij, ["gl", "gelijk", "g_gelijk"], "0");
-        verlorenAantal = pickField(rij, ["v", "verloren"], "0");
-        doelpuntenVoor = pickField(rij, ["dv", "goals voor", "doelpunten voor", "gf"], "0");
-        doelpuntenTegen = pickField(rij, ["dt", "goals tegen", "doelpunten tegen", "ga"], "0");
-        const rawDs = pickField(rij, ["ds", "doelsaldo", "saldo", "gd"], "");
-        if (rawDs !== "") {
-          const numDs = toNumber(rawDs, Number.NaN);
-          doelsaldoFormatted = Number.isFinite(numDs)
-            ? numDs > 0
-              ? `+${numDs}`
-              : String(numDs)
-            : rawDs;
-        } else {
-          const berekendDs =
-            toNumber(doelpuntenVoor, 0) - toNumber(doelpuntenTegen, 0);
-          doelsaldoFormatted = berekendDs > 0 ? `+${berekendDs}` : String(berekendDs);
-        }
-        puntenAantal = pickField(rij, ["punten", "ptn", "pts"], "0");
       }
     }
 
@@ -919,59 +752,8 @@ export async function getStaticPaths() {
       uitkomst: bepaalUitkomst(w, slug),
     }));
 
-    const clubTopschutters: { speler: string; ploegLabel: string; goals: number }[] =
-      topschuttersRows
-        .filter((row) => {
-          const ploegVeld = pickField(row, ["ploeg", "team", "club", "vereniging"], "").trim();
-          return (
-            ploegVeld &&
-            (slugifyClubLocal(ploegVeld) === slug ||
-              basisClubSleutel(ploegVeld) === basisClubSleutel(clubNaam))
-          );
-        })
-        .map((row) => ({
-          speler: pickField(row, ["speler", "naam", "player"], "").trim(),
-          ploegLabel: pickField(row, ["ploeg", "team", "club", "vereniging"], "").trim(),
-          goals: toNumber(
-            pickField(row, ["goals", "doelpunten", "treffers", "aantal"], "0"),
-            0
-          ),
-        }))
-        .filter((s) => s.speler !== "")
-        .sort((a, b) => b.goals - a.goals || a.speler.localeCompare(b.speler, "nl"));
-
-    const clubKaarten: ClubKaartItem[] = kaartenRows
-      .filter((row) => {
-        const ploegVeld = pickField(row, ["ploeg", "team", "club", "vereniging"], "").trim();
-        return (
-          ploegVeld &&
-          (slugifyClubLocal(ploegVeld) === slug ||
-            basisClubSleutel(ploegVeld) === basisClubSleutel(clubNaam))
-        );
-      })
-      .map((row) => {
-        const geel = toNumber(pickField(row, ["geel", "gele kaarten", "yellow"], "0"), 0);
-        const rood = toNumber(pickField(row, ["rood", "rode kaarten", "red"], "0"), 0);
-        const laatsteGeel = pickField(
-          row,
-          ["laatste gele kaart", "laatste geel", "datum laatste gele kaart", "datum geel"],
-          ""
-        ).trim();
-        return {
-          speler: pickField(row, ["speler", "naam", "player"], "").trim(),
-          ploegLabel: pickField(row, ["ploeg", "team", "club", "vereniging"], "").trim(),
-          geel,
-          rood,
-          laatsteGeel,
-          kaartStatus: bepaalKaartStatus(geel, laatsteGeel, gespeeldeMatchTijdenMs),
-        };
-      })
-      .filter((k) => k.speler !== "" && (k.geel > 0 || k.rood > 0))
-      .sort((a, b) => {
-        if (b.rood !== a.rood) return b.rood - a.rood;
-        if (b.geel !== a.geel) return b.geel - a.geel;
-        return a.speler.localeCompare(b.speler, "nl");
-      });
+    const clubTopschutters: { speler: string; ploegLabel: string; goals: number }[] = [];
+    const clubKaarten: ClubKaartItem[] = [];
 
     // Prioriteer exacte ploeg_id koppeling (A vs B), met fallback op club_id als ploeg_id ontbreekt
     const spelerMetPloegId = supabaseSpelers.filter((sp) => Boolean(sp.ploeg_id));
@@ -1048,8 +830,8 @@ export async function getStaticPaths() {
           return a.speler.localeCompare(b.speler, "nl");
         });
 
-      clubTopschutters.splice(0, clubTopschutters.length, ...sbTop);
-      clubKaarten.splice(0, clubKaarten.length, ...sbCards);
+      clubTopschutters.push(...sbTop);
+      clubKaarten.push(...sbCards);
     }
 
     const props: ClubPageProps = {

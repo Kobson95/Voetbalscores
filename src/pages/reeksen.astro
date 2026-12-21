@@ -11,15 +11,12 @@ import {
   vindJuisteReeks,
 } from "../lib/reeks-routing";
 import {
-  REEKSEN,
   STANDAARD_REEKS,
   filterByReeks,
-  loadVoetbalscoresData,
   pickField,
   toNumber,
-  verrijkWedstrijdenMetSpeeldag,
   type VerrijkteWedstrijd,
-} from "../lib/sheets";
+} from "../lib/voetbal-helpers";
 import {
   laadSupabaseBasisData,
   laadSpelersStatistieken,
@@ -45,17 +42,9 @@ function normalizeTeamServer(naam: string): string {
 }
 
 let actueleReeksen: string[] = Array.from(
-  new Set(
-    [...(Array.isArray(REEKSEN) ? REEKSEN : []), ...ALLE_13_REEKSEN]
-      .map((r) => String(r || "").trim())
-      .filter(Boolean)
-  )
+  new Set(ALLE_13_REEKSEN.map((r) => String(r || "").trim()).filter(Boolean))
 );
 let foutmelding = "";
-let ploegenRowsAll: Record<string, string>[] = [];
-let wedstrijdenRowsAll: Record<string, string>[] = [];
-let kaartenRowsAll: Record<string, string>[] = [];
-let topschuttersRowsAll: Record<string, string>[] = [];
 let sbKaartenRows: Record<string, string>[] = [];
 let sbTopschuttersRows: Record<string, string>[] = [];
 let alleSbPloegenRows: Record<string, string>[] = [];
@@ -185,50 +174,27 @@ try {
       }
     }
   }
-} catch {
-  // Fallback naar sheets indien Supabase niet bereikbaar is
+} catch (err) {
+  console.error("Fout bij laden Supabase-data op reeksen:", err);
+  foutmelding =
+    "De gegevens uit Supabase konden niet worden geladen. Controleer de verbinding of probeer later opnieuw.";
 }
 
 const heeftSupabaseReeksen = supabaseReeksen.length > 0;
-
-if (!heeftSupabaseReeksen || (sbKaartenRows.length === 0 && sbTopschuttersRows.length === 0)) {
-  try {
-    const data = await loadVoetbalscoresData();
-    if (data) {
-      if (!heeftSupabaseReeksen) {
-        if (Array.isArray(data.reeksen) && data.reeksen.length > 0) {
-          actueleReeksen = Array.from(
-            new Set(
-              [...data.reeksen, ...ALLE_13_REEKSEN]
-                .map((r) => String(r).trim())
-                .filter(Boolean)
-            )
-          );
-        }
-        ploegenRowsAll = Array.isArray(data.ploegen) ? data.ploegen : [];
-        wedstrijdenRowsAll = Array.isArray(data.wedstrijden) ? data.wedstrijden : [];
-      }
-      kaartenRowsAll = Array.isArray(data.kaarten) ? data.kaarten : [];
-      topschuttersRowsAll = Array.isArray(data.topschutters) ? data.topschutters : [];
-    }
-  } catch {
-    if (!heeftSupabaseReeksen) {
-      foutmelding =
-        "De gegevens uit Supabase of het spreadsheet konden niet worden geladen. Controleer de verbinding of probeer later opnieuw.";
-    }
-  }
+if (!heeftSupabaseReeksen && !foutmelding) {
+  foutmelding =
+    "Er zijn momenteel geen reeksen gevonden in Supabase. Controleer de verbinding of probeer later opnieuw.";
 }
 
-const effectievePloegenRowsAll = heeftSupabaseReeksen
-  ? alleSbPloegenRows
-  : ploegenRowsAll;
-const effectieveWedstrijdenRowsAll = heeftSupabaseReeksen
-  ? []
-  : wedstrijdenRowsAll;
-const effectieveKaartenRows =
-  sbKaartenRows.length > 0 ? sbKaartenRows : kaartenRowsAll;
-const effectieveTopschuttersRows =
-  sbTopschuttersRows.length > 0 ? sbTopschuttersRows : topschuttersRowsAll;
+const ploegenRowsAll: Record<string, string>[] = alleSbPloegenRows;
+const wedstrijdenRowsAll: Record<string, string>[] = [];
+const kaartenRowsAll: Record<string, string>[] = sbKaartenRows;
+const topschuttersRowsAll: Record<string, string>[] = sbTopschuttersRows;
+
+const effectievePloegenRowsAll = alleSbPloegenRows;
+const effectieveWedstrijdenRowsAll: Record<string, string>[] = [];
+const effectieveKaartenRows = sbKaartenRows;
+const effectieveTopschuttersRows = sbTopschuttersRows;
 
 const urlParamReeks =
   Astro.url.searchParams.get("reeks") ||
@@ -273,11 +239,7 @@ const gekozenPloegen = [
   );
 });
 
-const gekozenWedstrijdenRaw = filterByReeks(
-  effectieveWedstrijdenRowsAll,
-  startReeksLabel,
-  "wedstrijden"
-);
+const gekozenWedstrijdenRaw: Record<string, string>[] = [];
 
 let verrijkteWedstrijden: VerrijkteWedstrijd[] = [];
 let standenInReeks: PloegRij[] = [];
@@ -321,46 +283,9 @@ if (actueleReeksId) {
     goalsUit: w.isGespeeld ? w.uit_score : null,
     gespeeld: w.isGespeeld,
   }));
-} else {
-  verrijkteWedstrijden = verrijkWedstrijdenMetSpeeldag(gekozenWedstrijdenRaw);
-  standenInReeks = gekozenPloegen.map((rij, idx) => {
-    const ploeg = normalizeTeamServer(
-      pickField(rij, ["ploeg", "team", "naam"], "Onbekend")
-    );
-    const gs = toNumber(pickField(rij, ["gs", "gespeeld", "g"], "0"), 0);
-    const w = toNumber(pickField(rij, ["w", "gewonnen"], "0"), 0);
-    const gl = toNumber(pickField(rij, ["gl", "gelijk", "g_gelijk"], "0"), 0);
-    const v = toNumber(pickField(rij, ["v", "verloren"], "0"), 0);
-    const dv = toNumber(
-      pickField(rij, ["dv", "goals voor", "doelpunten voor"], "0"),
-      0
-    );
-    const dt = toNumber(
-      pickField(rij, ["dt", "goals tegen", "doelpunten tegen"], "0"),
-      0
-    );
-    const dsRaw = pickField(rij, ["ds", "doelsaldo", "saldo"], "");
-    const ds = dsRaw !== "" ? toNumber(dsRaw, dv - dt) : dv - dt;
-    const punten = toNumber(pickField(rij, ["punten", "ptn", "pts"], "0"), 0);
-
-    return {
-      rang: idx + 1,
-      ploeg,
-      gespeeld: gs,
-      w,
-      gl,
-      v,
-      dv,
-      dt,
-      ds,
-      punten,
-    };
-  });
 }
 
-const bundelVerrijkteWedstrijden = heeftSupabaseReeksen
-  ? alleSbVerrijkteWedstrijden
-  : verrijkteWedstrijden;
+const bundelVerrijkteWedstrijden = alleSbVerrijkteWedstrijden;
 
 for (const stand of standenInReeks) {
   const standSlug = normaliseerSlug(stand.ploeg);

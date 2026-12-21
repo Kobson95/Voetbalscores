@@ -1,5 +1,5 @@
 // src/lib/stats.ts
-import type { PloegCoords, VerrijkteWedstrijd } from "./sheets";
+import type { PloegCoords, VerrijkteWedstrijd } from "./voetbal-helpers";
 
 export interface DerbyInfo {
   isDerby: boolean;
