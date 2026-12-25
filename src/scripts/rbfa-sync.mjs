@@ -145,7 +145,7 @@ function maakDatumBlokken(daysBack, daysAhead, maxDagen = 30) {
   return blokken;
 }
 
-async function haalRbfaKalenderOp(seriesId, startDate, endDate) {
+async function haalRbfaKalenderOp(seriesId, startDate, endDate, maxPogingen = 3) {
   const body = JSON.stringify({
     operationName: "GetSeriesCalendar",
     variables: { seriesId, startDate, endDate, language: "nl" },
@@ -153,59 +153,69 @@ async function haalRbfaKalenderOp(seriesId, startDate, endDate) {
   });
 
   let laatsteFout = "";
-  for (const endpoint of GRAPHQL_ENDPOINTS) {
-    try {
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-          accept: "*/*",
-          "accept-language": "nl-NL,nl;q=0.9,en-US;q=0.8,en;q=0.7",
-          "content-type": "application/json",
-          origin: "https://www.voetbalvlaanderen.be",
-          referer: `https://www.voetbalvlaanderen.be/competitie/${seriesId}/kalender`,
-          "user-agent":
-            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-        },
-        body,
-      });
+  for (let poging = 1; poging <= maxPogingen; poging += 1) {
+    const fouten = [];
+    for (const endpoint of GRAPHQL_ENDPOINTS) {
+      try {
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: {
+            accept: "*/*",
+            "accept-language": "nl-NL,nl;q=0.9,en-US;q=0.8,en;q=0.7",
+            "content-type": "application/json",
+            origin: "https://www.voetbalvlaanderen.be",
+            referer: `https://www.voetbalvlaanderen.be/competitie/${seriesId}/kalender`,
+            "user-agent":
+              "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+          },
+          body,
+        });
 
-      const text = await res.text();
-      if (!res.ok) {
-        laatsteFout = `${endpoint} HTTP ${res.status}: ${text.slice(0, 150)}`;
-        continue;
-      }
-
-      const json = JSON.parse(text);
-      if (Array.isArray(json.errors) && json.errors.length > 0) {
-        laatsteFout = `${endpoint} GraphQL: ${JSON.stringify(json.errors).slice(0, 200)}`;
-        continue;
-      }
-
-      const rawList = json?.data?.seriesCalendar;
-      if (Array.isArray(rawList)) return { matches: rawList, error: null };
-      if (rawList && Array.isArray(rawList.matches)) {
-        return { matches: rawList.matches, error: null };
-      }
-
-      const gevonden = [];
-      const seen = new WeakSet();
-      function walk(node) {
-        if (!node || typeof node !== "object" || seen.has(node)) return;
-        seen.add(node);
-        if (Array.isArray(node)) {
-          node.forEach(walk);
-          return;
+        const text = await res.text();
+        if (!res.ok) {
+          fouten.push(`${endpoint} HTTP ${res.status}: ${text.slice(0, 120)}`);
+          continue;
         }
-        if (node.homeTeam?.name && node.awayTeam?.name && node.id) {
-          gevonden.push(node);
-          return;
+
+        const json = JSON.parse(text);
+        if (Array.isArray(json.errors) && json.errors.length > 0) {
+          fouten.push(
+            `${endpoint} GraphQL: ${JSON.stringify(json.errors).slice(0, 160)}`
+          );
+          continue;
         }
-        Object.values(node).forEach(walk);
+
+        const rawList = json?.data?.seriesCalendar;
+        if (Array.isArray(rawList)) return { matches: rawList, error: null };
+        if (rawList && Array.isArray(rawList.matches)) {
+          return { matches: rawList.matches, error: null };
+        }
+
+        const gevonden = [];
+        const seen = new WeakSet();
+        function walk(node) {
+          if (!node || typeof node !== "object" || seen.has(node)) return;
+          seen.add(node);
+          if (Array.isArray(node)) {
+            node.forEach(walk);
+            return;
+          }
+          if (node.homeTeam?.name && node.awayTeam?.name && node.id) {
+            gevonden.push(node);
+            return;
+          }
+          Object.values(node).forEach(walk);
+        }
+        walk(json?.data);
+        return { matches: gevonden, error: null };
+      } catch (err) {
+        fouten.push(`${endpoint} netwerkfout: ${err.message}`);
       }
-      walk(json?.data);
-      return { matches: gevonden, error: null };
-    } catch (err) {
-      laatsteFout = `${endpoint} netwerkfout: ${err.message}`;
+    }
+
+    laatsteFout = fouten.join(" | ");
+    if (poging < maxPogingen) {
+      await sleep(1000 * poging);
     }
   }
 
@@ -354,7 +364,7 @@ async function main() {
           reeksMatches.push(m);
         }
       }
-      await sleep(200);
+      await sleep(500);
     }
 
     const reeksWedstrijden = wedstrijden.filter((w) => w.reeks_id === reeks.id);
