@@ -2221,15 +2221,22 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
 
       function renderWedstrijdRijHtml(w) {
         const isPlayed = w.gespeeld && w.goalsThuis !== null && w.goalsUit !== null;
-        const scoreLabel = isPlayed ? `${w.goalsThuis} - ${w.goalsUit}` : "Nog te spelen";
+        const datumTekst = formatWedstrijdDatumLabel(w.datum);
+        const uurTekst = parseAftrapUurClient(w.aftrap_uur);
+
+        const scoreLabel = isPlayed
+          ? `${w.goalsThuis} - ${w.goalsUit}`
+          : (uurTekst || "Nog te spelen");
         const scoreClass = isPlayed
           ? "sd-score-pill is-played"
           : "sd-score-pill is-pending";
         const homeWon = isPlayed && w.goalsThuis > w.goalsUit;
         const awayWon = isPlayed && w.goalsUit > w.goalsThuis;
-        const datumTekst = formatWedstrijdDatumLabel(w.datum);
-        const uurTekst = parseAftrapUurClient(w.aftrap_uur);
-        const metaTekst = [datumTekst, uurTekst].filter(Boolean).join(" • ");
+
+        // Bij nog te spelen matchen staat het uur al in de pill → erboven enkel de datum
+        const metaTekst = isPlayed
+          ? [datumTekst, uurTekst].filter(Boolean).join(" • ")
+          : datumTekst;
         const metaTitle = [w.datum, uurTekst].filter(Boolean).join(" ");
 
         return `<div class="sd-match-row">
