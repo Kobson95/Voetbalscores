@@ -1,4 +1,4 @@
-name: RBFA Dry-Run Test (alleen lezen)
+name: RBFA Sync (13 reeksen)
 
 on:
   push:
@@ -9,28 +9,20 @@ on:
       - ".github/workflows/rbfa-dry-run.yml"
   workflow_dispatch:
     inputs:
-      series_id:
-        description: "RBFA reeks-ID"
+      sync_mode:
+        description: "dry-run of write"
         required: false
-        default: "CHP_130005"
-      reeks_naam:
-        description: "Reeksnaam in Supabase"
+        default: "write"
+      overwrite_existing:
+        description: "Bestaande afwijkende scores overschrijven? (true/false)"
         required: false
-        default: "1e Provinciale Antwerpen"
-      start_date:
-        description: "Startdatum (YYYY/MM/DD)"
-        required: false
-        default: "2026/12/04"
-      end_date:
-        description: "Einddatum (YYYY/MM/DD)"
-        required: false
-        default: "2026/12/10"
+        default: "false"
 
 permissions:
   contents: read
 
 jobs:
-  dry-run:
+  rbfa-sync:
     runs-on: ubuntu-latest
     steps:
       - name: Code ophalen
@@ -41,12 +33,11 @@ jobs:
         with:
           node-version: "22"
 
-      - name: RBFA dry-run uitvoeren (0 writes)
+      - name: RBFA sync uitvoeren
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
-          SERIES_ID: ${{ github.event.inputs.series_id || 'CHP_130005' }}
-          REEKS_NAAM: ${{ github.event.inputs.reeks_naam || '1e Provinciale Antwerpen' }}
-          START_DATE: ${{ github.event.inputs.start_date || '2026/12/04' }}
-          END_DATE: ${{ github.event.inputs.end_date || '2026/12/10' }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          SYNC_MODE: ${{ github.event.inputs.sync_mode || 'write' }}
+          OVERWRITE_EXISTING: ${{ github.event.inputs.overwrite_existing || 'false' }}
         run: node src/scripts/rbfa-dry-run.mjs
