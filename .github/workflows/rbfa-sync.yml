@@ -23,7 +23,7 @@ on:
       days_ahead:
         description: "Aantal dagen vooruit"
         required: false
-        default: "7"
+        default: "35"
       overwrite_existing:
         description: "Bestaande afwijkende scores overschrijven? (true/false)"
         required: false
