@@ -1,31 +1,18 @@
-name: RBFA Uitslagen Sync
+name: RBFA Sync (13 reeksen)
 
 on:
-  schedule:
-    # Vrijdagavond: elk halfuur (21:12–00:42 CET / 22:12–01:42 CEST)
-    - cron: "12,42 20-23 * * 5"
-    # Zaterdag: elk halfuur (16:12–00:42 CET / 17:12–01:42 CEST)
-    - cron: "12,42 15-23 * * 6"
-    # Zondag: elk halfuur (15:12–00:42 CET / 16:12–01:42 CEST)
-    - cron: "12,42 14-23 * * 0"
-    # Maandagochtend: laat afgesloten wedstrijdbladen (08:30 CET / 09:30 CEST)
-    - cron: "30 7 * * 1"
-    # Woensdagavond: inhaalwedstrijden (22:12–23:42 CET / 23:12–00:42 CEST)
-    - cron: "12,42 21-22 * * 3"
+  push:
+    branches:
+      - rbfa-sync
+    paths:
+      - "src/scripts/rbfa-dry-run.mjs"
+      - ".github/workflows/rbfa-dry-run.yml"
   workflow_dispatch:
     inputs:
       sync_mode:
-        description: "write of dry-run"
+        description: "dry-run of write"
         required: false
         default: "write"
-      days_back:
-        description: "Aantal dagen terug"
-        required: false
-        default: "21"
-      days_ahead:
-        description: "Aantal dagen vooruit"
-        required: false
-        default: "7"
       overwrite_existing:
         description: "Bestaande afwijkende scores overschrijven? (true/false)"
         required: false
@@ -34,12 +21,8 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: rbfa-uitslagen-sync
-  cancel-in-progress: false
-
 jobs:
-  sync-uitslagen:
+  rbfa-sync:
     runs-on: ubuntu-latest
     steps:
       - name: Code ophalen
@@ -50,13 +33,11 @@ jobs:
         with:
           node-version: "22"
 
-      - name: RBFA uitslagen synchroniseren
+      - name: RBFA sync uitvoeren
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
           SYNC_MODE: ${{ github.event.inputs.sync_mode || 'write' }}
-          DAYS_BACK: ${{ github.event.inputs.days_back || '21' }}
-          DAYS_AHEAD: ${{ github.event.inputs.days_ahead || '7' }}
           OVERWRITE_EXISTING: ${{ github.event.inputs.overwrite_existing || 'false' }}
-        run: node src/scripts/rbfa-sync.mjs
+        run: node src/scripts/rbfa-dry-run.mjs
