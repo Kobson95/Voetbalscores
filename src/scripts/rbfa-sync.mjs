@@ -1,9 +1,9 @@
 // src/scripts/rbfa-sync.mjs
-// Snelle automatische RBFA-uitslagensync voor alle gekoppelde reeksen in Supabase.
+// Snelle automatische RBFA-sync voor alle gekoppelde reeksen in Supabase.
 // - Leest de 13 reeks-ID's rechtstreeks uit public.reeksen (rbfa_series_id).
 // - Haalt standaard de periode [vandaag - 21 dagen, vandaag + 7 dagen] op (~10 seconden).
-// - Vult enkel ontbrekende uitslagen en status 'afgelopen' in.
-// - Wist NOOIT een bestaande score met leeg/null.
+// - Synchroniseert ontbrekende uitslagen, status 'afgelopen', datum en aftrap_uur.
+// - Wist NOOIT een bestaande score, datum of aftrap_uur met leeg/null (of 00:00:00).
 // - Overschrijft bestaande afwijkende scores enkel als OVERWRITE_EXISTING=true.
 
 const SUPABASE_URL = (process.env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
@@ -35,6 +35,17 @@ const GRAPHQL_ENDPOINTS = [
   "https://datalake-prod2018.rbfa.be/graphql",
 ];
 
+const BRUSSELS_FORMATTER = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Europe/Brussels",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
+
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -49,6 +60,54 @@ function formatDatum(val) {
   const s = String(val ?? "").trim();
   const iso = s.match(/(\d{4})[-/](\d{2})[-/](\d{2})/);
   return iso ? `${iso[1]}-${iso[2]}-${iso[3]}` : "";
+}
+
+function normaliseerUur(val) {
+  const s = String(val ?? "").trim();
+  if (!s) return null;
+  const m = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+  if (!m) return null;
+  return `${m[1].padStart(2, "0")}:${m[2]}:${(m[3] || "00").padStart(2, "0")}`;
+}
+
+function parseRbfaStartTime(val) {
+  const raw = String(val ?? "").trim();
+  if (!raw) return { datum: null, uur: null, raw: "" };
+
+  // 1) Expliciete tijdzone (bv. Z, +01:00, +02:00) → omzetten naar Europe/Brussels
+  const heeftTijdzone =
+    /(?:T|\s)\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?\s*(?:Z|[+-]\d{2}(?::?\d{2})?)$/i.test(
+      raw
+    );
+  if (heeftTijdzone) {
+    const d = new Date(raw);
+    if (!Number.isNaN(d.getTime())) {
+      const parts = Object.fromEntries(
+        BRUSSELS_FORMATTER.formatToParts(d).map((p) => [p.type, p.value])
+      );
+      const datum = `${parts.year}-${parts.month}-${parts.day}`;
+      const uurStr = `${parts.hour}:${parts.minute}:${parts.second}`;
+      const uur = uurStr === "00:00:00" ? null : uurStr;
+      return { datum, uur, raw };
+    }
+  }
+
+  // 2) Lokale datum/tijd zonder tijdzone → exact overnemen zonder verschuiving
+  const datumMatch = raw.match(/(\d{4})[-/](\d{2})[-/](\d{2})/);
+  const datum = datumMatch
+    ? `${datumMatch[1]}-${datumMatch[2]}-${datumMatch[3]}`
+    : null;
+
+  const tijdMatch = raw.match(/[T\s](\d{1,2}):(\d{2})(?::(\d{2}))?/);
+  let uur = null;
+  if (tijdMatch) {
+    const uurStr = `${tijdMatch[1].padStart(2, "0")}:${tijdMatch[2]}:${(
+      tijdMatch[3] || "00"
+    ).padStart(2, "0")}`;
+    uur = uurStr === "00:00:00" ? null : uurStr;
+  }
+
+  return { datum, uur, raw };
 }
 
 function formatRbfaDatum(date) {
@@ -209,7 +268,7 @@ async function patchSupabaseRij(tabel, id, payload) {
 
 async function main() {
   const blokken = maakDatumBlokken(DAYS_BACK, DAYS_AHEAD, 30);
-  console.log("=== AUTOMATISCHE RBFA UITSLAGENSYNC ===");
+  console.log("=== AUTOMATISCHE RBFA SYNC (UITSLAGEN + DATUM + AFTRAPUUR) ===");
   console.log(
     `Periode: ${blokken[0].start} t/m ${blokken[blokken.length - 1].end} (${blokken.length} blok(ken))`
   );
@@ -231,7 +290,7 @@ async function main() {
     haalSupabaseTabelOp("ploegen", "id,reeks_id,naam,rbfa_team_id"),
     haalSupabaseTabelOp(
       "wedstrijden",
-      "id,reeks_id,datum,thuis_ploeg_id,uit_ploeg_id,thuis_score,uit_score,status,rbfa_match_id"
+      "id,reeks_id,datum,aftrap_uur,thuis_ploeg_id,uit_ploeg_id,thuis_score,uit_score,status,rbfa_match_id"
     ),
   ]);
 
@@ -259,12 +318,16 @@ async function main() {
     nieuwScore: 0,
     geupdateScore: 0,
     statusUpdate: 0,
+    datumUpdate: 0,
+    uurNieuw: 0,
+    uurUpdate: 0,
     beschermd: 0,
     overgeslagen: 0,
     nogTeSpelen: 0,
     nietGevonden: 0,
   };
 
+  let voorbeeldStartTime = null;
   const matchUpdates = new Map();
   const logRegels = [];
 
@@ -299,6 +362,12 @@ async function main() {
     for (const m of reeksMatches) {
       stats.matchesGezien += 1;
       const rbfaMatchId = String(m.id).trim();
+      const {
+        datum: rbfaDatum,
+        uur: rbfaUur,
+        raw: rawStartTime,
+      } = parseRbfaStartTime(m.startTime);
+
       let dbMatch = matchByRbfaId.get(rbfaMatchId) ?? null;
 
       if (!dbMatch) {
@@ -317,7 +386,7 @@ async function main() {
       if (!dbMatch) {
         stats.nietGevonden += 1;
         logRegels.push(
-          `❓ Niet in DB: ${reeks.naam} — ${m.homeTeam?.name} vs ${m.awayTeam?.name} (${formatDatum(m.startTime)}, id: ${rbfaMatchId})`
+          `❓ Niet in DB: ${reeks.naam} — ${m.homeTeam?.name} vs ${m.awayTeam?.name} (${rbfaDatum || formatDatum(m.startTime)}${rbfaUur ? ` ${rbfaUur.slice(0, 5)}` : ""}, id: ${rbfaMatchId})`
         );
         continue;
       }
@@ -327,11 +396,55 @@ async function main() {
       const uitNaam =
         ploegById.get(dbMatch.uit_ploeg_id)?.naam ?? m.awayTeam?.name ?? "?";
 
+      if (!voorbeeldStartTime && rawStartTime) {
+        voorbeeldStartTime = {
+          match: `${thuisNaam} - ${uitNaam}`,
+          raw: rawStartTime,
+          datum: rbfaDatum,
+          uur: rbfaUur,
+        };
+      }
+
       const payload = {};
       if (!dbMatch.rbfa_match_id) {
         payload.rbfa_match_id = rbfaMatchId;
       }
 
+      // --- Datum & aftrap_uur ---
+      const dbDatum = formatDatum(dbMatch.datum);
+      const dbUur = normaliseerUur(dbMatch.aftrap_uur);
+      const tijdWijzigingen = [];
+
+      if (rbfaDatum && rbfaDatum !== dbDatum) {
+        payload.datum = rbfaDatum;
+        stats.datumUpdate += 1;
+        tijdWijzigingen.push(`datum: ${dbDatum || "leeg"} → ${rbfaDatum}`);
+      }
+
+      if (rbfaUur && rbfaUur !== dbUur) {
+        payload.aftrap_uur = rbfaUur;
+        if (!dbUur) {
+          stats.uurNieuw += 1;
+        } else {
+          stats.uurUpdate += 1;
+        }
+        tijdWijzigingen.push(
+          `uur: ${dbUur ? dbUur.slice(0, 5) : "leeg"} → ${rbfaUur.slice(0, 5)}`
+        );
+        if (rbfaUur < "07:00:00") {
+          logRegels.push(
+            `⚠️ [ONGEWOON UUR] ${reeks.naam}: ${thuisNaam} - ${uitNaam} | raw="${rawStartTime}" → ${rbfaUur}`
+          );
+        }
+      }
+
+      if (tijdWijzigingen.length > 0) {
+        logRegels.push(
+          `🕒 ${reeks.naam}: ${thuisNaam} - ${uitNaam} | ${tijdWijzigingen.join(" | ")}`
+        );
+      }
+
+      // --- Uitslagen & status ---
       const rGt = parseGoal(m.outcome?.homeTeamGoals);
       const rGu = parseGoal(m.outcome?.awayTeamGoals);
       const dGt = parseGoal(dbMatch.thuis_score);
@@ -342,6 +455,7 @@ async function main() {
       const isForfait =
         dbMatch.status === "forfait_thuis" || dbMatch.status === "forfait_uit";
       const rbfaIsAfgelopen = m.outcome?.status === "finished";
+      const logDatum = rbfaDatum || dbDatum || formatDatum(m.startTime);
 
       if (!heeftRbfaScore && !heeftDbScore) {
         stats.nogTeSpelen += 1;
@@ -359,7 +473,7 @@ async function main() {
           payload.status = "afgelopen";
         }
         logRegels.push(
-          `🆕 ${reeks.naam} [${formatDatum(m.startTime)}]: ${thuisNaam} - ${uitNaam} → ${rGt}-${rGu}`
+          `🆕 ${reeks.naam} [${logDatum}]: ${thuisNaam} - ${uitNaam} → ${rGt}-${rGu}`
         );
       } else if (heeftDbScore && !heeftRbfaScore) {
         stats.beschermd += 1;
@@ -371,12 +485,12 @@ async function main() {
           payload.status = "afgelopen";
         }
         logRegels.push(
-          `🔄 [UPDATE] ${reeks.naam} [${formatDatum(m.startTime)}]: ${thuisNaam} - ${uitNaam} | ${dGt}-${dGu} → ${rGt}-${rGu}`
+          `🔄 [UPDATE] ${reeks.naam} [${logDatum}]: ${thuisNaam} - ${uitNaam} | ${dGt}-${dGu} → ${rGt}-${rGu}`
         );
       } else {
         stats.overgeslagen += 1;
         logRegels.push(
-          `⚠️ [OVERGESLAGEN] ${reeks.naam} [${formatDatum(m.startTime)}]: ${thuisNaam} - ${uitNaam} | Supabase: ${dGt}-${dGu} vs RBFA: ${rGt}-${rGu}`
+          `⚠️ [OVERGESLAGEN] ${reeks.naam} [${logDatum}]: ${thuisNaam} - ${uitNaam} | Supabase: ${dGt}-${dGu} vs RBFA: ${rGt}-${rGu}`
         );
       }
 
@@ -385,6 +499,10 @@ async function main() {
         matchUpdates.set(dbMatch.id, payload);
       }
     }
+  }
+
+  if (voorbeeldStartTime) {
+    console.log("Voorbeeld RBFA startTime:", voorbeeldStartTime);
   }
 
   console.log("\n=== SAMENVATTING ===");
