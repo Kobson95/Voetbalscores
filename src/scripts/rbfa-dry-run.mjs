@@ -1,11 +1,7 @@
-// scripts/rbfa-dry-run.mjs
-// 100% ALLEEN-LEZEN TESTSCRIPT: gebruikt enkel GET op Supabase.
-// Geen enkele rij in Supabase wordt gewijzigd.
+// src/scripts/rbfa-dry-run.mjs
+// 100% ALLEEN-LEZEN TESTSCRIPT VOOR ALLE 13 REEKSEN:
+// gebruikt enkel GET op Supabase. Er worden 0 rijen gewijzigd.
 
-const SERIES_ID = (process.env.SERIES_ID || "CHP_130005").trim();
-const REEKS_NAAM = (process.env.REEKS_NAAM || "1e Provinciale Antwerpen").trim();
-const START_DATE = (process.env.START_DATE || "2026/12/04").trim();
-const END_DATE = (process.env.END_DATE || "2026/12/10").trim();
 const SUPABASE_URL = (process.env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
 const SUPABASE_KEY = (
   process.env.SUPABASE_KEY ||
@@ -21,6 +17,33 @@ const GRAPHQL_ENDPOINTS = [
   "https://datalake-prod2018.rbfa.be/graphql",
 ];
 
+// Alle 13 Antwerpse provinciale reeksen (2026-2027)
+const REEKSEN_CONFIG = [
+  { naam: "1e Provinciale Antwerpen", seriesId: "CHP_130005" },
+  { naam: "2e Provinciale A Antwerpen", seriesId: "CHP_136335" },
+  { naam: "2e Provinciale B Antwerpen", seriesId: "CHP_136336" },
+  { naam: "3e Provinciale A Antwerpen", seriesId: "CHP_134280" },
+  { naam: "3e Provinciale B Antwerpen", seriesId: "CHP_136223" },
+  { naam: "3e Provinciale C Antwerpen", seriesId: "CHP_136224" },
+  { naam: "4e Provinciale A Antwerpen", seriesId: "CHP_134504" },
+  { naam: "4e Provinciale B Antwerpen", seriesId: "CHP_134505" },
+  { naam: "4e Provinciale C Antwerpen", seriesId: "CHP_134506" },
+  { naam: "4e Provinciale D Antwerpen", seriesId: "CHP_134507" },
+  { naam: "4e Provinciale E Antwerpen", seriesId: "CHP_134508" },
+  { naam: "4e Provinciale F Antwerpen", seriesId: "CHP_134509" },
+  { naam: "4e Provinciale G Antwerpen", seriesId: "CHP_134510" },
+];
+
+// Testvenster van ~3 speeldagen (valt automatisch terug op 1 week als RBFA weigert)
+const DATE_WINDOWS = [
+  { start: "2026/11/20", end: "2026/12/13" },
+  { start: "2026/12/04", end: "2026/12/10" },
+];
+
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
 function normaliseerNaam(naam) {
   return String(naam ?? "")
     .toLowerCase()
@@ -32,10 +55,18 @@ function normaliseerNaam(naam) {
     .trim();
 }
 
-function getTeamName(team) {
-  if (!team) return "";
-  if (typeof team === "string") return team.trim();
-  return String(team.name ?? team.officialName ?? team.shortName ?? "").trim();
+function normaliseerStamnummer(val) {
+  const digits = String(val ?? "").replace(/\D/g, "");
+  if (!digits) return "";
+  return digits.replace(/^0+/, "") || "0";
+}
+
+// Leest enkel het 5-cijferige stamnummer uit een URL-string in het geheugen
+// (er worden geen logo's gedownload, opgeslagen of gehotlinkt).
+function haalStamnummerUitTeam(team) {
+  const logoStr = String(team?.logo ?? "");
+  const m = logoStr.match(/\/(\d{4,6})\.(?:jpg|jpeg|png|webp)/i);
+  return m ? normaliseerStamnummer(m[1]) : "";
 }
 
 function parseGoal(val) {
@@ -46,108 +77,25 @@ function parseGoal(val) {
 
 function formatDatum(val) {
   const s = String(val ?? "").trim();
-  if (!s) return "";
   const iso = s.match(/(\d{4})[-/](\d{2})[-/](\d{2})/);
-  return iso ? `${iso[1]}-${iso[2]}-${iso[3]}` : s;
+  return iso ? `${iso[1]}-${iso[2]}-${iso[3]}` : "";
 }
 
-function zoekWedstrijdenInJson(root) {
-  const gevonden = [];
-  const gezien = new WeakSet();
-  const uniekeSleutels = new Set();
-
-  function walk(node) {
-    if (!node || typeof node !== "object") return;
-    if (gezien.has(node)) return;
-    gezien.add(node);
-
-    if (Array.isArray(node)) {
-      for (const item of node) walk(item);
-      return;
-    }
-
-    const home = node.homeTeam ?? node.home;
-    const away = node.awayTeam ?? node.away;
-    const homeName = getTeamName(home);
-    const awayName = getTeamName(away);
-
-    if (homeName && awayName) {
-      const id = String(node.id ?? node.matchId ?? "").trim() || null;
-      const startDate = formatDatum(
-        node.startDate ?? node.startTime ?? node.date ?? node.matchDate ?? ""
-      );
-      const outcome = node.outcome ?? node.result ?? node.score ?? {};
-      const homeGoals = parseGoal(
-        outcome.homeTeamGoals ??
-          outcome.homeGoals ??
-          outcome.homeScore ??
-          outcome.home ??
-          node.homeGoals ??
-          node.homeScore ??
-          home?.goals ??
-          home?.score
-      );
-      const awayGoals = parseGoal(
-        outcome.awayTeamGoals ??
-          outcome.awayGoals ??
-          outcome.awayScore ??
-          outcome.away ??
-          node.awayGoals ??
-          node.awayScore ??
-          away?.goals ??
-          away?.score
-      );
-      const status = String(
-        outcome.status ?? node.status ?? node.state ?? ""
-      ).trim();
-
-      const key = id || `${homeName}|${awayName}|${startDate}`;
-      if (!uniekeSleutels.has(key)) {
-        uniekeSleutels.add(key);
-        gevonden.push({
-          id,
-          datum: startDate,
-          homeName,
-          awayName,
-          homeGoals,
-          awayGoals,
-          status,
-          raw: node,
-        });
-      }
-      return;
-    }
-
-    for (const val of Object.values(node)) {
-      walk(val);
-    }
-  }
-
-  walk(root);
-  return gevonden;
+function formatTijd(val) {
+  const s = String(val ?? "").trim();
+  const t = s.match(/T(\d{2}:\d{2})/);
+  return t ? t[1] : "";
 }
 
-async function haalRbfaKalenderOp() {
+async function haalRbfaKalenderOp(seriesId, startDate, endDate) {
   const body = JSON.stringify({
     operationName: "GetSeriesCalendar",
-    variables: {
-      seriesId: SERIES_ID,
-      startDate: START_DATE,
-      endDate: END_DATE,
-      language: "nl",
-    },
-    extensions: {
-      persistedQuery: {
-        version: 1,
-        sha256Hash: PERSISTED_HASH,
-      },
-    },
+    variables: { seriesId, startDate, endDate, language: "nl" },
+    extensions: { persistedQuery: { version: 1, sha256Hash: PERSISTED_HASH } },
   });
 
-  const fouten = [];
-
+  let laatsteFout = "";
   for (const endpoint of GRAPHQL_ENDPOINTS) {
-    console.log(`\n→ Probeer RBFA-endpoint: ${endpoint}`);
     try {
       const res = await fetch(endpoint, {
         method: "POST",
@@ -156,7 +104,7 @@ async function haalRbfaKalenderOp() {
           "accept-language": "nl-NL,nl;q=0.9,en-US;q=0.8,en;q=0.7",
           "content-type": "application/json",
           origin: "https://www.voetbalvlaanderen.be",
-          referer: `https://www.voetbalvlaanderen.be/competitie/${SERIES_ID}/kalender`,
+          referer: `https://www.voetbalvlaanderen.be/competitie/${seriesId}/kalender`,
           "user-agent":
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
         },
@@ -165,34 +113,43 @@ async function haalRbfaKalenderOp() {
 
       const text = await res.text();
       if (!res.ok) {
-        fouten.push(`${endpoint}: HTTP ${res.status} — ${text.slice(0, 250)}`);
+        laatsteFout = `${endpoint} HTTP ${res.status}: ${text.slice(0, 150)}`;
         continue;
       }
 
-      let json;
-      try {
-        json = JSON.parse(text);
-      } catch {
-        fouten.push(`${endpoint}: geen geldige JSON — ${text.slice(0, 250)}`);
-        continue;
-      }
-
+      const json = JSON.parse(text);
       if (Array.isArray(json.errors) && json.errors.length > 0) {
-        fouten.push(
-          `${endpoint}: GraphQL-fout — ${JSON.stringify(json.errors).slice(0, 400)}`
-        );
+        laatsteFout = `${endpoint} GraphQL: ${JSON.stringify(json.errors).slice(0, 200)}`;
         continue;
       }
 
-      return { endpoint, json };
+      const rawList = json?.data?.seriesCalendar;
+      if (Array.isArray(rawList)) return { matches: rawList, error: null };
+      if (rawList && Array.isArray(rawList.matches)) {
+        return { matches: rawList.matches, error: null };
+      }
+
+      // Algemene fallback als de nesting verschilt
+      const gevonden = [];
+      const seen = new WeakSet();
+      function walk(node) {
+        if (!node || typeof node !== "object" || seen.has(node)) return;
+        seen.add(node);
+        if (Array.isArray(node)) return node.forEach(walk);
+        if (node.homeTeam?.name && node.awayTeam?.name && node.id) {
+          gevonden.push(node);
+          return;
+        }
+        Object.values(node).forEach(walk);
+      }
+      walk(json?.data);
+      return { matches: gevonden, error: null };
     } catch (err) {
-      fouten.push(`${endpoint}: netwerkfout — ${err.message}`);
+      laatsteFout = `${endpoint} netwerkfout: ${err.message}`;
     }
   }
 
-  throw new Error(
-    `Geen enkel RBFA-endpoint gaf bruikbare data:\n${fouten.join("\n")}`
-  );
+  return { matches: [], error: laatsteFout };
 }
 
 async function haalSupabaseTabelOp(tabel) {
@@ -214,7 +171,7 @@ async function haalSupabaseTabelOp(tabel) {
     if (!res.ok) {
       const errText = await res.text();
       throw new Error(
-        `Supabase GET ${tabel} mislukt (HTTP ${res.status}): ${errText.slice(0, 300)}`
+        `Supabase GET ${tabel} mislukt (HTTP ${res.status}): ${errText.slice(0, 250)}`
       );
     }
 
@@ -228,190 +185,261 @@ async function haalSupabaseTabelOp(tabel) {
   return rijen;
 }
 
-function vindPloegInReeks(rbfaNaam, reeksPloegen) {
-  const norm = normaliseerNaam(rbfaNaam);
-  const exact = reeksPloegen.find((p) => normaliseerNaam(p.naam) === norm);
-  if (exact) return { ploeg: exact, methode: "exact" };
+function vindPloegInReeks(rbfaTeam, reeksPloegen, clubById) {
+  const teamId = String(rbfaTeam?.id ?? "").trim();
+  const naam = String(rbfaTeam?.name ?? "").trim();
+  const stam = haalStamnummerUitTeam(rbfaTeam);
 
-  const metA = reeksPloegen.find(
-    (p) => normaliseerNaam(p.naam) === `${norm} a`
-  );
-  if (metA && !norm.endsWith(" b")) return { ploeg: metA, methode: "met-A" };
+  // 1. Directe match op rbfa_team_id (zodra later gevuld)
+  if (teamId) {
+    const viaId = reeksPloegen.find((p) => String(p.rbfa_team_id ?? "") === teamId);
+    if (viaId) return { ploeg: viaId, methode: "rbfa_team_id", stam };
+  }
+
+  // 2. Match op KBVB-stamnummer binnen deze reeks
+  if (stam) {
+    const kandidaten = reeksPloegen.filter((p) => {
+      const club = clubById.get(p.club_id);
+      return normaliseerStamnummer(club?.stamnummer) === stam;
+    });
+    if (kandidaten.length === 1) {
+      return { ploeg: kandidaten[0], methode: "stamnummer", stam };
+    }
+    if (kandidaten.length > 1) {
+      const norm = normaliseerNaam(naam);
+      const exact = kandidaten.find((p) => normaliseerNaam(p.naam) === norm);
+      if (exact) return { ploeg: exact, methode: "stamnummer+naam", stam };
+      if (norm.endsWith(" b")) {
+        const b = kandidaten.find((p) => normaliseerNaam(p.naam).endsWith(" b"));
+        if (b) return { ploeg: b, methode: "stamnummer+B", stam };
+      } else {
+        const a = kandidaten.find((p) => !normaliseerNaam(p.naam).endsWith(" b"));
+        if (a) return { ploeg: a, methode: "stamnummer+A", stam };
+      }
+    }
+  }
+
+  // 3. Fallback op genormaliseerde naam (met/zonder afsluitende A)
+  const norm = normaliseerNaam(naam);
+  const exact = reeksPloegen.find((p) => normaliseerNaam(p.naam) === norm);
+  if (exact) return { ploeg: exact, methode: "naam-exact", stam };
+
+  const metA = reeksPloegen.find((p) => normaliseerNaam(p.naam) === `${norm} a`);
+  if (metA && !norm.endsWith(" b")) return { ploeg: metA, methode: "naam+A", stam };
 
   if (norm.endsWith(" a")) {
     const zonderA = norm.slice(0, -2).trim();
     const match = reeksPloegen.find((p) => normaliseerNaam(p.naam) === zonderA);
-    if (match) return { ploeg: match, methode: "zonder-A" };
+    if (match) return { ploeg: match, methode: "naam-A", stam };
   }
 
-  return { ploeg: null, methode: "geen" };
+  return { ploeg: null, methode: "geen", stam };
 }
 
 async function main() {
-  console.log("=== RBFA DRY-RUN TEST (100% ALLEEN LEZEN) ===");
-  console.log(`Reeks: ${REEKS_NAAM} (${SERIES_ID})`);
-  console.log(`Periode: ${START_DATE} t/m ${END_DATE}`);
-
-  const { endpoint, json } = await haalRbfaKalenderOp();
-  console.log(`✅ Verbonden met: ${endpoint}`);
-  console.log("Top-level keys in data:", Object.keys(json.data ?? {}));
-
-  const rbfaMatches = zoekWedstrijdenInJson(json.data);
-  console.log(`\nGevonden wedstrijden bij RBFA: ${rbfaMatches.length}`);
-
-  if (rbfaMatches.length === 0) {
-    console.log(
-      "Ruwe response (eerste 1500 tekens):",
-      JSON.stringify(json, null, 2).slice(0, 1500)
-    );
-    return;
-  }
-
-  console.log("\n--- Voorbeeld van 1 ruwe RBFA-wedstrijd (veldnamen check) ---");
-  console.log(JSON.stringify(rbfaMatches[0].raw, null, 2).slice(0, 1800));
-
-  console.log("\n--- Overzicht RBFA-uitslagen ---");
-  for (const m of rbfaMatches) {
-    const score =
-      m.homeGoals !== null && m.awayGoals !== null
-        ? `${m.homeGoals}-${m.awayGoals}`
-        : "geen score";
-    console.log(
-      `• [${m.datum || "?"}] ${m.homeName} vs ${m.awayName} → ${score} (status: ${m.status || "?"}, id: ${m.id || "?"})`
-    );
-  }
+  console.log("=== RBFA DRY-RUN ALLE 13 REEKSEN (100% ALLEEN LEZEN) ===");
 
   if (!SUPABASE_URL || !SUPABASE_KEY) {
-    console.log("\n⚠️ SUPABASE_URL of SUPABASE_KEY ontbreekt in GitHub Secrets.");
-    return;
+    throw new Error("SUPABASE_URL of SUPABASE_KEY ontbreekt in GitHub Secrets.");
   }
 
-  console.log("\n=== SUPABASE VERGELIJKING (ALLEEN GET) ===");
-  const [reeksen, ploegen, wedstrijden] = await Promise.all([
+  const [reeksen, clubs, ploegen, wedstrijden] = await Promise.all([
     haalSupabaseTabelOp("reeksen"),
+    haalSupabaseTabelOp("clubs"),
     haalSupabaseTabelOp("ploegen"),
     haalSupabaseTabelOp("wedstrijden"),
   ]);
 
-  console.log("Aantal rijen →", {
+  const clubById = new Map(clubs.map((c) => [c.id, c]));
+  const clubsMetStam = clubs.filter((c) => normaliseerStamnummer(c.stamnummer)).length;
+  console.log("Supabase geladen →", {
     reeksen: reeksen.length,
+    clubs: clubs.length,
+    clubsMetStamnummer: clubsMetStam,
     ploegen: ploegen.length,
     wedstrijden: wedstrijden.length,
   });
 
-  if (reeksen[0]) console.log("Kolommen reeksen:", Object.keys(reeksen[0]));
-  if (ploegen[0]) console.log("Kolommen ploegen:", Object.keys(ploegen[0]));
-  if (wedstrijden[0])
-    console.log("Kolommen wedstrijden:", Object.keys(wedstrijden[0]));
+  if (clubs[0]) console.log("Kolommen clubs:", Object.keys(clubs[0]));
 
-  const reeks =
-    reeksen.find((r) => r.rbfa_series_id === SERIES_ID) ??
-    reeksen.find((r) => normaliseerNaam(r.naam) === normaliseerNaam(REEKS_NAAM));
-
-  if (!reeks) {
-    console.log(
-      `\n⚠️ Reeks '${REEKS_NAAM}' niet gevonden. Gevonden reeksen:`,
-      reeksen.map((r) => r.naam)
-    );
-    return;
-  }
-
-  console.log(`\n✅ Gematchte reeks in Supabase: ${reeks.naam} (id: ${reeks.id})`);
-  console.log(
-    `   rbfa_series_id kolom aanwezig? ${"rbfa_series_id" in reeks ? `ja (waarde: ${reeks.rbfa_series_id})` : "NEE (Deel A SQL nog draaien)"}`
-  );
-
-  const reeksPloegen = ploegen.filter((p) => p.reeks_id === reeks.id);
-  const reeksWedstrijden = wedstrijden.filter((w) => w.reeks_id === reeks.id);
-  console.log(
-    `   Ploegen in reeks: ${reeksPloegen.length} | Wedstrijden in reeks: ${reeksWedstrijden.length}`
-  );
-
-  const sampleW = reeksWedstrijden[0] ?? wedstrijden[0] ?? {};
-  const thuisCol =
-    "thuis_ploeg_id" in sampleW ? "thuis_ploeg_id" : "thuisploeg_id";
-  const uitCol = "uit_ploeg_id" in sampleW ? "uit_ploeg_id" : "uitploeg_id";
-  const gtCol = "goals_thuis" in sampleW ? "goals_thuis" : "thuis_score";
-  const guCol = "goals_uit" in sampleW ? "goals_uit" : "uit_score";
-  console.log("   Gedetecteerde wedstrijd-kolommen:", {
-    thuisCol,
-    uitCol,
-    gtCol,
-    guCol,
-  });
-
-  const stats = {
+  const totaal = {
+    reeksenOk: 0,
+    reeksenProbleem: 0,
+    matchesGezien: 0,
     gelijk: 0,
-    update: 0,
     nieuwScore: 0,
+    verschil: 0,
+    nogTeSpelen: 0,
     ploegNietGevonden: 0,
     matchNietGevonden: 0,
   };
-  const nietGematchtePloegen = new Set();
+  const uniekeGevondenTeamIds = new Set();
+  const uniekeGevondenClubIds = new Set();
+  const probleemDetails = [];
+  const ontbrekendePloegen = [];
+  const verschillenLijst = [];
+  const nieuweScoresLijst = [];
 
-  console.log("\n--- Vergelijking RBFA vs Supabase ---");
-  for (const m of rbfaMatches) {
-    const h = vindPloegInReeks(m.homeName, reeksPloegen);
-    const a = vindPloegInReeks(m.awayName, reeksPloegen);
-
-    if (!h.ploeg || !a.ploeg) {
-      stats.ploegNietGevonden += 1;
-      if (!h.ploeg) nietGematchtePloegen.add(m.homeName);
-      if (!a.ploeg) nietGematchtePloegen.add(m.awayName);
-      console.log(
-        `⚠️ PLOEG NIET GEMATCHT: "${m.homeName}" (${h.ploeg ? "OK" : "MIS"}) vs "${m.awayName}" (${a.ploeg ? "OK" : "MIS"})`
-      );
-      continue;
-    }
-
-    const dbMatch = reeksWedstrijden.find(
-      (w) => w[thuisCol] === h.ploeg.id && w[uitCol] === a.ploeg.id
+  for (const cfg of REEKSEN_CONFIG) {
+    const dbReeks = reeksen.find(
+      (r) => normaliseerNaam(r.naam) === normaliseerNaam(cfg.naam)
     );
-
-    if (!dbMatch) {
-      stats.matchNietGevonden += 1;
-      console.log(
-        `❓ WEDSTRIJD NIET GEVONDEN IN SUPABASE: ${h.ploeg.naam} vs ${a.ploeg.naam} (RBFA: ${m.datum})`
-      );
+    if (!dbReeks) {
+      totaal.reeksenProbleem += 1;
+      probleemDetails.push(`${cfg.naam}: niet gevonden in Supabase reeksen`);
       continue;
     }
 
-    const dbGt = parseGoal(dbMatch[gtCol]);
-    const dbGu = parseGoal(dbMatch[guCol]);
-    const dbScore = dbGt !== null && dbGu !== null ? `${dbGt}-${dbGu}` : "leeg";
-    const rbfaScore =
-      m.homeGoals !== null && m.awayGoals !== null
-        ? `${m.homeGoals}-${m.awayGoals}`
-        : "leeg";
-
-    if (dbScore === rbfaScore) {
-      stats.gelijk += 1;
-      console.log(
-        `✅ GELIJK: ${h.ploeg.naam} - ${a.ploeg.naam} (${dbScore})`
-      );
-    } else if (dbScore === "leeg" && rbfaScore !== "leeg") {
-      stats.nieuwScore += 1;
-      console.log(
-        `🆕 ZOU INVULLEN: ${h.ploeg.naam} - ${a.ploeg.naam} (Supabase: leeg → RBFA: ${rbfaScore})`
-      );
-    } else {
-      stats.update += 1;
-      console.log(
-        `🔄 VERSCHIL: ${h.ploeg.naam} - ${a.ploeg.naam} (Supabase: ${dbScore} → RBFA: ${rbfaScore})`
-      );
+    let rbfaRes = { matches: [], error: null };
+    let gebruiktVenster = "";
+    for (const w of DATE_WINDOWS) {
+      rbfaRes = await haalRbfaKalenderOp(cfg.seriesId, w.start, w.end);
+      gebruiktVenster = `${w.start}–${w.end}`;
+      if (!rbfaRes.error && rbfaRes.matches.length > 0) break;
+      await sleep(300);
     }
-  }
 
-  console.log("\n=== SAMENVATTING ===");
-  console.log(stats);
-  if (nietGematchtePloegen.size > 0) {
-    console.log("Niet-gematchte RBFA-ploegnamen:", [...nietGematchtePloegen]);
+    if (rbfaRes.error || rbfaRes.matches.length === 0) {
+      totaal.reeksenProbleem += 1;
+      console.log(
+        `❌ ${cfg.naam} (${cfg.seriesId}): 0 matchen (${rbfaRes.error || "lege lijst"})`
+      );
+      probleemDetails.push(`${cfg.naam} (${cfg.seriesId}): geen matchen`);
+      await sleep(400);
+      continue;
+    }
+
+    const reeksPloegen = ploegen.filter((p) => p.reeks_id === dbReeks.id);
+    const reeksWedstrijden = wedstrijden.filter((w) => w.reeks_id === dbReeks.id);
+    const reeksGematchtePloegIds = new Set();
+    const reeksGematchteRbfaNamen = new Set();
+    let reeksMissers = 0;
+
+    for (const m of rbfaRes.matches) {
+      totaal.matchesGezien += 1;
+      const h = vindPloegInReeks(m.homeTeam, reeksPloegen, clubById);
+      const a = vindPloegInReeks(m.awayTeam, reeksPloegen, clubById);
+
+      if (m.homeTeam?.id) uniekeGevondenTeamIds.add(String(m.homeTeam.id));
+      if (m.awayTeam?.id) uniekeGevondenTeamIds.add(String(m.awayTeam.id));
+      if (m.homeTeam?.clubId) uniekeGevondenClubIds.add(String(m.homeTeam.clubId));
+      if (m.awayTeam?.clubId) uniekeGevondenClubIds.add(String(m.awayTeam.clubId));
+
+      if (!h.ploeg || !a.ploeg) {
+        totaal.ploegNietGevonden += 1;
+        reeksMissers += 1;
+        if (!h.ploeg) {
+          ontbrekendePloegen.push(
+            `${cfg.naam}: "${m.homeTeam?.name}" (stam: ${h.stam || "?"}, teamId: ${m.homeTeam?.id}, clubId: ${m.homeTeam?.clubId})`
+          );
+        }
+        if (!a.ploeg) {
+          ontbrekendePloegen.push(
+            `${cfg.naam}: "${m.awayTeam?.name}" (stam: ${a.stam || "?"}, teamId: ${m.awayTeam?.id}, clubId: ${m.awayTeam?.clubId})`
+          );
+        }
+        continue;
+      }
+
+      reeksGematchtePloegIds.add(h.ploeg.id);
+      reeksGematchtePloegIds.add(a.ploeg.id);
+      reeksGematchteRbfaNamen.add(m.homeTeam.name);
+      reeksGematchteRbfaNamen.add(m.awayTeam.name);
+
+      const dbMatch = reeksWedstrijden.find(
+        (w) => w.thuis_ploeg_id === h.ploeg.id && w.uit_ploeg_id === a.ploeg.id
+      );
+
+      if (!dbMatch) {
+        totaal.matchNietGevonden += 1;
+        reeksMissers += 1;
+        probleemDetails.push(
+          `${cfg.naam}: match niet in DB → ${h.ploeg.naam} vs ${a.ploeg.naam} (${formatDatum(m.startTime)})`
+        );
+        continue;
+      }
+
+      const rGt = parseGoal(m.outcome?.homeTeamGoals);
+      const rGu = parseGoal(m.outcome?.awayTeamGoals);
+      const dGt = parseGoal(dbMatch.thuis_score);
+      const dGu = parseGoal(dbMatch.uit_score);
+
+      const rScore = rGt !== null && rGu !== null ? `${rGt}-${rGu}` : "leeg";
+      const dScore = dGt !== null && dGu !== null ? `${dGt}-${dGu}` : "leeg";
+
+      if (rScore === "leeg" && dScore === "leeg") {
+        totaal.nogTeSpelen += 1;
+      } else if (rScore === dScore) {
+        totaal.gelijk += 1;
+      } else if (dScore === "leeg" && rScore !== "leeg") {
+        totaal.nieuwScore += 1;
+        nieuweScoresLijst.push(
+          `${cfg.naam} [${formatDatum(m.startTime)} ${formatTijd(m.startTime)}]: ${h.ploeg.naam} - ${a.ploeg.naam} → ${rScore}`
+        );
+      } else {
+        totaal.verschil += 1;
+        verschilDetail(cfg.naam, m, h.ploeg.naam, a.ploeg.naam, dScore, rScore, verschillenLijst);
+      }
+    }
+
+    const ok = reeksMissers === 0 && reeksGematchtePloegIds.size >= reeksPloegen.length - 1;
+    if (ok) totaal.reeksenOk += 1;
+    else totaal.reeksenProbleem += 1;
+
+    const statusIcon = reeksMissers === 0 ? "✅" : "⚠️";
     console.log(
-      "Jouw ploegnamen in Supabase voor deze reeks:",
-      reeksPloegen.map((p) => p.naam)
+      `${statusIcon} ${cfg.naam} (${cfg.seriesId}) [${gebruiktVenster}]: ${rbfaRes.matches.length} matchen | ploegen gematcht: ${reeksGematchtePloegIds.size}/${reeksPloegen.length} | missers: ${reeksMissers}`
+    );
+
+    await sleep(400);
+  }
+
+  function verschilDetail(reeksNaam, m, thuis, uit, dScore, rScore, lijst) {
+    lijst.push(
+      `${reeksNaam} [${formatDatum(m.startTime)}]: ${thuis} - ${uit} | Supabase: ${dScore} vs RBFA: ${rScore} (status: ${m.outcome?.status || "?"})`
     );
   }
+
+  console.log("\n=== EINDTOTAAL OVER ALLE 13 REEKSEN ===");
+  console.log({
+    ...totaal,
+    uniekeRbfaTeamIds: uniekeGevondenTeamIds.size,
+    uniekeRbfaClubIds: uniekeGevondenClubIds.size,
+  });
+
+  if (ontbrekendePloegen.length > 0) {
+    console.log("\n--- Unieke niet-gematchte RBFA-ploegen ---");
+    for (const regel of [...new Set(ontbrekendePloegen)]) {
+      console.log(`⚠️ ${regel}`);
+    }
+  }
+
+  if (nieuweScoresLijst.length > 0) {
+    console.log(`\n--- Nieuwe uitslagen die RBFA wél heeft (eerste 25 van ${nieuweScoresLijst.length}) ---`);
+    for (const regel of nieuweScoresLijst.slice(0, 25)) {
+      console.log(`🆕 ${regel}`);
+    }
+  }
+
+  if (verschillendeLijstCheck(verschilCheck = verschillenLijst)) {
+    console.log(`\n--- Verschillen Supabase vs RBFA (eerste 25 van ${verschilCheck.length}) ---`);
+    for (const regel of verschilCheck.slice(0, 25)) {
+      console.log(`🔄 ${regel}`);
+    }
+  }
+
+  if (probleemDetails.length > 0) {
+    console.log("\n--- Overige aandachtspunten ---");
+    for (const regel of [...new Set(probleemDetails)].slice(0, 25)) {
+      console.log(`❓ ${regel}`);
+    }
+  }
+
   console.log("\n✅ DRY-RUN KLAAR: er zijn 0 rijen gewijzigd in Supabase.");
+}
+
+function verschillendeLijstCheck(lijst) {
+  return Array.isArray(lijst) && lijst.length > 0;
 }
 
 main().catch((err) => {
