@@ -10,9 +10,9 @@ on:
   workflow_dispatch:
     inputs:
       club_id:
-        description: "RBFA clubId (bv. 1126 voor Vorselaar, of 1126,1186)"
+        description: "ALL voor alle 165 clubs, of specifieke RBFA clubId (bv. 1126)"
         required: false
-        default: "1126"
+        default: "ALL"
 
 permissions:
   contents: read
@@ -34,5 +34,5 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
-          CLUB_ID: ${{ github.event.inputs.club_id || '1126' }}
+          CLUB_ID: ${{ github.event.inputs.club_id || 'ALL' }}
         run: node src/scripts/rbfa-kaarten-dry-run.mjs
