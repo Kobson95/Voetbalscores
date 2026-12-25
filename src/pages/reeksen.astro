@@ -41,6 +41,10 @@ function normalizeTeamServer(naam: string): string {
   return String(naam || "").replace(/\s+/g, " ").trim();
 }
 
+type WedstrijdMetUur = VerrijkteWedstrijd & {
+  aftrap_uur?: string | null;
+};
+
 let actueleReeksen: string[] = Array.from(
   new Set(ALLE_13_REEKSEN.map((r) => String(r || "").trim()).filter(Boolean))
 );
@@ -48,7 +52,7 @@ let foutmelding = "";
 let sbKaartenRows: Record<string, string>[] = [];
 let sbTopschuttersRows: Record<string, string>[] = [];
 let alleSbPloegenRows: Record<string, string>[] = [];
-let alleSbVerrijkteWedstrijden: VerrijkteWedstrijd[] = [];
+let alleSbVerrijkteWedstrijden: WedstrijdMetUur[] = [];
 
 let supabaseReeksen: ReeksItem[] = [];
 let supabasePloegen: PloegItem[] = [];
@@ -100,6 +104,7 @@ try {
         alleSbVerrijkteWedstrijden.push({
           reeks: rNaam,
           datum: w.datum ?? "",
+          aftrap_uur: w.aftrap_uur ?? null,
           speeldag:
             typeof w.speeldagNummer === "number" && w.speeldagNummer > 0
               ? w.speeldagNummer
@@ -241,7 +246,7 @@ const gekozenPloegen = [
 
 const gekozenWedstrijdenRaw: Record<string, string>[] = [];
 
-let verrijkteWedstrijden: VerrijkteWedstrijd[] = [];
+let verrijkteWedstrijden: WedstrijdMetUur[] = [];
 let standenInReeks: PloegRij[] = [];
 const vormPerPloegInReeks: Record<string, StandenVormItem[]> = {};
 
@@ -273,6 +278,7 @@ if (actueleReeksId) {
   verrijkteWedstrijden = sbWedstrijden.map((w, idx) => ({
     reeks: startReeksLabel,
     datum: w.datum ?? "",
+    aftrap_uur: w.aftrap_uur ?? null,
     speeldag:
       typeof w.speeldagNummer === "number" && w.speeldagNummer > 0
         ? w.speeldagNummer
@@ -1671,6 +1677,18 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         return match ? Number(match[1]) : null;
       }
 
+      function parseAftrapUurClient(raw) {
+        const s = String(raw ?? "").trim();
+        if (!s) return null;
+        const match = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+        if (!match) return null;
+        const hh = match[1].padStart(2, "0");
+        const mm = match[2];
+        const ss = (match[3] || "00").padStart(2, "0");
+        if (hh === "00" && mm === "00" && ss === "00") return null;
+        return `${hh}:${mm}`;
+      }
+
       function bouwLiveBundelUitSupabase(reeksen, clubs, ploegen, wedstrijden, spelers) {
         const ploegNamen = {};
         const ploegenByClubId = new Map();
@@ -1713,6 +1731,7 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
                 id: w.id,
                 speeldagNummer: parseLiveSpeeldagNummer(w.speeldag),
                 datum: w.datum ?? null,
+                aftrap_uur: parseAftrapUurClient(w.aftrap_uur),
                 thuisPloegId: thuisId,
                 uitPloegId: uitId,
                 thuisNaam: ploegNamen[thuisId] ?? "Onbekende ploeg",
@@ -1729,6 +1748,9 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
               const datA = a.datum ?? "";
               const datB = b.datum ?? "";
               if (datA !== datB) return datA.localeCompare(datB);
+              const uurA = a.aftrap_uur ?? "99:99";
+              const uurB = b.aftrap_uur ?? "99:99";
+              if (uurA !== uurB) return uurA.localeCompare(uurB);
               return a.thuisNaam.localeCompare(b.thuisNaam, "nl");
             });
 
@@ -1736,6 +1758,7 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
             nieuweVerrijkteWedstrijden.push({
               reeks: rNaam,
               datum: w.datum ?? "",
+              aftrap_uur: w.aftrap_uur ?? null,
               speeldag:
                 typeof w.speeldagNummer === "number" && w.speeldagNummer > 0
                   ? w.speeldagNummer
@@ -2205,11 +2228,14 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         const homeWon = isPlayed && w.goalsThuis > w.goalsUit;
         const awayWon = isPlayed && w.goalsUit > w.goalsThuis;
         const datumTekst = formatWedstrijdDatumLabel(w.datum);
+        const uurTekst = parseAftrapUurClient(w.aftrap_uur);
+        const metaTekst = [datumTekst, uurTekst].filter(Boolean).join(" • ");
+        const metaTitle = [w.datum, uurTekst].filter(Boolean).join(" ");
 
         return `<div class="sd-match-row">
           <span class="sd-team-home">${renderClubNaamHtml(w.thuis, homeWon ? "sd-winner" : "")}</span>
           <span class="sd-center-box">
-            ${datumTekst ? `<span class="sd-match-date" title="${escapeHtml(w.datum)}">${escapeHtml(datumTekst)}</span>` : ""}
+            ${metaTekst ? `<span class="sd-match-date" title="${escapeHtml(metaTitle)}">${escapeHtml(metaTekst)}</span>` : ""}
             <span class="${scoreClass}">${escapeHtml(scoreLabel)}</span>
           </span>
           <span class="sd-team-away">${renderClubNaamHtml(w.uit, awayWon ? "sd-winner" : "")}</span>
@@ -2665,9 +2691,14 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
             const speeldag =
               kolomSpeeldag > 0 ? kolomSpeeldag : idx >= 0 ? idx + 1 : 0;
 
+            const aftrap_uur = parseAftrapUurClient(
+              pickFieldClient(r, ["aftrap_uur", "uur", "tijd", "time"], "")
+            );
+
             return {
               reeks,
               datum,
+              aftrap_uur,
               speeldag,
               thuis,
               uit,
@@ -2860,6 +2891,9 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
               const tsA = parseDatumObj(a.datum)?.ts ?? Number.POSITIVE_INFINITY;
               const tsB = parseDatumObj(b.datum)?.ts ?? Number.POSITIVE_INFINITY;
               if (tsA !== tsB) return tsA - tsB;
+              const uurA = parseAftrapUurClient(a.aftrap_uur) ?? "99:99";
+              const uurB = parseAftrapUurClient(b.aftrap_uur) ?? "99:99";
+              if (uurA !== uurB) return uurA.localeCompare(uurB);
               return (a.oorspronkelijkeIndex ?? 0) - (b.oorspronkelijkeIndex ?? 0);
             });
             return { ...groep, wedstrijden: gesorteerdeWedstrijden };

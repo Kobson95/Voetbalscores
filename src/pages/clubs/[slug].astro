@@ -17,6 +17,10 @@ type VormResultaat = "W" | "G" | "V";
 type LocatieType = "Thuis" | "Uit";
 type KaartStatusType = "op-scherp" | "geschorst" | null;
 
+type WedstrijdMetUur = VerrijkteWedstrijd & {
+  aftrap_uur?: string | null;
+};
+
 interface VormItem {
   resultaat: VormResultaat;
   thuis: string;
@@ -27,6 +31,7 @@ interface VormItem {
 interface ClubWedstrijdRij {
   datum: string;
   korteDatum: string;
+  aftrap_uur: string | null;
   speeldag: number;
   locatieType: LocatieType | null;
   thuis: string;
@@ -78,6 +83,7 @@ interface SupabaseWedstrijdRij {
   thuis_ploeg_id?: string | null;
   uit_ploeg_id?: string | null;
   datum?: string | null;
+  aftrap_uur?: string | null;
   thuis_score?: number | string | null;
   uit_score?: number | string | null;
   status?: string | null;
@@ -119,8 +125,8 @@ interface ClubPageProps {
   doelsaldoFormatted: string;
   puntenAantal: string | number;
   vormReeks: VormItem[];
-  vorigeWedstrijd: VerrijkteWedstrijd | null;
-  volgendeWedstrijd: VerrijkteWedstrijd | null;
+  vorigeWedstrijd: WedstrijdMetUur | null;
+  volgendeWedstrijd: WedstrijdMetUur | null;
   clubWedstrijden: ClubWedstrijdRij[];
   clubTopschutters: { speler: string; ploegLabel: string; goals: number }[];
   clubKaarten: ClubKaartItem[];
@@ -208,6 +214,18 @@ export async function getStaticPaths() {
     if (typeof raw === "number" && Number.isFinite(raw)) return Math.trunc(raw);
     const m = String(raw).match(/(\d+)/);
     return m ? Number(m[1]) : 0;
+  }
+
+  function parseAftrapUur(raw: unknown): string | null {
+    const s = String(raw ?? "").trim();
+    if (!s) return null;
+    const match = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+    if (!match) return null;
+    const hh = match[1].padStart(2, "0");
+    const mm = match[2];
+    const ss = (match[3] || "00").padStart(2, "0");
+    if (hh === "00" && mm === "00" && ss === "00") return null;
+    return `${hh}:${mm}`;
   }
 
   function haalSupabaseScores(
@@ -305,7 +323,7 @@ export async function getStaticPaths() {
   }
 
   function bepaalLocatieType(
-    w: VerrijkteWedstrijd,
+    w: WedstrijdMetUur,
     doelSlug: string
   ): LocatieType | null {
     if (slugifyClubLocal(w.thuis) === doelSlug) return "Thuis";
@@ -314,7 +332,7 @@ export async function getStaticPaths() {
   }
 
   function bepaalUitkomst(
-    w: VerrijkteWedstrijd,
+    w: WedstrijdMetUur,
     doelSlug: string
   ): VormResultaat | null {
     if (!w.gespeeld || w.goalsThuis === null || w.goalsUit === null) {
@@ -333,7 +351,7 @@ export async function getStaticPaths() {
   }
 
   function berekenVormReeksLocal(
-    wedstrijden: VerrijkteWedstrijd[],
+    wedstrijden: WedstrijdMetUur[],
     teamNaam: string,
     limiet = 5
   ): VormItem[] {
@@ -357,11 +375,11 @@ export async function getStaticPaths() {
   }
 
   function vindVorigeEnVolgendeLocal(
-    wedstrijden: VerrijkteWedstrijd[],
+    wedstrijden: WedstrijdMetUur[],
     teamNaam: string
   ): {
-    vorige: VerrijkteWedstrijd | null;
-    volgende: VerrijkteWedstrijd | null;
+    vorige: WedstrijdMetUur | null;
+    volgende: WedstrijdMetUur | null;
   } {
     const doelSlug = slugifyClubLocal(teamNaam);
     const vanClub = wedstrijden.filter(
@@ -596,7 +614,7 @@ export async function getStaticPaths() {
           )
         : [];
 
-    const verrijkt: VerrijkteWedstrijd[] = sbClubWedstrijdenRaw
+    const verrijkt: WedstrijdMetUur[] = sbClubWedstrijdenRaw
       .map((w) => {
         const thuisPloeg = supabasePloegenById.get(String(w.thuis_ploeg_id || ""));
         const uitPloeg = supabasePloegenById.get(String(w.uit_ploeg_id || ""));
@@ -607,6 +625,7 @@ export async function getStaticPaths() {
           reeks: String(rObj?.naam || clubReeks || ""),
           speeldag: parseSpeeldagNum(w.speeldag),
           datum: String(w.datum || ""),
+          aftrap_uur: parseAftrapUur(w.aftrap_uur),
           thuis: String(thuisPloeg?.naam || "Onbekende ploeg"),
           uit: String(uitPloeg?.naam || "Onbekende ploeg"),
           goalsThuis: scores ? scores.gt : null,
@@ -617,6 +636,9 @@ export async function getStaticPaths() {
       .sort((a, b) => {
         const datumDiff = parseDatumTimestamp(a.datum) - parseDatumTimestamp(b.datum);
         if (datumDiff !== 0) return datumDiff;
+        const uurA = a.aftrap_uur ?? "99:99";
+        const uurB = b.aftrap_uur ?? "99:99";
+        if (uurA !== uurB) return uurA.localeCompare(uurB);
         return (a.speeldag || 999) - (b.speeldag || 999);
       });
 
@@ -738,6 +760,7 @@ export async function getStaticPaths() {
     const clubWedstrijden: ClubWedstrijdRij[] = verrijkt.map((w) => ({
       datum: w.datum,
       korteDatum: formatKorteDatum(w.datum),
+      aftrap_uur: w.aftrap_uur ?? null,
       speeldag: w.speeldag || 0,
       locatieType: bepaalLocatieType(w, slug),
       thuis: w.thuis,
@@ -908,8 +931,35 @@ const routeUrl = maakGoogleMapsRouteUrl(clubAdres, clubNaam);
 const reeksSlug = clubReeks ? slugifyReeks(clubReeks) : "";
 const heeftLocatieData =
   Boolean(clubAdres.trim()) || (clubLat !== null && clubLng !== null);
-const volgendeKorteDatum =
-  clubWedstrijden.find((w) => !w.gespeeld)?.korteDatum || volgendeWedstrijd?.datum || "";
+
+const gespeeldeClubWedstrijden = clubWedstrijden.filter((w) => w.gespeeld);
+const vorigeMatchRij =
+  gespeeldeClubWedstrijden.length > 0
+    ? gespeeldeClubWedstrijden[gespeeldeClubWedstrijden.length - 1]
+    : null;
+const vorigeDatumLabel =
+  vorigeMatchRij && vorigeMatchRij.korteDatum !== "—"
+    ? vorigeMatchRij.korteDatum
+    : "";
+const vorigeAftrapUur =
+  vorigeWedstrijd?.aftrap_uur || vorigeMatchRij?.aftrap_uur || null;
+const vorigeMetaLabel = [vorigeDatumLabel, vorigeAftrapUur]
+  .filter(Boolean)
+  .join(" • ");
+
+const volgendeMatchRij = clubWedstrijden.find((w) => !w.gespeeld);
+const volgendeDatumLabel =
+  volgendeMatchRij && volgendeMatchRij.korteDatum !== "—"
+    ? volgendeMatchRij.korteDatum
+    : volgendeWedstrijd?.datum || "";
+const volgendeAftrapUur =
+  volgendeWedstrijd?.aftrap_uur || volgendeMatchRij?.aftrap_uur || null;
+const volgendeMetaLabel = [volgendeDatumLabel, volgendeAftrapUur]
+  .filter(Boolean)
+  .join(" • ");
+const volgendeMetaTitle = [volgendeWedstrijd?.datum, volgendeAftrapUur]
+  .filter(Boolean)
+  .join(" ");
 ---
 
 <BaseLayout
@@ -994,7 +1044,7 @@ const volgendeKorteDatum =
     .list-table th, .list-table td { padding: 0.58rem 0.65rem; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
     .list-table th { color: var(--text-muted); font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
     .list-table tr:last-child td { border-bottom: none; }
-    .club-loc-tag { display: inline-block; padding: 0.14rem 0.45rem; border-radius: 6px; font-size: 0.7rem; font-weight: 70; white-space: nowrap; }
+    .club-loc-tag { display: inline-block; padding: 0.14rem 0.45rem; border-radius: 6px; font-size: 0.7rem; font-weight: 700; white-space: nowrap; }
     .club-loc-tag .loc-kort { display: none; }
     .club-loc-tag.is-thuis { background: rgba(34, 197, 94, 0.14); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.28); }
     .club-loc-tag.is-uit { background: rgba(148, 163, 184, 0.12); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.24); }
@@ -1009,6 +1059,7 @@ const volgendeKorteDatum =
     .club-kaart-geel { display: inline-flex; align-items: center; justify-content: center; min-width: 2.1rem; padding: 0.22rem 0.58rem; border-radius: 7px; background: #fef9c3; color: #713f12; border: 1px solid #fde047; font-size: 0.8rem; font-weight: 800; }
     .club-kaart-rood { display: inline-flex; align-items: center; justify-content: center; min-width: 2.1rem; padding: 0.22rem 0.58rem; border-radius: 7px; background: #fecaca; color: #7f1d1d; border: 1px solid #fca5a5; font-size: 0.8rem; font-weight: 800; }
     .club-datum-neutraal { color: var(--text-muted); font-size: 0.84rem; font-weight: 500; white-space: nowrap; }
+    .club-match-uur { display: block; font-size: 0.72rem; opacity: 0.82; line-height: 1.2; font-variant-numeric: tabular-nums; }
     .uitslag-pill { display: inline-block; padding: 0.2rem 0.55rem; border-radius: 7px; font-weight: 800; font-size: 0.82rem; white-space: nowrap; }
     .uitslag-pill.is-gespeeld { background: rgba(255, 255, 255, 0.06); color: var(--text); border: 1px solid var(--border); }
     .uitslag-pill.is-open { background: rgba(148, 163, 184, 0.1); color: var(--text-muted); font-weight: 600; font-size: 0.78rem; }
@@ -1032,6 +1083,7 @@ const volgendeKorteDatum =
       .list-table { font-size: 0.75rem; }
       .list-table th, .list-table td { padding: 0.45rem 0.32rem; }
       .club-wedstrijden-table .club-datum-neutraal { font-size: 0.72rem; }
+      .club-wedstrijden-table .club-match-uur { font-size: 0.65rem; }
       .club-loc-tag { padding: 0.12rem 0.34rem; font-size: 0.68rem; }
       .club-loc-tag .loc-full { display: none; }
       .club-loc-tag .loc-kort { display: inline; }
@@ -1141,7 +1193,9 @@ const volgendeKorteDatum =
             {vorigeWedstrijd && (
               <div class="match-mini">
                 <div>
-                  <span class="match-mini-tag">Vorige wedstrijd</span>
+                  <span class="match-mini-tag">
+                    Vorige wedstrijd{vorigeMetaLabel ? ` • ${vorigeMetaLabel}` : ""}
+                  </span>
                   <div>
                     <strong>{vorigeWedstrijd.thuis}</strong> — <strong>{vorigeWedstrijd.uit}</strong>
                   </div>
@@ -1164,9 +1218,9 @@ const volgendeKorteDatum =
                     <strong>{volgendeWedstrijd.thuis}</strong> — <strong>{volgendeWedstrijd.uit}</strong>
                   </div>
                 </div>
-                {volgendeWedstrijd.datum && (
-                  <span class="uitslag-pill is-open" title={volgendeWedstrijd.datum}>
-                    {volgendeKorteDatum}
+                {volgendeMetaLabel && (
+                  <span class="uitslag-pill is-open" title={volgendeMetaTitle || undefined}>
+                    {volgendeMetaLabel}
                   </span>
                 )}
               </div>
@@ -1320,46 +1374,52 @@ const volgendeKorteDatum =
                   </tr>
                 </thead>
                 <tbody>
-                  {clubWedstrijden.map((w) => (
-                    <tr>
-                      <td class="club-datum-neutraal" title={w.datum || undefined}>{w.korteDatum}</td>
-                      <td>
-                        {w.locatieType ? (
-                          <span class={`club-loc-tag ${w.locatieType === "Thuis" ? "is-thuis" : "is-uit"}`}>
-                            <span class="loc-full">{w.locatieType}</span>
-                            <span class="loc-kort">{w.locatieType === "Thuis" ? "T" : "U"}</span>
-                          </span>
-                        ) : (
-                          <span class="club-datum-neutraal">—</span>
-                        )}
-                      </td>
-                      <td class="club-wedstrijd-team">
-                        {w.thuisSlug && w.thuisSlug !== clubSlug ? (
-                          <a href={`/clubs/${encodeURIComponent(w.thuisSlug)}`} class="club-team-link">
-                            {w.thuis}
-                          </a>
-                        ) : (
-                          <strong>{w.thuis}</strong>
-                        )}
-                      </td>
-                      <td class="club-wedstrijd-team">
-                        {w.uitSlug && w.uitSlug !== clubSlug ? (
-                          <a href={`/clubs/${encodeURIComponent(w.uitSlug)}`} class="club-team-link">
-                            {w.uit}
-                          </a>
-                        ) : (
-                          <strong>{w.uit}</strong>
-                        )}
-                      </td>
-                      <td style="text-align: right;">
-                        {w.gespeeld ? (
-                          <span class="uitslag-pill is-gespeeld">{w.uitslag}</span>
-                        ) : (
-                          <span class="uitslag-pill is-open">Nog te spelen</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                  {clubWedstrijden.map((w) => {
+                    const metaTitle = [w.datum, w.aftrap_uur].filter(Boolean).join(" ");
+                    return (
+                      <tr>
+                        <td class="club-datum-neutraal" title={metaTitle || undefined}>
+                          <span>{w.korteDatum}</span>
+                          {w.aftrap_uur && <span class="club-match-uur">{w.aftrap_uur}</span>}
+                        </td>
+                        <td>
+                          {w.locatieType ? (
+                            <span class={`club-loc-tag ${w.locatieType === "Thuis" ? "is-thuis" : "is-uit"}`}>
+                              <span class="loc-full">{w.locatieType}</span>
+                              <span class="loc-kort">{w.locatieType === "Thuis" ? "T" : "U"}</span>
+                            </span>
+                          ) : (
+                            <span class="club-datum-neutraal">—</span>
+                          )}
+                        </td>
+                        <td class="club-wedstrijd-team">
+                          {w.thuisSlug && w.thuisSlug !== clubSlug ? (
+                            <a href={`/clubs/${encodeURIComponent(w.thuisSlug)}`} class="club-team-link">
+                              {w.thuis}
+                            </a>
+                          ) : (
+                            <strong>{w.thuis}</strong>
+                          )}
+                        </td>
+                        <td class="club-wedstrijd-team">
+                          {w.uitSlug && w.uitSlug !== clubSlug ? (
+                            <a href={`/clubs/${encodeURIComponent(w.uitSlug)}`} class="club-team-link">
+                              {w.uit}
+                            </a>
+                          ) : (
+                            <strong>{w.uit}</strong>
+                          )}
+                        </td>
+                        <td style="text-align: right;">
+                          {w.gespeeld ? (
+                            <span class="uitslag-pill is-gespeeld">{w.uitslag}</span>
+                          ) : (
+                            <span class="uitslag-pill is-open">Nog te spelen</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -1493,6 +1553,18 @@ const volgendeKorteDatum =
         const maand = String(d.getUTCMonth() + 1).padStart(2, "0");
         const jaarKort = String(d.getUTCFullYear()).slice(-2);
         return `${dag}/${maand}/${jaarKort}`;
+      }
+
+      function parseAftrapUurClient(raw) {
+        const s = String(raw ?? "").trim();
+        if (!s) return null;
+        const match = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+        if (!match) return null;
+        const hh = match[1].padStart(2, "0");
+        const mm = match[2];
+        const ss = (match[3] || "00").padStart(2, "0");
+        if (hh === "00" && mm === "00" && ss === "00") return null;
+        return `${hh}:${mm}`;
       }
 
       function getKaartStatusHtmlClient(geel, laatsteGeel, gespeeldeMatchTijden) {
@@ -1785,6 +1857,7 @@ const volgendeKorteDatum =
               return {
                 datum: String(w.datum || ""),
                 korteDatum: formatKorteDatumClient(w.datum || ""),
+                aftrap_uur: parseAftrapUurClient(w.aftrap_uur),
                 datumMs: parseDatumMsClient(w.datum || ""),
                 speeldag: parseSpeeldagNumClient(w.speeldag),
                 locatieType,
@@ -1806,6 +1879,9 @@ const volgendeKorteDatum =
               const dA = a.datumMs ?? Number.MAX_SAFE_INTEGER;
               const dB = b.datumMs ?? Number.MAX_SAFE_INTEGER;
               if (dA !== dB) return dA - dB;
+              const uurA = a.aftrap_uur ?? "99:99";
+              const uurB = b.aftrap_uur ?? "99:99";
+              if (uurA !== uurB) return uurA.localeCompare(uurB);
               return (a.speeldag || 999) - (b.speeldag || 999);
             });
 
@@ -1832,23 +1908,40 @@ const volgendeKorteDatum =
                       .join("")}</div>`
                   : `<p class="muted-note" style="margin-bottom: 0.75rem;">Nog geen vormreeks beschikbaar.</p>`;
 
+              const vorigeDatumLabel =
+                vorige && vorige.korteDatum && vorige.korteDatum !== "—"
+                  ? vorige.korteDatum
+                  : "";
+              const vorigeMetaLabel = [vorigeDatumLabel, vorige?.aftrap_uur || ""]
+                .filter(Boolean)
+                .join(" • ");
               const vorigeHtml = vorige
                 ? `<div class="match-mini">
                     <div>
-                      <span class="match-mini-tag">Vorige wedstrijd</span>
+                      <span class="match-mini-tag">Vorige wedstrijd${vorigeMetaLabel ? ` • ${escapeHtml(vorigeMetaLabel)}` : ""}</span>
                       <div><strong>${escapeHtml(vorige.thuis)}</strong> — <strong>${escapeHtml(vorige.uit)}</strong></div>
                     </div>
                     <span class="uitslag-pill is-gespeeld">${escapeHtml(vorige.uitslag)}</span>
                   </div>`
                 : "";
 
+              const volgendeDatumLabel =
+                volgende && volgende.korteDatum && volgende.korteDatum !== "—"
+                  ? volgende.korteDatum
+                  : volgende?.datum || "";
+              const volgendeMetaLabel = [volgendeDatumLabel, volgende?.aftrap_uur || ""]
+                .filter(Boolean)
+                .join(" • ");
+              const volgendeMetaTitle = [volgende?.datum || "", volgende?.aftrap_uur || ""]
+                .filter(Boolean)
+                .join(" ");
               const volgendeHtml = volgende
                 ? `<div class="match-mini">
                     <div>
                       <span class="match-mini-tag">Volgende wedstrijd</span>
                       <div><strong>${escapeHtml(volgende.thuis)}</strong> — <strong>${escapeHtml(volgende.uit)}</strong></div>
                     </div>
-                    ${volgende.datum ? `<span class="uitslag-pill is-open" title="${escapeHtml(volgende.datum)}">${escapeHtml(volgende.korteDatum)}</span>` : ""}
+                    ${volgendeMetaLabel ? `<span class="uitslag-pill is-open" title="${escapeHtml(volgendeMetaTitle)}">${escapeHtml(volgendeMetaLabel)}</span>` : ""}
                   </div>`
                 : "";
 
@@ -1881,8 +1974,14 @@ const volgendeKorteDatum =
                           w.uitSlug && w.uitSlug !== clubSlug && w.uitSlug !== doelSlug
                             ? `<a href="/clubs/${encodeURIComponent(w.uitSlug)}" class="club-team-link">${escapeHtml(w.uit)}</a>`
                             : `<strong>${escapeHtml(w.uit)}</strong>`;
+                        const metaTitle = [w.datum || "", w.aftrap_uur || ""]
+                          .filter(Boolean)
+                          .join(" ");
                         return `<tr>
-                          <td class="club-datum-neutraal" title="${escapeHtml(w.datum)}">${escapeHtml(w.korteDatum)}</td>
+                          <td class="club-datum-neutraal" title="${escapeHtml(metaTitle)}">
+                            <span>${escapeHtml(w.korteDatum)}</span>
+                            ${w.aftrap_uur ? `<span class="club-match-uur">${escapeHtml(w.aftrap_uur)}</span>` : ""}
+                          </td>
                           <td>
                             <span class="club-loc-tag ${w.locatieType === "Thuis" ? "is-thuis" : "is-uit"}">
                               <span class="loc-full">${w.locatieType}</span>

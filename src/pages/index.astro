@@ -72,6 +72,18 @@ function normaliseerNaam(str: string): string {
     .trim();
 }
 
+function parseAftrapUur(raw: unknown): string {
+  const s = String(raw ?? "").trim();
+  if (!s) return "";
+  const match = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+  if (!match) return "";
+  const hh = match[1].padStart(2, "0");
+  const mm = match[2];
+  const ss = (match[3] || "00").padStart(2, "0");
+  if (hh === "00" && mm === "00" && ss === "00") return "";
+  return `${hh}:${mm}`;
+}
+
 function bouwFavorietePloegenUitSupabase(
   reeksen: ReeksItem[],
   ploegen: PloegItem[],
@@ -85,7 +97,7 @@ function bouwFavorietePloegenUitSupabase(
   const uurPerWedstrijdId = new Map<string, string>();
   for (const w of wedstrijden) {
     const rawObj = w as unknown as Record<string, unknown>;
-    const uurVal = String(rawObj.uur ?? rawObj.tijd ?? "").trim();
+    const uurVal = parseAftrapUur(rawObj.aftrap_uur ?? rawObj.uur ?? rawObj.tijd);
     if (w.id && uurVal) uurPerWedstrijdId.set(w.id, uurVal);
   }
 
@@ -97,13 +109,14 @@ function bouwFavorietePloegenUitSupabase(
     const verrijkt = verrijkWedstrijdenVoorReeks(reeks.id, ploegen, wedstrijden).map(
       (w, idx) => {
         const datumObj = parseWedstrijdDatum(w.datum ?? "");
+        const wRaw = w as unknown as Record<string, unknown>;
         return {
           ...w,
           thuisNorm: normaliseerNaam(w.thuisNaam),
           uitNorm: normaliseerNaam(w.uitNaam),
           datumMs: datumObj ? datumObj.getTime() : null,
           speeldag: w.speeldagNummer ?? idx + 1,
-          uur: uurPerWedstrijdId.get(w.id) ?? "",
+          uur: uurPerWedstrijdId.get(w.id) ?? parseAftrapUur(wRaw.aftrap_uur),
           idx,
         };
       }
@@ -125,6 +138,9 @@ function bouwFavorietePloegenUitSupabase(
           if (a.datumMs !== null && b.datumMs !== null && b.datumMs !== a.datumMs) {
             return b.datumMs - a.datumMs;
           }
+          const uurA = a.uur || "00:00";
+          const uurB = b.uur || "00:00";
+          if (uurB !== uurA) return uurB.localeCompare(uurA);
           if (b.speeldag !== a.speeldag) return b.speeldag - a.speeldag;
           return b.idx - a.idx;
         });
@@ -138,6 +154,9 @@ function bouwFavorietePloegenUitSupabase(
           if (a.datumMs !== null && b.datumMs !== null && a.datumMs !== b.datumMs) {
             return a.datumMs - b.datumMs;
           }
+          const uurA = a.uur || "99:99";
+          const uurB = b.uur || "99:99";
+          if (uurA !== uurB) return uurA.localeCompare(uurB);
           if (a.speeldag !== b.speeldag) return a.speeldag - b.speeldag;
           return a.idx - b.idx;
         });
@@ -698,6 +717,18 @@ const wedstrijdenSheetUrl = "";
           .trim();
       }
 
+      function parseAftrapUurClient(raw) {
+        const s = String(raw ?? "").trim();
+        if (!s) return "";
+        const match = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+        if (!match) return "";
+        const hh = match[1].padStart(2, "0");
+        const mm = match[2];
+        const ss = (match[3] || "00").padStart(2, "0");
+        if (hh === "00" && mm === "00" && ss === "00") return "";
+        return `${hh}:${mm}`;
+      }
+
       function maakDirecteClubUrl(naam) {
         const clean = normalizeZoekTekst(naam);
         if (!clean) return "";
@@ -890,7 +921,7 @@ const wedstrijdenSheetUrl = "";
                 id: w.id,
                 speeldagNummer: parseLiveSpeeldagNummer(w.speeldag),
                 datum: w.datum ?? "",
-                uur: String(w.uur ?? w.tijd ?? "").trim(),
+                uur: parseAftrapUurClient(w.aftrap_uur ?? w.uur ?? w.tijd),
                 thuisPloegId: thuisId,
                 uitPloegId: uitId,
                 thuisNaam,
@@ -910,6 +941,9 @@ const wedstrijdenSheetUrl = "";
               const datA = a.datum ?? "";
               const datB = b.datum ?? "";
               if (datA !== datB) return datA.localeCompare(datB);
+              const uurA = a.uur || "99:99";
+              const uurB = b.uur || "99:99";
+              if (uurA !== uurB) return uurA.localeCompare(uurB);
               return a.thuisNaam.localeCompare(b.thuisNaam, "nl");
             })
             .map((w, idx) => ({
@@ -1026,6 +1060,9 @@ const wedstrijdenSheetUrl = "";
                 if (a.datumMs !== null && b.datumMs !== null && b.datumMs !== a.datumMs) {
                   return b.datumMs - a.datumMs;
                 }
+                const uurA = a.uur || "00:00";
+                const uurB = b.uur || "00:00";
+                if (uurB !== uurA) return uurB.localeCompare(uurA);
                 if (b.speeldag !== a.speeldag) return b.speeldag - a.speeldag;
                 return b.idx - a.idx;
               });
@@ -1039,6 +1076,9 @@ const wedstrijdenSheetUrl = "";
                 if (a.datumMs !== null && b.datumMs !== null && a.datumMs !== b.datumMs) {
                   return a.datumMs - b.datumMs;
                 }
+                const uurA = a.uur || "99:99";
+                const uurB = b.uur || "99:99";
+                if (uurA !== uurB) return uurA.localeCompare(uurB);
                 if (a.speeldag !== b.speeldag) return a.speeldag - b.speeldag;
                 return a.idx - b.idx;
               });
