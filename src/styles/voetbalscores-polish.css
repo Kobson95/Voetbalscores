@@ -1,6 +1,5 @@
 /* =========================================================================
    VOETBALSCORES ANTWERPEN — HIGH-END POLISH & MOBIELE FIXES
-   Gebaseerd op voetbalscores_antwerpen_realistische_design_preview.html
    ========================================================================= */
 
 :root {
@@ -20,6 +19,28 @@
   --vs-red-bg: rgba(239, 68, 68, 0.15);
   --vs-red-border: rgba(239, 68, 68, 0.35);
   --vs-red-text: #fca5a5;
+}
+
+/* =========================================================================
+   REEKSEN: TERUG MOOI ONDER ELKAAR OP VOLLE BREEDTE (OOK >= 1100px)
+   ========================================================================= */
+html body .reeksen-dashboard-grid {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 1.25rem !important;
+  width: 100% !important;
+  margin-bottom: 1.25rem !important;
+}
+
+html body .reeksen-dashboard-grid > * {
+  width: 100% !important;
+  min-width: 0 !important;
+  margin-bottom: 0 !important;
+}
+
+html body .reeksen-dashboard-grid > .sd-card {
+  position: static !important;
+  top: auto !important;
 }
 
 /* 1. Basis canvas, diepte & vaste onderste marge tegen WhatsApp-overlap */
@@ -74,7 +95,6 @@ main {
 }
 
 @media (max-width: 640px) {
-  /* Op 390px alleen tijd tonen (bijv. 19:01) zodat de bovenste rij rustig blijft */
   .refresh-status-text {
     display: none;
   }
@@ -93,7 +113,7 @@ main {
     font-size: 13px;
   }
 
-  /* Rij 1: Home | Alle reeksen | Reeksen ▾  —  Rij 2: #reeks-select over volle breedte */
+  /* Rij 1: Home | Alle reeksen | Reeksen ▾ — Rij 2: #reeks-select over volle breedte */
   .nav-group {
     display: flex;
     flex-wrap: wrap;
@@ -125,13 +145,13 @@ main {
     flex: 1 1 100%;
     width: 100%;
     max-width: 100%;
-    height: 34px;
+    height: 38px;
     padding: 0 11px;
     border-radius: 9px;
     background: rgba(15, 23, 42, 0.9);
     border: 1px solid var(--vs-border-strong);
     color: #f8fafc;
-    font-size: 12px;
+    font-size: 16px; /* Voorkomt automatisch inzoomen op iOS */
     font-weight: 600;
   }
 }
@@ -155,7 +175,7 @@ main {
   border-bottom-color: var(--vs-border);
 }
 
-.sd-score-pill.is-played {
+html body .sd-score-pill.is-played {
   background: rgba(34, 197, 94, 0.13);
   border: 1px solid rgba(34, 197, 94, 0.32);
   color: #4ade80;
@@ -163,7 +183,7 @@ main {
   font-weight: 800;
 }
 
-.sd-score-pill.is-pending {
+html body .sd-score-pill.is-pending {
   background: rgba(148, 163, 184, 0.08);
   border: 1px solid var(--vs-border);
   color: #e2e8f0;
@@ -171,103 +191,220 @@ main {
   font-weight: 700;
 }
 
-/* Speeldag-controls & clubnamen zonder "..." op mobiel */
+/* =========================================================================
+   WEDSTRIJDEN & SPEELDAGEN — STRAKKE MOBIELE WEERGAVE (<= 640px)
+   Wint altijd van <style is:global slot="head"> in reeksen.astro
+   ========================================================================= */
 @media (max-width: 640px) {
-  .sd-card {
-    padding: 0;
-    overflow: hidden;
+  html body .sd-card {
+    padding: 0 !important;
+    border-radius: 14px !important;
+    overflow: visible !important;
   }
 
-  .sd-head {
-    padding: 13px 14px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    flex-wrap: wrap;
+  html body .sd-head {
+    padding: 13px 14px 10px !important;
+    margin-bottom: 0 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
   }
 
-  .sd-strip {
-    padding: 9px 14px;
-    margin-bottom: 0;
-    border-bottom: 1px solid rgba(148, 163, 184, 0.08);
-    display: flex;
-    gap: 4px;
-    overflow-x: auto;
-    scrollbar-width: none;
+  html body .sd-title-wrap {
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    min-width: 0 !important;
   }
 
-  .sd-strip::-webkit-scrollbar {
+  html body .sd-head-right {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 8px 10px !important;
+    width: 100% !important;
+  }
+
+  html body .sd-meta {
+    font-size: 12px !important;
+    color: #94a3b8 !important;
+    padding: 4px 10px !important;
+    white-space: nowrap !important;
+    max-width: 100% !important;
+  }
+
+  html body .sd-nav-controls {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    flex-shrink: 0 !important;
+    margin-left: auto !important;
+  }
+
+  /* Speeldag-strip: zachte fade aan BEIDE kanten + vlot scrollen */
+  html body .sd-strip {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    gap: 6px !important;
+    padding: 10px 14px !important;
+    margin-bottom: 0 !important;
+    border-top: 1px solid rgba(148, 163, 184, 0.08) !important;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.1) !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    scrollbar-width: none !important;
+    scroll-padding-inline: 16px !important;
+    -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 20px), transparent 100%) !important;
+    mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 20px), transparent 100%) !important;
+  }
+
+  html body .sd-strip::-webkit-scrollbar {
     display: none;
   }
 
-  /* 2-regelige wedstrijdrij: thuis + uit links volledig leesbaar, datum/uur rechts */
-  .sd-match-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+  html body .sd-strip button,
+  html body .sd-strip .sd-num-btn {
+    flex: 0 0 auto !important;
+    min-width: 34px !important;
+    height: 34px !important;
+    padding: 0 8px !important;
+    border-radius: 8px !important;
+    font-size: 12px !important;
+    font-weight: 700 !important;
+    font-variant-numeric: tabular-nums !important;
+  }
+
+  /* Voorkom dubbele linker-/rechtermarge binnen WedstrijdenOverzicht (.wo-day-card) */
+  html body .wo-day-card {
+    padding: 0 !important;
+    border-radius: 14px !important;
+    overflow: visible !important;
+  }
+
+  html body .wo-day-head {
+    padding: 12px 14px 10px !important;
+    margin-bottom: 0 !important;
+  }
+
+  html body .wo-toolbar {
+    padding: 10px 14px !important;
+    margin-bottom: 0 !important;
+  }
+
+  html body .wo-shell {
+    padding: 10px !important;
+    gap: 0.9rem !important;
+  }
+
+  /* Wedstrijdrij: beide ploegen links + VASTE 78px rechterkolom */
+  html body .sd-match-row {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) 78px !important;
     grid-template-areas:
       "home center"
-      "away center";
-    align-items: center;
-    column-gap: 12px;
-    row-gap: 3px;
-    padding: 10px 14px;
-    border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+      "away center" !important;
+    align-items: center !important;
+    column-gap: 12px !important;
+    row-gap: 5px !important;
+    padding: 12px 14px !important;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.08) !important;
+    font-size: 13.5px !important;
   }
 
-  .sd-match-row:last-child {
-    border-bottom: none;
+  html body .sd-match-row:last-child {
+    border-bottom: none !important;
   }
 
-  .sd-team-home,
-  .sd-team-away {
-    text-align: left;
-    white-space: normal;
-    overflow: visible;
-    text-overflow: clip;
-    font-size: 13px;
-    line-height: 1.25;
+  html body .sd-team-home,
+  html body .sd-team-away {
+    text-align: left !important;
+    white-space: normal !important;
+    overflow: visible !important;
+    overflow-wrap: break-word !important;
+    text-overflow: clip !important;
+    font-size: 13.5px !important;
+    line-height: 1.28 !important;
+    min-width: 0 !important;
   }
 
-  .sd-team-home {
-    grid-area: home;
-    color: #f1f5f9;
-    font-weight: 600;
+  html body .sd-team-home {
+    grid-area: home !important;
+    align-self: end !important;
+    color: #f8fafc !important;
+    font-weight: 650 !important;
   }
 
-  .sd-team-away {
-    grid-area: away;
-    color: #cbd5e1;
-    font-weight: 500;
+  html body .sd-team-away {
+    grid-area: away !important;
+    align-self: start !important;
+    color: #cbd5e1 !important;
+    font-weight: 500 !important;
   }
 
-  .sd-team-home.sd-winner,
-  .sd-team-away.sd-winner {
-    color: #ffffff;
-    font-weight: 700;
+  html body .sd-team-home .sd-club-link,
+  html body .sd-team-home .sd-club-naam {
+    color: #f8fafc !important;
+    font-weight: 650 !important;
   }
 
-  .sd-center-box {
-    grid-area: center;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    justify-content: center;
-    gap: 3px;
-    flex-shrink: 0;
+  html body .sd-team-away .sd-club-link,
+  html body .sd-team-away .sd-club-naam {
+    color: #cbd5e1 !important;
+    font-weight: 500 !important;
   }
 
-  .sd-match-date {
-    font-size: 10px;
-    color: #94a3b8;
+  html body .sd-team-home .sd-winner,
+  html body .sd-team-away .sd-winner,
+  html body .sd-team-home.sd-winner,
+  html body .sd-team-away.sd-winner {
+    color: #4ade80 !important;
+    font-weight: 750 !important;
   }
 
-  .sd-score-pill {
-    min-width: 56px;
-    text-align: center;
-    padding: 5px 10px;
-    font-size: 12px;
-    white-space: nowrap;
+  /* Rechterkolom: datum GECENTREERD boven vaste pill-breedte + scheidingslijn */
+  html body .sd-center-box {
+    grid-area: center !important;
+    box-sizing: border-box !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 4px !important;
+    width: 78px !important;
+    padding-left: 10px !important;
+    border-left: 1px solid rgba(148, 163, 184, 0.1) !important;
+  }
+
+  html body .sd-match-date {
+    font-size: 10.5px !important;
+    font-weight: 600 !important;
+    line-height: 1.1 !important;
+    color: #94a3b8 !important;
+    text-align: center !important;
+    white-space: nowrap !important;
+  }
+
+  html body .sd-score-pill {
+    box-sizing: border-box !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    padding: 5px 6px !important;
+    font-size: 12.5px !important;
+    line-height: 1.15 !important;
+    text-align: center !important;
+    white-space: nowrap !important;
+  }
+
+  html body .sd-score-pill.is-pending {
+    white-space: normal !important;
+    font-size: 11px !important;
+    line-height: 1.1 !important;
   }
 }
 
@@ -298,7 +435,6 @@ main {
   text-overflow: ellipsis;
 }
 
-/* Vaste 3-koloms uitlijning voor Goals | Geel | Rood — ook als er één ontbreekt */
 .speler-ploegmaats .ploegmaat-cijfers {
   display: grid;
   grid-template-columns: repeat(3, 44px);
@@ -477,7 +613,6 @@ main {
     margin-top: 3px;
   }
 
-  /* Totaalrij wanneer er meerdere seizoenen zijn */
   .speler-historiek .historiek-table tfoot tr {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
