@@ -15,14 +15,22 @@ on:
       allow_decrease:
         description: "Lagere RBFA-aantallen overnemen? (true/false)"
         required: false
-        default: "false"
+        default: "true"
       insert_new_players:
         description: "Nieuwe RBFA-spelers automatisch aanmaken? (true/false)"
+        required: false
+        default: "true"
+      reset_missing_in_rbfa:
+        description: "DB-spelers zonder RBFA-kaart op 0 zetten? (true/false)"
         required: false
         default: "false"
 
 permissions:
   contents: read
+
+concurrency:
+  group: rbfa-kaarten-sync
+  cancel-in-progress: false
 
 jobs:
   sync-kaarten:
@@ -42,6 +50,7 @@ jobs:
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
           SYNC_MODE: ${{ github.event.inputs.sync_mode || 'write' }}
-          ALLOW_DECREASE: ${{ github.event.inputs.allow_decrease || 'false' }}
-          INSERT_NEW_PLAYERS: ${{ github.event.inputs.insert_new_players || 'false' }}
+          ALLOW_DECREASE: ${{ github.event.inputs.allow_decrease || 'true' }}
+          INSERT_NEW_PLAYERS: ${{ github.event.inputs.insert_new_players || 'true' }}
+          RESET_MISSING_IN_RBFA: ${{ github.event.inputs.reset_missing_in_rbfa || 'false' }}
         run: node src/scripts/rbfa-kaarten-sync.mjs

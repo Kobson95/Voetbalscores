@@ -2,13 +2,16 @@
 // Automatische RBFA-synchronisatie van gele, tweede gele en rode kaarten (+ laatste_gele_kaart)
 // voor alle 165 clubs / 201 ploegen in de 13 Antwerpse provinciale reeksen.
 //
-// Veiligheidsregels:
+// Regels:
 // - Filtert strikt op category === 'Eerste Elftal' en organization === 'KBVB'.
-// - Koppelt altijd op exact ploeg_id (A/B/C nooit weggestript!).
 // - Groepeert op unieke rbfa_club_id (161 verzoeken i.p.v. 165).
+// - Telt A- en B-kaarten van dezelfde speler binnen een club bij elkaar op en
+//   toont dat gecombineerde totaal bij elke doelploeg (A en/of B) in de 13 reeksen.
 // - Telt yellowred als rood + 1 (geel = yellow, rood = red + yellowred).
-// - Raakt 'goals', namen, slugs en ontbrekende spelers (0-reset) NOOIT aan.
-// - Dubbele DB-rijen binnen dezelfde ploeg worden overgeslagen i.p.v. overschreven.
+// - Koppelt veilige naamvariaties (tweede voornaam / 1 typfout in familienaam)
+//   aan bestaande rijen i.p.v. dubbele spelers aan te maken.
+// - Raakt 'goals', namen en slugs van bestaande spelers NOOIT aan.
+// - Dubbele DB-rijen binnen dezelfde ploeg worden veilig overgeslagen.
 
 const SUPABASE_URL = (process.env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
 const READ_KEY = (
@@ -20,9 +23,11 @@ const WRITE_KEY = (process.env.SUPABASE_SECRET_KEY || "").trim();
 
 const REQUESTED_MODE = (process.env.SYNC_MODE || "dry-run").trim().toLowerCase();
 const ALLOW_DECREASE =
-  (process.env.ALLOW_DECREASE || "false").trim().toLowerCase() === "true";
+  (process.env.ALLOW_DECREASE || "true").trim().toLowerCase() === "true";
 const INSERT_NEW_PLAYERS =
-  (process.env.INSERT_NEW_PLAYERS || "false").trim().toLowerCase() === "true";
+  (process.env.INSERT_NEW_PLAYERS || "true").trim().toLowerCase() === "true";
+const RESET_MISSING_IN_RBFA =
+  (process.env.RESET_MISSING_IN_RBFA || "false").trim().toLowerCase() === "true";
 
 const DO_WRITE = REQUESTED_MODE === "write" && Boolean(WRITE_KEY);
 const API_KEY_FOR_READ = WRITE_KEY || READ_KEY;
@@ -72,6 +77,61 @@ function normaliseerWoorden(tekst) {
 
 function maakNaamSleutel(tekst) {
   return normaliseerWoorden(tekst).sort().join(" ");
+}
+
+function levenshtein(a, b) {
+  const m = a.length;
+  const n = b.length;
+  if (m === 0) return n;
+  if (n === 0) return m;
+  let prev = Array.from({ length: n + 1 }, (_, i) => i);
+  let curr = new Array(n + 1);
+  for (let i = 1; i <= m; i++) {
+    curr[0] = i;
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+    }
+    [prev, curr] = [curr, prev];
+  }
+  return prev[n];
+}
+
+function isZekerNaamVariatie(dbNaamTekst, rbfaNaamTekst) {
+  const dbW = normaliseerWoorden(dbNaamTekst);
+  const rbfaW = normaliseerWoorden(rbfaNaamTekst);
+  if (dbW.length < 2 || rbfaW.length < 2) return false;
+
+  // Regel 1: alle woorden van de kortste naam zitten in de langste naam
+  // (bv. "Morel Lucas" ⊂ "Morel Altamiarano Lucas Adrian")
+  const [kort, lang] = dbW.length <= rbfaW.length ? [dbW, rbfaW] : [rbfaW, dbW];
+  const langSet = new Set(lang);
+  if (kort.every((w) => langSet.has(w))) {
+    return true;
+  }
+
+  // Regel 2: exact 1 typfoutje in een lang woord (≥6 tekens, zelfde beginletter)
+  // terwijl minstens 1 ander woord exact overeenkomt (bv. "Hofman" ↔ "Hofmans")
+  const rbfaSet = new Set(rbfaW);
+  const dbSet = new Set(dbW);
+  const exactOvereen = dbW.filter((w) => rbfaSet.has(w));
+  if (exactOvereen.length >= 1) {
+    const dbRest = dbW.filter((w) => !rbfaSet.has(w));
+    const rbfaRest = rbfaW.filter((w) => !dbSet.has(w));
+    if (dbRest.length === 1 && rbfaRest.length === 1) {
+      const a = dbRest[0];
+      const b = rbfaRest[0];
+      if (
+        a[0] === b[0] &&
+        Math.min(a.length, b.length) >= 6 &&
+        levenshtein(a, b) === 1
+      ) {
+        return true;
+      }
+    }
+  }
+
+  return false;
 }
 
 function normaliseerSlug(tekst) {
@@ -300,9 +360,9 @@ async function haalRbfaKaartenOp(clubId) {
 }
 
 async function main() {
-  console.log("=== RBFA KAARTEN SYNC (ALLE 13 REEKSEN / 201 PLOEGEN) ===");
+  console.log("=== RBFA KAARTEN SYNC (A+B OPGETELD — 13 REEKSEN / 201 PLOEGEN) ===");
   console.log(
-    `Gevraagde modus: ${REQUESTED_MODE} | ALLOW_DECREASE: ${ALLOW_DECREASE} | INSERT_NEW_PLAYERS: ${INSERT_NEW_PLAYERS}`
+    `Gevraagde modus: ${REQUESTED_MODE} | ALLOW_DECREASE: ${ALLOW_DECREASE} | INSERT_NEW_PLAYERS: ${INSERT_NEW_PLAYERS} | RESET_MISSING_IN_RBFA: ${RESET_MISSING_IN_RBFA}`
   );
 
   if (REQUESTED_MODE === "write" && !WRITE_KEY) {
@@ -332,9 +392,8 @@ async function main() {
 
   const reeksById = new Map(reeksen.map((r) => [r.id, r]));
   const clubById = new Map(clubs.map((c) => [c.id, c]));
+  const ploegById = new Map(ploegen.map((p) => [p.id, p]));
 
-  // Groepeer ploegen op unieke rbfa_club_id (zodat gedeelde stamnummers zoals
-  // Antonia 1215, Duffel 9108, Mariaburg 1919 en Aartselaar 2403 maar 1× opgehaald worden)
   const ploegenByRbfaClubId = new Map();
   for (const p of ploegen) {
     const club = clubById.get(p.club_id);
@@ -350,16 +409,43 @@ async function main() {
     spelers.map((s) => String(s.slug || "").trim().toLowerCase()).filter(Boolean)
   );
 
-  const dbSpelersByPloeg = new Map();
+  const dbSpelersByPloeg = new Map(); // ploegId -> Map<naamSleutel, speler[]>
+  const dbSpelersByRbfaClub = new Map(); // rbfaClubId -> Map<naamSleutel, speler[]>
+  const dbLijstByPloeg = new Map(); // ploegId -> speler[]
+  const dbMetKaartCountByRbfaClub = new Map(); // rbfaClubId -> number
+
   for (const s of spelers) {
     if (!s.ploeg_id) continue;
     const sleutel = maakNaamSleutel(`${s.voornaam || ""} ${s.achternaam || ""}`);
+
     if (!dbSpelersByPloeg.has(s.ploeg_id)) {
       dbSpelersByPloeg.set(s.ploeg_id, new Map());
     }
-    const map = dbSpelersByPloeg.get(s.ploeg_id);
-    if (!map.has(sleutel)) map.set(sleutel, []);
-    map.get(sleutel).push(s);
+    const pMap = dbSpelersByPloeg.get(s.ploeg_id);
+    if (!pMap.has(sleutel)) pMap.set(sleutel, []);
+    pMap.get(sleutel).push(s);
+
+    if (!dbLijstByPloeg.has(s.ploeg_id)) dbLijstByPloeg.set(s.ploeg_id, []);
+    dbLijstByPloeg.get(s.ploeg_id).push(s);
+
+    const p = ploegById.get(s.ploeg_id);
+    const club = clubById.get(p?.club_id);
+    const rbfaClubId = String(club?.rbfa_club_id || "").trim();
+    if (rbfaClubId) {
+      if (!dbSpelersByRbfaClub.has(rbfaClubId)) {
+        dbSpelersByRbfaClub.set(rbfaClubId, new Map());
+      }
+      const cMap = dbSpelersByRbfaClub.get(rbfaClubId);
+      if (!cMap.has(sleutel)) cMap.set(sleutel, []);
+      cMap.get(sleutel).push(s);
+
+      if (Number(s.geel || 0) > 0 || Number(s.rood || 0) > 0) {
+        dbMetKaartCountByRbfaClub.set(
+          rbfaClubId,
+          (dbMetKaartCountByRbfaClub.get(rbfaClubId) || 0) + 1
+        );
+      }
+    }
   }
 
   const rbfaClubIds = [...ploegenByRbfaClubId.keys()];
@@ -370,7 +456,13 @@ async function main() {
   });
 
   const apiFouten = [];
-  const rbfaAgg = new Map();
+  const clubErrorSet = new Set();
+  const verdachtLegeClubs = [];
+  const verdachtLeegSet = new Set();
+
+  // Aggregeer per club + speler (A en B samen!)
+  // key: `${rbfaClubId}||${naamSleutel}`
+  const clubAgg = new Map();
 
   for (let i = 0; i < rbfaClubIds.length; i++) {
     const rbfaClubId = rbfaClubIds[i];
@@ -379,28 +471,33 @@ async function main() {
     const { cards, error } = await haalRbfaKaartenOp(rbfaClubId);
     if (error) {
       apiFouten.push({ rbfaClubId, ploegen: clubPloegen.map((p) => p.naam), error });
+      clubErrorSet.add(rbfaClubId);
       await sleep(300);
+      continue;
+    }
+
+    const dbKaartAantal = dbMetKaartCountByRbfaClub.get(rbfaClubId) || 0;
+    if (cards.length === 0 && dbKaartAantal >= 3) {
+      verdachtLegeClubs.push(
+        `${rbfaClubId} (${clubPloegen.map((p) => p.naam).join(", ")}) — 0 RBFA-kaarten vs ${dbKaartAantal} DB-spelers met kaart`
+      );
+      verdachtLeegSet.add(rbfaClubId);
+      await sleep(220);
       continue;
     }
 
     for (const c of cards) {
       if (!isGeldigeCompetitieKaart(c)) continue;
 
-      const { ploeg } = vindDoelPloeg(clubPloegen, c.teamComplement);
-      if (!ploeg) continue;
-
       const fn = String(c.firstname || "").trim();
       const ln = String(c.lastname || "").trim();
       const naamSleutel = maakNaamSleutel(`${fn} ${ln}`);
       if (!naamSleutel) continue;
 
-      const key = `${ploeg.id}||${naamSleutel}`;
-      if (!rbfaAgg.has(key)) {
-        rbfaAgg.set(key, {
-          ploegId: ploeg.id,
-          ploegNaam: ploeg.naam,
-          clubId: ploeg.club_id,
-          reeksNaam: reeksById.get(ploeg.reeks_id)?.naam || "",
+      const key = `${rbfaClubId}||${naamSleutel}`;
+      if (!clubAgg.has(key)) {
+        clubAgg.set(key, {
+          rbfaClubId,
           naamSleutel,
           firstname: fn,
           lastname: ln,
@@ -409,10 +506,20 @@ async function main() {
           red: 0,
           laatsteGeleMs: 0,
           laatsteGeleTekst: "",
+          doelPloegIds: new Set(),
+          teamComplementen: new Set(),
         });
       }
 
-      const acc = rbfaAgg.get(key);
+      const acc = clubAgg.get(key);
+      const compLabel = String(c.teamComplement ?? "").trim().toUpperCase() || "ENIG";
+      acc.teamComplementen.add(compLabel);
+
+      const { ploeg } = vindDoelPloeg(clubPloegen, c.teamComplement);
+      if (ploeg) {
+        acc.doelPloegIds.add(ploeg.id);
+      }
+
       const ct = String(c.cardType || "").trim().toLowerCase();
       const ms = Number(c.dateCard || 0);
 
@@ -438,154 +545,262 @@ async function main() {
     }
   }
 
-  // Vergelijk met public.spelers
-  const updates = []; // { id, label, payload }
-  const inserts = []; // { label, payload }
+  // Voeg voor elke speler ook eventuele bestaande DB-ploegen binnen dezelfde club toe
+  // (bv. speler stond al in B-ploeg met goals/kaarten en pakte nu geel bij A-ploeg).
+  const exactMatchedDbIds = new Set();
+  for (const acc of clubAgg.values()) {
+    const exactInClub =
+      dbSpelersByRbfaClub.get(acc.rbfaClubId)?.get(acc.naamSleutel) || [];
+    for (const h of exactInClub) {
+      if (h.ploeg_id) {
+        acc.doelPloegIds.add(h.ploeg_id);
+        exactMatchedDbIds.add(h.id);
+      }
+    }
+  }
+
+  const updates = [];
+  const inserts = [];
   const overgeslagenLager = [];
   const dubbeleDbRijen = [];
-  const nietInDb = [];
+  const nieuwToeTeVoegen = [];
+  const naamVariaties = [];
+  const abOpgeteld = [];
   const gewijzigdeVoorbeelden = [];
+  const gematchteDbIds = new Set();
 
-  for (const acc of rbfaAgg.values()) {
+  for (const acc of clubAgg.values()) {
+    if (acc.doelPloegIds.size === 0) {
+      // Speler pakte enkel kaarten bij een A-/ander elftal dat niet in onze 13 reeksen zit
+      // én staat niet in public.spelers in één van onze 13 reeksen.
+      continue;
+    }
+
     const rbfaGeel = acc.yellow;
     const rbfaRood = acc.red + acc.yellowred;
     const rbfaLaatste = acc.laatsteGeleTekst || null;
-    const ploegMap = dbSpelersByPloeg.get(acc.ploegId) || new Map();
-    const hits = ploegMap.get(acc.naamSleutel) || [];
+    const doelPloegen = [...acc.doelPloegIds]
+      .map((id) => ploegById.get(id))
+      .filter(Boolean);
 
-    if (hits.length > 1) {
-      dubbeleDbRijen.push(
-        `[${acc.ploegNaam}] ${acc.lastname} ${acc.firstname} (${hits.length} rijen in DB, overgeslagen)`
+    if (acc.teamComplementen.size > 1) {
+      abOpgeteld.push(
+        `[${[...acc.teamComplementen].sort().join("+")}] ${acc.lastname} ${acc.firstname} (${doelPloegen.map((p) => p.naam).join(" & ")}): geel=${rbfaGeel}, rood=${rbfaRood}, laatste=${rbfaLaatste || "-"}`
       );
-      continue;
     }
 
-    if (hits.length === 0) {
-      nietInDb.push(
-        `[${acc.ploegNaam}] ${acc.lastname} ${acc.firstname} (geel=${rbfaGeel}, rood=${rbfaRood}, laatste=${rbfaLaatste || "-"})`
-      );
-      if (INSERT_NEW_PLAYERS) {
-        const basisSlug = normaliseerSlug(
-          `${acc.lastname} ${acc.firstname} ${acc.ploegNaam}`
+    for (const ploeg of doelPloegen) {
+      const ploegMap = dbSpelersByPloeg.get(ploeg.id) || new Map();
+      let hits = ploegMap.get(acc.naamSleutel) || [];
+
+      // Veilige naamvariatie-check binnen dezelfde ploeg (bv. Morel / Hofman(s))
+      if (hits.length === 0) {
+        const kandidaten = (dbLijstByPloeg.get(ploeg.id) || []).filter(
+          (s) =>
+            !exactMatchedDbIds.has(s.id) &&
+            !gematchteDbIds.has(s.id) &&
+            isZekerNaamVariatie(
+              `${s.voornaam || ""} ${s.achternaam || ""}`,
+              `${acc.lastname} ${acc.firstname}`
+            )
         );
-        let uniekeSlug = basisSlug;
-        let teller = 2;
-        while (bestaandeSlugs.has(uniekeSlug)) {
-          uniekeSlug = `${basisSlug}-${teller}`;
-          teller++;
+        if (kandidaten.length === 1) {
+          hits = [kandidaten[0]];
+          naamVariaties.push(
+            `[${ploeg.naam}] DB "${kandidaten[0].voornaam} ${kandidaten[0].achternaam}" ↔ RBFA "${acc.lastname} ${acc.firstname}"`
+          );
         }
-        bestaandeSlugs.add(uniekeSlug);
-
-        inserts.push({
-          label: `[${acc.ploegNaam}] ${acc.lastname} ${acc.firstname}`,
-          payload: {
-            club_id: acc.clubId,
-            ploeg_id: acc.ploegId,
-            reeks_naam: acc.reeksNaam,
-            voornaam: acc.lastname, // Zelfde volgorde als bestaande rijen in public.spelers
-            achternaam: acc.firstname,
-            slug: uniekeSlug,
-            actief: true,
-            goals: 0,
-            geel: rbfaGeel,
-            rood: rbfaRood,
-            laatste_gele_kaart: rbfaLaatste,
-          },
-        });
       }
-      continue;
-    }
 
-    const db = hits[0];
-    const dbGeel = Number(db.geel || 0);
-    const dbRood = Number(db.rood || 0);
-    const dbLaatste = String(db.laatste_gele_kaart || "").trim();
+      if (hits.length > 1) {
+        for (const h of hits) gematchteDbIds.add(h.id);
+        dubbeleDbRijen.push(
+          `[${ploeg.naam}] ${acc.lastname} ${acc.firstname} (${hits.length} rijen in DB, overgeslagen)`
+        );
+        continue;
+      }
 
-    const payload = {};
-    const changes = [];
+      if (hits.length === 0) {
+        nieuwToeTeVoegen.push(
+          `[${ploeg.naam}] ${acc.lastname} ${acc.firstname} (geel=${rbfaGeel}, rood=${rbfaRood}, laatste=${rbfaLaatste || "-"})`
+        );
+        if (INSERT_NEW_PLAYERS) {
+          const reeksNaam = reeksById.get(ploeg.reeks_id)?.naam || "";
+          const basisSlug = normaliseerSlug(
+            `${acc.lastname} ${acc.firstname} ${ploeg.naam}`
+          );
+          let uniekeSlug = basisSlug;
+          let teller = 2;
+          while (bestaandeSlugs.has(uniekeSlug)) {
+            uniekeSlug = `${basisSlug}-${teller}`;
+            teller++;
+          }
+          bestaandeSlugs.add(uniekeSlug);
 
-    if (rbfaGeel > dbGeel || (ALLOW_DECREASE && rbfaGeel < dbGeel)) {
-      payload.geel = rbfaGeel;
-      changes.push(`geel ${dbGeel}→${rbfaGeel}`);
-    } else if (rbfaGeel < dbGeel && !ALLOW_DECREASE) {
-      overgeslagenLager.push(
-        `[${acc.ploegNaam}] ${db.voornaam} ${db.achternaam}: geel DB=${dbGeel} vs RBFA=${rbfaGeel}`
-      );
-    }
+          inserts.push({
+            label: `[${ploeg.naam}] ${acc.lastname} ${acc.firstname}`,
+            payload: {
+              club_id: ploeg.club_id,
+              ploeg_id: ploeg.id,
+              reeks_naam: reeksNaam,
+              voornaam: acc.lastname, // Zelfde volgorde als bestaande rijen in public.spelers
+              achternaam: acc.firstname,
+              slug: uniekeSlug,
+              actief: true,
+              goals: 0,
+              geel: rbfaGeel,
+              rood: rbfaRood,
+              laatste_gele_kaart: rbfaLaatste,
+            },
+          });
+        }
+        continue;
+      }
 
-    if (rbfaRood > dbRood || (ALLOW_DECREASE && rbfaRood < dbRood)) {
-      payload.rood = rbfaRood;
-      changes.push(`rood ${dbRood}→${rbfaRood}`);
-    } else if (rbfaRood < dbRood && !ALLOW_DECREASE) {
-      overgeslagenLager.push(
-        `[${acc.ploegNaam}] ${db.voornaam} ${db.achternaam}: rood DB=${dbRood} vs RBFA=${rbfaRood}`
-      );
-    }
+      const db = hits[0];
+      gematchteDbIds.add(db.id);
 
-    if (rbfaLaatste) {
-      if (!dbLaatste) {
-        payload.laatste_gele_kaart = rbfaLaatste;
-        changes.push(`laatste ""→${rbfaLaatste}`);
-      } else if (dbLaatste.toLowerCase() !== rbfaLaatste.toLowerCase()) {
-        const dbMs = parseSeizoenDatumMs(dbLaatste);
-        const rbfaMs = parseSeizoenDatumMs(rbfaLaatste);
-        if (ALLOW_DECREASE || rbfaMs >= dbMs) {
+      const dbGeel = Number(db.geel || 0);
+      const dbRood = Number(db.rood || 0);
+      const dbLaatste = String(db.laatste_gele_kaart || "").trim();
+
+      const payload = {};
+      const changes = [];
+
+      if (rbfaGeel > dbGeel || (ALLOW_DECREASE && rbfaGeel < dbGeel)) {
+        payload.geel = rbfaGeel;
+        changes.push(`geel ${dbGeel}→${rbfaGeel}`);
+      } else if (rbfaGeel < dbGeel && !ALLOW_DECREASE) {
+        overgeslagenLager.push(
+          `[${ploeg.naam}] ${db.voornaam} ${db.achternaam}: geel DB=${dbGeel} vs RBFA=${rbfaGeel}`
+        );
+      }
+
+      if (rbfaRood > dbRood || (ALLOW_DECREASE && rbfaRood < dbRood)) {
+        payload.rood = rbfaRood;
+        changes.push(`rood ${dbRood}→${rbfaRood}`);
+      } else if (rbfaRood < dbRood && !ALLOW_DECREASE) {
+        overgeslagenLager.push(
+          `[${ploeg.naam}] ${db.voornaam} ${db.achternaam}: rood DB=${dbRood} vs RBFA=${rbfaRood}`
+        );
+      }
+
+      if (rbfaLaatste) {
+        if (!dbLaatste) {
           payload.laatste_gele_kaart = rbfaLaatste;
-          changes.push(`laatste ${dbLaatste}→${rbfaLaatste}`);
-        } else {
-          overgeslagenLager.push(
-            `[${acc.ploegNaam}] ${db.voornaam} ${db.achternaam}: laatste DB=${dbLaatste} vs RBFA=${rbfaLaatste}`
+          changes.push(`laatste ""→${rbfaLaatste}`);
+        } else if (dbLaatste.toLowerCase() !== rbfaLaatste.toLowerCase()) {
+          const dbMs = parseSeizoenDatumMs(dbLaatste);
+          const rbfaMs = parseSeizoenDatumMs(rbfaLaatste);
+          if (ALLOW_DECREASE || rbfaMs >= dbMs) {
+            payload.laatste_gele_kaart = rbfaLaatste;
+            changes.push(`laatste ${dbLaatste}→${rbfaLaatste}`);
+          } else {
+            overgeslagenLager.push(
+              `[${ploeg.naam}] ${db.voornaam} ${db.achternaam}: laatste DB=${dbLaatste} vs RBFA=${rbfaLaatste}`
+            );
+          }
+        }
+      } else if (dbLaatste && ALLOW_DECREASE && rbfaGeel === 0) {
+        payload.laatste_gele_kaart = null;
+        changes.push(`laatste ${dbLaatste}→leeg`);
+      }
+
+      if (Object.keys(payload).length > 0) {
+        updates.push({
+          id: db.id,
+          label: `[${ploeg.naam}] ${db.voornaam} ${db.achternaam}`,
+          payload,
+        });
+        if (
+          gewijzigdeVoorbeelden.length < 35 &&
+          changes.some((c) => !c.startsWith('laatste ""→'))
+        ) {
+          gewijzigdeVoorbeelden.push(
+            `[${ploeg.naam}] ${db.voornaam} ${db.achternaam}: ${changes.join(", ")}`
           );
         }
       }
     }
+  }
 
-    if (Object.keys(payload).length > 0) {
+  // Check DB-spelers met kaarten in Supabase maar 0 kaarten in RBFA
+  const dbMetKaartZonderRbfa = [];
+  for (const s of spelers) {
+    const dbGeel = Number(s.geel || 0);
+    const dbRood = Number(s.rood || 0);
+    if (dbGeel === 0 && dbRood === 0) continue;
+    if (gematchteDbIds.has(s.id) || exactMatchedDbIds.has(s.id)) continue;
+
+    const p = ploegById.get(s.ploeg_id);
+    const club = clubById.get(p?.club_id);
+    const rbfaClubId = String(club?.rbfa_club_id || "").trim();
+    if (!rbfaClubId || clubErrorSet.has(rbfaClubId) || verdachtLeegSet.has(rbfaClubId)) {
+      continue;
+    }
+
+    const label = `[${p?.naam || "?"}] ${s.voornaam} ${s.achternaam}`;
+    dbMetKaartZonderRbfa.push(
+      `${label}: DB geel=${dbGeel}, rood=${dbRood}, laatste=${s.laatste_gele_kaart || "-"}`
+    );
+
+    if (RESET_MISSING_IN_RBFA) {
       updates.push({
-        id: db.id,
-        label: `[${acc.ploegNaam}] ${db.voornaam} ${db.achternaam}`,
-        payload,
+        id: s.id,
+        label,
+        payload: { geel: 0, rood: 0, laatste_gele_kaart: null },
       });
-      if (gewijzigdeVoorbeelden.length < 30 && changes.some((c) => !c.startsWith('laatste ""→'))) {
-        gewijzigdeVoorbeelden.push(
-          `[${acc.ploegNaam}] ${db.voornaam} ${db.achternaam}: ${changes.join(", ")}`
-        );
-      }
     }
   }
 
   console.log("\n=== SAMENVATTING ===");
   console.log({
     clubsMetFout: apiFouten.length,
-    uniekeRbfaSpelersMetKaart: rbfaAgg.size,
+    verdachtLegeClubs: verdachtLegeClubs.length,
+    abOpgeteldeSpelers: abOpgeteld.length,
+    naamVariatiesGekoppeld: naamVariaties.length,
     teUpdatenSpelers: updates.length,
     teToeTeVoegenSpelers: inserts.length,
     overgeslagenLager: overgeslagenLager.length,
     dubbeleDbRijen: dubbeleDbRijen.length,
-    nietInDb: nietInDb.length,
+    dbMetKaartZonderRbfa: dbMetKaartZonderRbfa.length,
   });
 
   if (apiFouten.length > 0) {
     console.log("\n--- API-fouten (max 15) ---");
     for (const f of apiFouten.slice(0, 15)) console.log(`❌ ${f.rbfaClubId}:`, f.error);
   }
+  if (verdachtLegeClubs.length > 0) {
+    console.log("\n--- Verdacht lege RBFA-responsen (overgeslagen) ---");
+    for (const v of verdachtLegeClubs) console.log(`⚠️ ${v}`);
+  }
+  if (naamVariaties.length > 0) {
+    console.log("\n--- Naamvariaties veilig gekoppeld aan bestaande DB-rij ---");
+    for (const nv of naamVariaties) console.log(`🔀 ${nv}`);
+  }
+  if (abOpgeteld.length > 0) {
+    console.log(`\n--- A+B opgetelde spelers (max 30 van ${abOpgeteld.length}) ---`);
+    for (const ab of abOpgeteld.slice(0, 30)) console.log(`➕ ${ab}`);
+  }
   if (gewijzigdeVoorbeelden.length > 0) {
-    console.log("\n--- Voorbeelden wijzigingen (excl. puur lege datum-aanvulling, max 30) ---");
+    console.log("\n--- Voorbeelden wijzigingen (max 35) ---");
     for (const v of gewijzigdeVoorbeelden) console.log(`🔄 ${v}`);
   }
-  if (overgeslagenLager.length > 0) {
-    console.log(`\n--- [OVERGESLAGEN lager] (ALLOW_DECREASE=false, max 30 van ${overgeslagenLager.length}) ---`);
-    for (const o of overgeslagenLager.slice(0, 30)) console.log(`⏭️ ${o}`);
+  if (nieuwToeTeVoegen.length > 0) {
+    console.log(
+      `\n--- Nieuwe spelers (${INSERT_NEW_PLAYERS ? "worden toegevoegd" : "overgeslagen"}, max 30 van ${nieuwToeTeVoegen.length}) ---`
+    );
+    for (const n of nieuwToeTeVoegen.slice(0, 30)) console.log(`🆕 ${n}`);
   }
   if (dubbeleDbRijen.length > 0) {
     console.log("\n--- Dubbele DB-rijen (veilig overgeslagen) ---");
     for (const d of dubbeleDbRijen) console.log(`⚠️ ${d}`);
   }
-  if (nietInDb.length > 0) {
+  if (dbMetKaartZonderRbfa.length > 0) {
     console.log(
-      `\n--- Spelers in RBFA die nog niet in DB staan (${INSERT_NEW_PLAYERS ? "worden toegevoegd" : "overgeslagen"}, max 25 van ${nietInDb.length}) ---`
+      `\n--- DB-spelers met kaart maar 0 in RBFA (${RESET_MISSING_IN_RBFA ? "op 0 gezet" : "nog ongemoeid"}, max 30 van ${dbMetKaartZonderRbfa.length}) ---`
     );
-    for (const n of nietInDb.slice(0, 25)) console.log(`🆕 ${n}`);
+    for (const d of dbMetKaartZonderRbfa.slice(0, 30)) console.log(`❓ ${d}`);
   }
 
   if (!DO_WRITE) {
@@ -600,7 +815,7 @@ async function main() {
   }
 
   console.log("\n=== SCHRIJVEN NAAR SUPABASE ===");
-  let written = { updated: 0, inserted: 0, fouten: 0 };
+  const written = { updated: 0, inserted: 0, fouten: 0 };
 
   const BATCH = 15;
   for (let i = 0; i < updates.length; i += BATCH) {
