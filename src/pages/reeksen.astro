@@ -432,10 +432,14 @@ const kaartenPerPloegGroepen = Array.from(uniekePloegenKaartenMap.values())
     };
   });
 
-const ploegDvMap = new Map<string, number>();
-for (const stand of standenInReeks) {
-  const s = normaliseerSlug(stand.ploeg);
-  if (s) ploegDvMap.set(s, stand.dv);
+function maakTsInitialen(naam: string): string {
+  const delen = String(naam || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (delen.length === 0) return "?";
+  if (delen.length === 1) return delen[0].slice(0, 2).toUpperCase();
+  return `${delen[0][0]}${delen[delen.length - 1][0]}`.toUpperCase();
 }
 
 const gekozenTopschuttersRauw = [
@@ -471,25 +475,20 @@ const gekozenTopschutters = gekozenTopschuttersRauw.map((rij, idx) => {
   const rang = tsVorigeGoals === goals ? tsVorigeRang : idx + 1;
   tsVorigeGoals = goals;
   tsVorigeRang = rang;
-  const ploegDv = ploegDvMap.get(ploegSlug) ?? 0;
-  const ploegPct =
-    ploegDv > 0 && goals > 0 && goals <= ploegDv
-      ? Math.round((goals / ploegDv) * 100)
-      : null;
 
   return {
     spelerNaam,
+    initialen: maakTsInitialen(spelerNaam),
     ploegNaam,
     ploegSlug,
     goals,
     rang,
-    ploegDv,
-    ploegPct,
   };
 });
 
-const tsMaxGoals = gekozenTopschutters[0]?.goals || 1;
 const tsPodiumItems = gekozenTopschutters.slice(0, 3);
+const tsHeeftPodium = tsPodiumItems.length >= 3;
+const tsOverigeAantal = Math.max(0, gekozenTopschutters.length - 3);
 const tsHeeftMeerDan10 = gekozenTopschutters.length > 10;
 
 const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
@@ -1117,10 +1116,13 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
       width: 2.2rem;
     }
 
-    /* ===== TOPSCHUTTERS (PODIUM, ZOEKVELD, GOAL-BALKJES & MOBIEL) ===== */
+    /* ===== TOPSCHUTTERS — BROADCAST-PODIUM ZONDER DUBBELE TOP 3 ===== */
     .extra-card.ts-card {
       padding: 0;
       overflow: hidden;
+      background: linear-gradient(180deg, rgba(16, 24, 40, 0.92), rgba(9, 14, 26, 0.96));
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      border-radius: 16px;
     }
 
     .ts-head {
@@ -1130,26 +1132,30 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
       gap: 0.75rem;
       flex-wrap: wrap;
       padding: 1rem 1.25rem;
-      background: rgba(22, 32, 53, 0.82);
-      border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+      background: rgba(18, 27, 45, 0.88);
+      border-bottom: 1px solid rgba(148, 163, 184, 0.13);
     }
 
     .ts-title-wrap {
       display: flex;
       align-items: center;
-      gap: 0.55rem;
+      gap: 0.6rem;
       flex-wrap: wrap;
       min-width: 0;
+    }
+
+    .ts-title-wrap h2 {
+      margin: 0;
     }
 
     .ts-count-pill {
       display: inline-flex;
       align-items: center;
-      padding: 0.2rem 0.6rem;
+      padding: 0.22rem 0.68rem;
       border-radius: 999px;
-      background: rgba(148, 163, 184, 0.1);
-      border: 1px solid rgba(148, 163, 184, 0.16);
-      color: var(--text-muted, #94a3b8);
+      background: rgba(34, 197, 94, 0.1);
+      border: 1px solid rgba(74, 222, 128, 0.28);
+      color: #86efac;
       font-size: 0.74rem;
       font-weight: 700;
       font-variant-numeric: tabular-nums;
@@ -1158,17 +1164,28 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
 
     .ts-search-wrap {
       position: relative;
-      flex: 0 1 250px;
-      min-width: 190px;
+      flex: 0 1 255px;
+      min-width: 195px;
+    }
+
+    .ts-search-icon {
+      position: absolute;
+      left: 0.74rem;
+      top: 50%;
+      width: 15px;
+      height: 15px;
+      transform: translateY(-50%);
+      color: #64748b;
+      pointer-events: none;
     }
 
     .ts-search-input {
       width: 100%;
       box-sizing: border-box;
-      padding: 0.48rem 0.82rem;
+      padding: 0.5rem 0.85rem 0.5rem 2.2rem;
       border-radius: 10px;
-      border: 1px solid rgba(148, 163, 184, 0.22);
-      background: rgba(5, 10, 20, 0.65);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      background: rgba(5, 10, 20, 0.68);
       color: var(--text, #f8fafc);
       font-size: 0.84rem;
       font-weight: 500;
@@ -1186,46 +1203,55 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
     }
 
     .ts-podium[hidden],
+    .ts-divider[hidden],
+    .ts-table-wrap[hidden],
     .ts-more-wrap[hidden] {
       display: none !important;
     }
 
+    /* Broadcast-podium (#2 links, #1 verhoogd in het midden, #3 rechts) */
     .ts-podium {
       display: grid;
-      grid-template-columns: 1fr 1.12fr 1fr;
+      grid-template-columns: 1fr 1.14fr 1fr;
       align-items: end;
-      gap: 0.85rem;
-      padding: 1.15rem 1.25rem 0.95rem;
-      border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+      gap: 0.95rem;
+      padding: 1.35rem 1.25rem 1.15rem;
       background: radial-gradient(
-        ellipse at top,
-        rgba(34, 197, 94, 0.08),
-        transparent 68%
+        ellipse 60% 90% at 50% 0%,
+        rgba(245, 158, 11, 0.08),
+        transparent 72%
       );
     }
 
     .ts-podium-card {
       position: relative;
+      overflow: hidden;
       display: flex;
       flex-direction: column;
       align-items: center;
       text-align: center;
-      gap: 0.28rem;
-      padding: 0.95rem 0.8rem;
+      padding: 1.15rem 1rem 1.05rem;
       border-radius: 14px;
-      background: rgba(5, 10, 20, 0.56);
-      border: 1px solid rgba(148, 163, 184, 0.15);
+      background: linear-gradient(180deg, rgba(22, 32, 52, 0.86), rgba(10, 16, 29, 0.94));
+      border: 1px solid rgba(148, 163, 184, 0.18);
       transition: transform 0.16s ease, border-color 0.16s ease;
+    }
+
+    .ts-podium-card::before {
+      content: "";
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 3px;
+      background: linear-gradient(90deg, transparent, rgba(148, 163, 184, 0.5), transparent);
     }
 
     .ts-podium-card:hover {
       transform: translateY(-2px);
     }
 
-    /* Volgorde op desktop: slot 2 links, slot 1 hoger in het midden, slot 3 rechts */
     .ts-podium-card.is-slot-1 {
       order: 2;
-      padding: 1.2rem 0.95rem;
+      padding: 1.28rem 1.1rem 1.2rem;
     }
 
     .ts-podium-card.is-slot-2 {
@@ -1237,36 +1263,96 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
     }
 
     .ts-podium-card.is-rank-1 {
-      background: linear-gradient(
-        180deg,
-        rgba(245, 158, 11, 0.15),
-        rgba(11, 18, 33, 0.92)
-      );
-      border-color: rgba(250, 204, 21, 0.42);
-      box-shadow: 0 12px 28px -16px rgba(250, 204, 21, 0.35);
+      background:
+        radial-gradient(ellipse 80% 60% at 50% 0%, rgba(250, 204, 21, 0.16), transparent 70%),
+        linear-gradient(180deg, rgba(35, 31, 24, 0.92), rgba(11, 16, 28, 0.96));
+      border-color: rgba(250, 204, 21, 0.44);
+      box-shadow: 0 18px 36px -22px rgba(250, 204, 21, 0.42);
+    }
+
+    .ts-podium-card.is-rank-1::before {
+      height: 3.5px;
+      background: linear-gradient(90deg, #b45309, #fde047, #b45309);
     }
 
     .ts-podium-card.is-rank-2 {
-      border-color: rgba(203, 213, 225, 0.3);
+      background:
+        radial-gradient(ellipse 80% 55% at 50% 0%, rgba(226, 232, 240, 0.11), transparent 70%),
+        linear-gradient(180deg, rgba(22, 31, 48, 0.9), rgba(10, 16, 29, 0.95));
+      border-color: rgba(203, 213, 225, 0.34);
+    }
+
+    .ts-podium-card.is-rank-2::before {
+      background: linear-gradient(90deg, #475569, #f1f5f9, #475569);
     }
 
     .ts-podium-card.is-rank-3 {
-      border-color: rgba(217, 119, 6, 0.34);
+      background:
+        radial-gradient(ellipse 80% 55% at 50% 0%, rgba(251, 146, 60, 0.12), transparent 70%),
+        linear-gradient(180deg, rgba(30, 25, 29, 0.9), rgba(10, 16, 29, 0.95));
+      border-color: rgba(217, 119, 6, 0.36);
+    }
+
+    .ts-podium-card.is-rank-3::before {
+      background: linear-gradient(90deg, #7c2d12, #fdba74, #7c2d12);
+    }
+
+    /* Grote subtiele watermerkcijfers op de achtergrond */
+    .ts-podium-watermark {
+      position: absolute;
+      right: 14px;
+      bottom: -14px;
+      font-size: clamp(4.8rem, 7.6vw, 6.8rem);
+      font-weight: 900;
+      line-height: 0.85;
+      letter-spacing: -0.05em;
+      font-variant-numeric: tabular-nums;
+      color: rgba(203, 213, 225, 0.085);
+      pointer-events: none;
+      user-select: none;
+      z-index: 0;
+    }
+
+    .ts-podium-card.is-rank-1 .ts-podium-watermark {
+      font-size: clamp(5.4rem, 8.6vw, 7.6rem);
+      color: rgba(250, 204, 21, 0.12);
+    }
+
+    .ts-podium-card.is-rank-3 .ts-podium-watermark {
+      color: rgba(251, 146, 60, 0.1);
+    }
+
+    .ts-podium-content {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.32rem;
+      width: 100%;
+    }
+
+    .ts-podium-crown {
+      width: 17px;
+      height: 17px;
+      color: #fde047;
+      filter: drop-shadow(0 0 8px rgba(250, 204, 21, 0.45));
+      margin-bottom: -1px;
     }
 
     .ts-podium-medal {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      min-width: 28px;
+      min-width: 30px;
       height: 28px;
-      padding: 0 8px;
+      padding: 0 9px;
       border-radius: 999px;
-      font-size: 12px;
-      font-weight: 800;
+      font-size: 0.74rem;
+      font-weight: 850;
       font-variant-numeric: tabular-nums;
-      background: rgba(148, 163, 184, 0.14);
-      color: #cbd5e1;
+      background: rgba(148, 163, 184, 0.18);
+      color: #e2e8f0;
     }
 
     .ts-podium-card.is-rank-1 .ts-podium-medal {
@@ -1275,7 +1361,7 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
     }
 
     .ts-podium-card.is-rank-2 .ts-podium-medal {
-      background: linear-gradient(135deg, #f1f5f9, #94a3b8);
+      background: linear-gradient(135deg, #f8fafc, #94a3b8);
       color: #0f172a;
     }
 
@@ -1288,25 +1374,31 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 0.18rem;
+      gap: 0.16rem;
+      margin-top: 0.12rem;
       min-width: 0;
     }
 
     .ts-podium-info .speler-link,
     .ts-podium-info strong {
-      font-size: 0.94rem;
-      font-weight: 750;
+      font-size: 0.96rem;
+      font-weight: 780;
       color: #f8fafc;
-      line-height: 1.24;
-      overflow-wrap: break-word;
+      line-height: 1.25;
+      text-decoration: none;
+    }
+
+    .ts-podium-info .speler-link:hover {
+      color: #86efac;
+      text-decoration: underline;
+      text-underline-offset: 2px;
     }
 
     .ts-podium-club {
-      font-size: 0.77rem;
+      font-size: 0.78rem;
       color: #94a3b8;
       text-decoration: none;
       line-height: 1.22;
-      overflow-wrap: break-word;
     }
 
     a.ts-podium-club:hover {
@@ -1316,58 +1408,83 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
     }
 
     .ts-podium-goals {
-      margin-top: 0.25rem;
-      font-size: 1.35rem;
-      font-weight: 850;
+      margin-top: 0.35rem;
+      font-size: 1.55rem;
+      font-weight: 880;
       line-height: 1;
-      color: #4ade80;
+      color: #f8fafc;
       font-variant-numeric: tabular-nums;
     }
 
     .ts-podium-card.is-rank-1 .ts-podium-goals {
-      font-size: 1.58rem;
+      font-size: 1.85rem;
       color: #fde047;
     }
 
     .ts-podium-goals span {
       display: block;
-      margin-top: 3px;
-      font-size: 0.65rem;
+      margin-top: 4px;
+      font-size: 0.64rem;
       font-weight: 700;
-      letter-spacing: 0.05em;
+      letter-spacing: 0.08em;
       text-transform: uppercase;
       color: #94a3b8;
     }
 
+    /* Subtiele scheidingslijn "OVERIGE SCHUTTERS" */
+    .ts-divider {
+      display: flex;
+      align-items: center;
+      gap: 0.8rem;
+      padding: 0.25rem 1.25rem 0.65rem;
+      color: #64748b;
+      font-size: 0.69rem;
+      font-weight: 750;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+    }
+
+    .ts-divider::after {
+      content: "";
+      flex: 1;
+      height: 1px;
+      background: rgba(148, 163, 184, 0.14);
+    }
+
+    /* Tabel vanaf #4 */
     .ts-table-wrap {
       overflow-x: auto;
     }
 
     .extra-table.topschutters-table {
+      width: 100%;
       margin-top: 0;
       border-collapse: separate;
       border-spacing: 0;
+      font-variant-numeric: tabular-nums;
     }
 
     .topschutters-table thead th {
-      padding: 0.68rem 1rem;
-      font-size: 0.71rem;
+      padding: 0.66rem 1rem;
+      font-size: 0.7rem;
       font-weight: 750;
       text-transform: uppercase;
-      letter-spacing: 0.06em;
+      letter-spacing: 0.07em;
       color: #94a3b8;
-      background: rgba(11, 18, 33, 0.94);
-      border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+      background: rgba(11, 18, 33, 0.92);
+      border-top: 1px solid rgba(148, 163, 184, 0.12);
+      border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+      text-align: left;
       white-space: nowrap;
     }
 
     .topschutters-table thead th.ts-col-rank {
-      width: 58px;
+      width: 62px;
       text-align: center;
     }
 
     .topschutters-table thead th.ts-col-goals {
-      width: 158px;
+      width: 148px;
       text-align: right;
       padding-right: 1.25rem;
     }
@@ -1377,29 +1494,30 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
     }
 
     .topschutters-table tbody tr:nth-child(even) td {
-      background: rgba(255, 255, 255, 0.014);
+      background: rgba(255, 255, 255, 0.012);
     }
 
     .topschutters-table tbody tr:hover td {
-      background: rgba(255, 255, 255, 0.045);
+      background: rgba(255, 255, 255, 0.042);
     }
 
     .topschutters-table tbody td {
-      padding: 0.72rem 1rem;
+      padding: 0.74rem 1rem;
       border-bottom: 1px solid rgba(148, 163, 184, 0.08);
       vertical-align: middle;
     }
 
+    /* Enkel zichtbaar tijdens zoeken */
     .topschutters-table tbody tr.is-rank-1 td {
-      background: rgba(250, 204, 21, 0.055);
+      background: rgba(250, 204, 21, 0.05);
     }
 
     .topschutters-table tbody tr.is-rank-2 td {
-      background: rgba(203, 213, 225, 0.04);
+      background: rgba(226, 232, 240, 0.035);
     }
 
     .topschutters-table tbody tr.is-rank-3 td {
-      background: rgba(217, 119, 6, 0.045);
+      background: rgba(217, 119, 6, 0.04);
     }
 
     .ts-col-rank {
@@ -1413,23 +1531,23 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
       min-width: 28px;
       height: 28px;
       padding: 0 6px;
-      border-radius: 8px;
-      font-size: 0.78rem;
+      border-radius: 999px;
+      font-size: 0.76rem;
       font-weight: 800;
       color: #cbd5e1;
       background: rgba(148, 163, 184, 0.1);
-      border: 1px solid rgba(148, 163, 184, 0.16);
+      border: 1px solid rgba(148, 163, 184, 0.18);
     }
 
     .topschutters-table tbody tr.is-rank-1 .ts-rank-badge {
       background: rgba(250, 204, 21, 0.18);
-      border-color: rgba(250, 204, 21, 0.48);
+      border-color: rgba(250, 204, 21, 0.46);
       color: #fde047;
     }
 
     .topschutters-table tbody tr.is-rank-2 .ts-rank-badge {
       background: rgba(226, 232, 240, 0.15);
-      border-color: rgba(226, 232, 240, 0.35);
+      border-color: rgba(226, 232, 240, 0.36);
       color: #f1f5f9;
     }
 
@@ -1439,16 +1557,50 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
       color: #fdba74;
     }
 
-    .ts-club-wrap {
+    .ts-player-wrap {
       display: inline-flex;
       align-items: center;
-      gap: 0.45rem;
-      flex-wrap: wrap;
+      gap: 0.65rem;
+      min-width: 0;
+    }
+
+    .ts-avatar {
+      flex: 0 0 28px;
+      width: 28px;
+      height: 28px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.66rem;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      color: #86efac;
+      background: rgba(34, 197, 94, 0.1);
+      border: 1px solid rgba(74, 222, 128, 0.24);
+    }
+
+    .is-rank-1 .ts-avatar {
+      color: #fde047;
+      background: rgba(250, 204, 21, 0.12);
+      border-color: rgba(250, 204, 21, 0.35);
+    }
+
+    .is-rank-2 .ts-avatar {
+      color: #f1f5f9;
+      background: rgba(226, 232, 240, 0.1);
+      border-color: rgba(226, 232, 240, 0.28);
+    }
+
+    .is-rank-3 .ts-avatar {
+      color: #fdba74;
+      background: rgba(217, 119, 6, 0.12);
+      border-color: rgba(251, 146, 60, 0.32);
     }
 
     .ts-club-link {
       color: #94a3b8;
-      font-size: 0.86rem;
+      font-size: 0.87rem;
       font-weight: 500;
       text-decoration: none;
     }
@@ -1459,75 +1611,37 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
       text-underline-offset: 2px;
     }
 
-    .ts-club-share {
-      display: inline-flex;
-      align-items: center;
-      padding: 0.1rem 0.42rem;
-      border-radius: 999px;
-      background: rgba(148, 163, 184, 0.1);
-      color: #94a3b8;
-      font-size: 0.69rem;
-      font-weight: 700;
-      white-space: nowrap;
-    }
-
     .ts-col-goals {
       text-align: right;
       padding-right: 1.25rem;
-    }
-
-    .ts-goals-wrap {
-      display: inline-flex;
-      align-items: center;
-      justify-content: flex-end;
-      gap: 0.65rem;
-      width: 100%;
-    }
-
-    .ts-goals-bar {
-      position: relative;
-      flex: 0 1 68px;
-      height: 6px;
-      border-radius: 999px;
-      background: rgba(148, 163, 184, 0.14);
-      overflow: hidden;
-    }
-
-    .ts-goals-bar > i {
-      display: block;
-      height: 100%;
-      border-radius: inherit;
-      background: linear-gradient(90deg, #16a34a, #4ade80);
-    }
-
-    .is-rank-1 .ts-goals-bar > i {
-      background: linear-gradient(90deg, #f59e0b, #fde047);
     }
 
     .ts-goals-pill {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      min-width: 36px;
-      height: 28px;
-      padding: 0 10px;
-      border-radius: 8px;
-      background: rgba(34, 197, 94, 0.14);
-      border: 1px solid rgba(34, 197, 94, 0.32);
+      gap: 0.28rem;
+      padding: 0.3rem 0.78rem;
+      border-radius: 999px;
+      background: rgba(34, 197, 94, 0.12);
+      border: 1px solid rgba(34, 197, 94, 0.34);
       color: #4ade80;
-      font-size: 0.88rem;
-      font-weight: 850;
+      font-size: 0.75rem;
+      font-weight: 820;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      white-space: nowrap;
     }
 
     .is-rank-1 .ts-goals-pill {
-      background: rgba(250, 204, 21, 0.16);
-      border-color: rgba(250, 204, 21, 0.45);
+      background: rgba(250, 204, 21, 0.15);
+      border-color: rgba(250, 204, 21, 0.44);
       color: #fde047;
     }
 
     .ts-empty-cell {
       text-align: center;
-      padding: 1.2rem 1rem !important;
+      padding: 1.3rem 1rem !important;
     }
 
     .ts-row-hidden {
@@ -1537,51 +1651,211 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
     .ts-more-wrap {
       display: flex;
       justify-content: center;
-      padding: 0.95rem 1rem 1.15rem;
-      border-top: 1px solid rgba(148, 163, 184, 0.12);
-      background: rgba(5, 10, 20, 0.3);
+      padding: 1rem 1rem 1.2rem;
+      border-top: 1px solid rgba(148, 163, 184, 0.11);
+      background: rgba(5, 10, 20, 0.28);
     }
 
     .ts-more-btn {
       display: inline-flex;
       align-items: center;
-      gap: 0.38rem;
-      padding: 0.5rem 1.15rem;
+      gap: 0.42rem;
+      padding: 0.54rem 1.2rem;
       border-radius: 999px;
-      border: 1px solid rgba(74, 222, 128, 0.38);
-      background: rgba(34, 197, 94, 0.12);
+      border: 1px solid rgba(74, 222, 128, 0.34);
+      background: rgba(34, 197, 94, 0.08);
       color: #86efac;
       font-size: 0.82rem;
-      font-weight: 750;
+      font-weight: 700;
       cursor: pointer;
       transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.12s ease;
     }
 
     .ts-more-btn:hover {
-      background: rgba(34, 197, 94, 0.22);
-      border-color: rgba(74, 222, 128, 0.58);
+      background: rgba(34, 197, 94, 0.18);
+      border-color: rgba(74, 222, 128, 0.56);
       color: #f8fafc;
       transform: translateY(-1px);
     }
 
-    .speler-link {
-      color: var(--text, #f8fafc);
-      font-weight: 700;
-      text-decoration: none;
-      transition: color 0.14s ease;
+    .ts-more-chevron {
+      width: 15px;
+      height: 15px;
+      transition: transform 0.18s ease;
     }
 
-    .speler-link:hover {
-      color: #4ade80;
-      text-decoration: underline;
-      text-underline-offset: 2px;
+    .ts-more-btn[aria-expanded="true"] .ts-more-chevron {
+      transform: rotate(180deg);
     }
 
-    .empty-state {
-      color: var(--text-muted, #94a3b8);
-      font-size: 0.88rem;
-      padding: 0.5rem 0;
-      margin: 0;
+    @media (max-width: 640px) {
+      .extra-card.ts-card {
+        padding: 0;
+      }
+
+      .ts-head {
+        padding: 0.88rem 0.92rem;
+        gap: 0.6rem;
+      }
+
+      .ts-search-wrap {
+        flex: 1 1 100%;
+        min-width: 0;
+      }
+
+      .ts-search-input {
+        font-size: 16px;
+        padding: 0.46rem 0.8rem 0.46rem 2.15rem;
+      }
+
+      .ts-podium {
+        grid-template-columns: 1fr;
+        gap: 0.55rem;
+        padding: 0.85rem;
+      }
+
+      .ts-podium-card.is-slot-1,
+      .ts-podium-card.is-slot-2,
+      .ts-podium-card.is-slot-3 {
+        order: initial;
+        padding: 0.78rem 0.9rem;
+      }
+
+      .ts-podium-content {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        align-items: center;
+        text-align: left;
+        gap: 0.7rem;
+      }
+
+      .ts-podium-crown {
+        display: none;
+      }
+
+      .ts-podium-info {
+        align-items: flex-start;
+        margin-top: 0;
+      }
+
+      .ts-podium-goals {
+        margin-top: 0;
+        text-align: right;
+        font-size: 1.3rem !important;
+      }
+
+      .ts-podium-watermark {
+        font-size: 3.8rem !important;
+        right: 8px;
+        bottom: -8px;
+        opacity: 0.7;
+      }
+
+      .ts-divider {
+        padding: 0.15rem 0.92rem 0.55rem;
+      }
+
+      .ts-table-wrap {
+        overflow-x: visible;
+      }
+
+      .topschutters-table thead {
+        display: none;
+      }
+
+      .topschutters-table,
+      .topschutters-table tbody {
+        display: block;
+        width: 100%;
+      }
+
+      .topschutters-table tbody tr.ts-row {
+        display: grid;
+        grid-template-columns: 30px 30px minmax(0, 1fr) auto;
+        grid-template-areas:
+          "rank avatar player goals"
+          "rank avatar club   goals";
+        align-items: center;
+        column-gap: 8px;
+        row-gap: 2px;
+        padding: 11px 12px;
+        border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+      }
+
+      .topschutters-table tbody tr.ts-row:last-child {
+        border-bottom: none;
+      }
+
+      .topschutters-table tbody tr.ts-empty-row,
+      .topschutters-table tbody tr.ts-no-match-row {
+        display: block;
+      }
+
+      .topschutters-table tbody tr.ts-empty-row td,
+      .topschutters-table tbody tr.ts-no-match-row td {
+        display: block;
+        width: 100%;
+      }
+
+      .topschutters-table tbody td {
+        display: block;
+        padding: 0;
+        border: 0;
+        background: transparent !important;
+      }
+
+      .topschutters-table tbody td.ts-col-rank {
+        grid-area: rank;
+        text-align: center;
+      }
+
+      .topschutters-table tbody td.ts-col-player {
+        grid-area: player;
+        display: contents;
+      }
+
+      .ts-player-wrap {
+        display: contents;
+      }
+
+      .ts-avatar {
+        grid-area: avatar;
+      }
+
+      .topschutters-table tbody td.ts-col-player .speler-link,
+      .topschutters-table tbody td.ts-col-player strong {
+        grid-area: player;
+        font-size: 0.9rem;
+        line-height: 1.24;
+        overflow-wrap: break-word;
+      }
+
+      .topschutters-table tbody td.ts-col-club {
+        grid-area: club;
+        font-size: 0.77rem;
+        line-height: 1.2;
+        overflow-wrap: break-word;
+      }
+
+      .ts-club-link {
+        font-size: 0.77rem;
+      }
+
+      .topschutters-table tbody td.ts-col-goals {
+        grid-area: goals;
+        text-align: right;
+        padding-right: 0;
+      }
+
+      .ts-goals-pill {
+        min-width: 34px;
+        padding: 0.28rem 0.62rem;
+        font-size: 0.85rem;
+      }
+
+      .ts-goals-unit {
+        display: none;
+      }
     }
 
     /* ===== MOBIEL (<= 640px) ===== */
@@ -1751,135 +2025,6 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         flex: 1;
         min-width: 0;
         font-size: 0.84rem;
-      }
-
-      /* Topschutters mobiel: gestapeld podium + compacte rij-kaarten */
-      .extra-card.ts-card {
-        padding: 0;
-      }
-
-      .ts-head {
-        padding: 0.88rem 0.92rem;
-        gap: 0.6rem;
-      }
-
-      .ts-search-wrap {
-        flex: 1 1 100%;
-        min-width: 0;
-      }
-
-      .ts-search-input {
-        font-size: 16px;
-        padding: 0.45rem 0.78rem;
-      }
-
-      .ts-podium {
-        grid-template-columns: 1fr;
-        gap: 0.52rem;
-        padding: 0.82rem;
-      }
-
-      .ts-podium-card.is-slot-1,
-      .ts-podium-card.is-slot-2,
-      .ts-podium-card.is-slot-3 {
-        order: initial;
-        display: grid;
-        grid-template-columns: auto minmax(0, 1fr) auto;
-        align-items: center;
-        text-align: left;
-        gap: 0.7rem;
-        padding: 0.72rem 0.85rem;
-      }
-
-      .ts-podium-info {
-        align-items: flex-start;
-      }
-
-      .ts-podium-goals {
-        margin-top: 0;
-        text-align: right;
-      }
-
-      .ts-table-wrap {
-        overflow-x: visible;
-      }
-
-      .topschutters-table thead {
-        display: none;
-      }
-
-      .topschutters-table,
-      .topschutters-table tbody {
-        display: block;
-        width: 100%;
-      }
-
-      .topschutters-table tbody tr.ts-row {
-        display: grid;
-        grid-template-columns: 34px minmax(0, 1fr) auto;
-        grid-template-areas:
-          "rank player goals"
-          "rank club   goals";
-        align-items: center;
-        column-gap: 10px;
-        row-gap: 2px;
-        padding: 11px 12px;
-        border-bottom: 1px solid rgba(148, 163, 184, 0.08);
-      }
-
-      .topschutters-table tbody tr.ts-row:last-child {
-        border-bottom: none;
-      }
-
-      .topschutters-table tbody tr.ts-empty-row,
-      .topschutters-table tbody tr.ts-no-match-row {
-        display: block;
-      }
-
-      .topschutters-table tbody tr.ts-empty-row td,
-      .topschutters-table tbody tr.ts-no-match-row td {
-        display: block;
-        width: 100%;
-      }
-
-      .topschutters-table tbody td {
-        display: block;
-        padding: 0;
-        border: 0;
-        background: transparent !important;
-      }
-
-      .topschutters-table tbody td.ts-col-rank {
-        grid-area: rank;
-        text-align: center;
-      }
-
-      .topschutters-table tbody td.ts-col-player {
-        grid-area: player;
-        font-size: 0.9rem;
-        line-height: 1.25;
-        overflow-wrap: break-word;
-      }
-
-      .topschutters-table tbody td.ts-col-club {
-        grid-area: club;
-        font-size: 0.77rem;
-        line-height: 1.22;
-        overflow-wrap: break-word;
-      }
-
-      .ts-club-link {
-        font-size: 0.77rem;
-      }
-
-      .topschutters-table tbody td.ts-col-goals {
-        grid-area: goals;
-        text-align: right;
-        padding-right: 0;
-      }
-
-      .ts-goals-bar {
-        display: none;
       }
 
       /* Kaarten-tabellen ombouwen naar compacte rij-kaarten (geen horizontale scroll) */
@@ -2204,6 +2349,10 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
                 </span>
               </div>
               <div class="ts-search-wrap">
+                <svg class="ts-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="m20 20-3.5-3.5" />
+                </svg>
                 <input
                   type="search"
                   class="ts-search-input"
@@ -2215,8 +2364,8 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
               </div>
             </div>
 
-            <div class="ts-podium" data-topschutters-podium hidden={tsPodiumItems.length < 3}>
-              {tsPodiumItems.length >= 3 && tsPodiumItems.map((item, slotIdx) => (
+            <div class="ts-podium" data-topschutters-podium hidden={!tsHeeftPodium}>
+              {tsHeeftPodium && tsPodiumItems.map((item, slotIdx) => (
                 <div
                   class:list={[
                     "ts-podium-card",
@@ -2224,91 +2373,103 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
                     item.rang <= 3 ? `is-rank-${item.rang}` : "",
                   ]}
                 >
-                  <span class="ts-podium-medal">#{item.rang}</span>
-                  <div class="ts-podium-info">
-                    <a href={maakSpelerUrl(item.spelerNaam, item.ploegNaam)} class="speler-link">
-                      {item.spelerNaam}
-                    </a>
-                    {item.ploegSlug ? (
-                      <a href={`/clubs/${encodeURIComponent(item.ploegSlug)}`} class="ts-podium-club">
-                        {item.ploegNaam}
-                      </a>
-                    ) : (
-                      <span class="ts-podium-club">{item.ploegNaam}</span>
+                  <span class="ts-podium-watermark" aria-hidden="true">{item.rang}</span>
+                  <div class="ts-podium-content">
+                    {item.rang === 1 && (
+                      <svg class="ts-podium-crown" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <path d="M3 18h18l-1.6-10-4.2 3.8L12 5 8.8 11.8 4.6 8 3 18zm1 2h16v1.5H4V20z" />
+                      </svg>
                     )}
-                  </div>
-                  <div class="ts-podium-goals">
-                    {item.goals}
-                    <span>{item.goals === 1 ? "goal" : "goals"}</span>
+                    <span class="ts-podium-medal">#{item.rang}</span>
+                    <div class="ts-podium-info">
+                      <a href={maakSpelerUrl(item.spelerNaam, item.ploegNaam)} class="speler-link">
+                        {item.spelerNaam}
+                      </a>
+                      {item.ploegSlug ? (
+                        <a href={`/clubs/${encodeURIComponent(item.ploegSlug)}`} class="ts-podium-club">
+                          {item.ploegNaam}
+                        </a>
+                      ) : (
+                        <span class="ts-podium-club">{item.ploegNaam}</span>
+                      )}
+                    </div>
+                    <div class="ts-podium-goals">
+                      {item.goals}
+                      <span>{item.goals === 1 ? "goal" : "goals"}</span>
+                    </div>
                   </div>
                 </div>
               ))}
             </div>
 
-            <div class="ts-table-wrap">
+            <div
+              class="ts-divider"
+              data-topschutters-divider
+              hidden={!tsHeeftPodium || tsOverigeAantal === 0}
+            >
+              <span>Overige schutters</span>
+            </div>
+
+            <div
+              class="ts-table-wrap"
+              data-topschutters-table-wrap
+              hidden={tsHeeftPodium && tsOverigeAantal === 0}
+            >
               <table class="extra-table topschutters-table">
                 <thead>
                   <tr>
                     <th class="ts-col-rank">#</th>
                     <th class="ts-col-player">Speler</th>
                     <th class="ts-col-club">Ploeg</th>
-                    <th class="ts-col-goals">Goals</th>
+                    <th class="ts-col-goals">Doelpunten</th>
                   </tr>
                 </thead>
                 <tbody data-topschutters-body>
                   {gekozenTopschutters.length > 0 ? (
                     gekozenTopschutters.map((item, idx) => {
-                      const pct =
-                        tsMaxGoals > 0
-                          ? Math.max(0, Math.min(100, Math.round((item.goals / tsMaxGoals) * 100)))
-                          : 0;
                       const searchText = normaliseerSlug(
                         `${item.spelerNaam} ${item.ploegNaam}`
                       ).replace(/-/g, " ");
+                      const verbergInitieel =
+                        (tsHeeftPodium && idx < 3) || idx >= 10;
                       return (
                         <tr
                           class:list={[
                             "ts-row",
                             {
-                              "ts-row-hidden": idx >= 10,
+                              "ts-row-hidden": verbergInitieel,
                               [`is-rank-${item.rang}`]: item.rang <= 3,
                             },
                           ]}
                           data-ts-search={searchText}
+                          data-ts-index={idx}
                         >
                           <td class="ts-col-rank">
                             <span class="ts-rank-badge">{item.rang}</span>
                           </td>
                           <td class="ts-col-player">
-                            <a href={maakSpelerUrl(item.spelerNaam, item.ploegNaam)} class="speler-link">
-                              {item.spelerNaam}
-                            </a>
-                          </td>
-                          <td class="ts-col-club">
-                            <span class="ts-club-wrap">
-                              {item.ploegSlug ? (
-                                <a href={`/clubs/${encodeURIComponent(item.ploegSlug)}`} class="ts-club-link">
-                                  {item.ploegNaam}
-                                </a>
-                              ) : (
-                                <span class="ts-club-link">{item.ploegNaam}</span>
-                              )}
-                              {item.ploegPct !== null && (
-                                <span
-                                  class="ts-club-share"
-                                  title={`${item.goals} van de ${item.ploegDv} doelpunten van ${item.ploegNaam}`}
-                                >
-                                  {item.ploegPct}%
-                                </span>
-                              )}
+                            <span class="ts-player-wrap">
+                              <span class="ts-avatar" aria-hidden="true">{item.initialen}</span>
+                              <a href={maakSpelerUrl(item.spelerNaam, item.ploegNaam)} class="speler-link">
+                                {item.spelerNaam}
+                              </a>
                             </span>
                           </td>
+                          <td class="ts-col-club">
+                            {item.ploegSlug ? (
+                              <a href={`/clubs/${encodeURIComponent(item.ploegSlug)}`} class="ts-club-link">
+                                {item.ploegNaam}
+                              </a>
+                            ) : (
+                              <span class="ts-club-link">{item.ploegNaam}</span>
+                            )}
+                          </td>
                           <td class="ts-col-goals">
-                            <span class="ts-goals-wrap">
-                              <span class="ts-goals-bar" aria-hidden="true">
-                                <i style={`width: ${pct}%`}></i>
+                            <span class="ts-goals-pill">
+                              {item.goals}
+                              <span class="ts-goals-unit">
+                                {item.goals === 1 ? "goal" : "goals"}
                               </span>
-                              <span class="ts-goals-pill">{item.goals}</span>
                             </span>
                           </td>
                         </tr>
@@ -2332,7 +2493,12 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
                 data-topschutters-toggle
                 aria-expanded="false"
               >
-                {tsHeeftMeerDan10 ? `Meer (${gekozenTopschutters.length - 10})` : "Meer"}
+                <span data-topschutters-toggle-label>
+                  {tsHeeftMeerDan10 ? `Toon alle ${tsOverigeAantal} overige spelers` : "Meer"}
+                </span>
+                <svg class="ts-more-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
               </button>
             </div>
           </div>
@@ -2437,6 +2603,16 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
       let topschuttersZoekterm = "";
       let isSupabaseSyncBezig = false;
       let laatsteSupabaseSyncTs = 0;
+
+      function maakTsInitialenClient(naam) {
+        const delen = String(naam || "")
+          .trim()
+          .split(/\s+/)
+          .filter(Boolean);
+        if (delen.length === 0) return "?";
+        if (delen.length === 1) return delen[0].slice(0, 2).toUpperCase();
+        return `${delen[0][0]}${delen[delen.length - 1][0]}`.toUpperCase();
+      }
 
       function slugifyClient(naam) {
         return String(naam || "")
@@ -3353,7 +3529,12 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         const tbody = document.querySelector("[data-topschutters-body]");
         const wrap = document.querySelector("[data-topschutters-more-wrap]");
         const btn = document.querySelector("[data-topschutters-toggle]");
+        const btnLabel = btn
+          ? btn.querySelector("[data-topschutters-toggle-label]")
+          : null;
         const podium = document.querySelector("[data-topschutters-podium]");
+        const divider = document.querySelector("[data-topschutters-divider]");
+        const tableWrap = document.querySelector("[data-topschutters-table-wrap]");
         const countEl = document.querySelector("[data-topschutters-count]");
         if (!card || !tbody || !wrap || !btn) return;
 
@@ -3363,12 +3544,15 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         const rows = Array.from(tbody.querySelectorAll("tr.ts-row"));
         const zoekNorm = slugifyClient(topschuttersZoekterm).replace(/-/g, " ");
         const isAanHetZoeken = zoekNorm !== "";
+        const heeftPodium = Boolean(
+          podium && podium.querySelectorAll(".ts-podium-card").length >= 3
+        );
+        const toonPodium = !isAanHetZoeken && heeftPodium;
+        const overigeAantal = Math.max(0, rows.length - 3);
 
-        if (podium) {
-          const heeftPodium =
-            podium.querySelectorAll(".ts-podium-card").length >= 3;
-          podium.hidden = isAanHetZoeken || !heeftPodium;
-        }
+        if (podium) podium.hidden = !toonPodium;
+        if (divider) divider.hidden = !toonPodium || overigeAantal === 0;
+        if (tableWrap) tableWrap.hidden = toonPodium && overigeAantal === 0;
 
         const oudeGeenResultaat = tbody.querySelector("tr.ts-no-match-row");
         if (oudeGeenResultaat) oudeGeenResultaat.remove();
@@ -3394,34 +3578,49 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
           }
         }
 
-        if (isAanHetZoeken && rows.length > 0 && matchendeRows.length === 0) {
-          const tr = document.createElement("tr");
-          tr.className = "ts-no-match-row";
-          tr.innerHTML = `<td colspan="4" class="empty-state ts-empty-cell">Geen spelers of ploegen gevonden voor “${escapeHtml(topschuttersZoekterm.trim())}”.</td>`;
-          tbody.appendChild(tr);
-        }
-
-        const heeftMeerDanLimiet = !isAanHetZoeken && matchendeRows.length > limit;
-
-        if (!heeftMeerDanLimiet) {
-          if (!isAanHetZoeken) topschuttersUitgeklapt = false;
+        if (isAanHetZoeken) {
+          matchendeRows.forEach((row) => row.classList.remove("ts-row-hidden"));
+          if (rows.length > 0 && matchendeRows.length === 0) {
+            const tr = document.createElement("tr");
+            tr.className = "ts-no-match-row";
+            tr.innerHTML = `<td colspan="4" class="empty-state ts-empty-cell">Geen spelers of ploegen gevonden voor “${escapeHtml(topschuttersZoekterm.trim())}”.</td>`;
+            tbody.appendChild(tr);
+          }
           wrap.hidden = true;
           btn.setAttribute("aria-expanded", "false");
-          matchendeRows.forEach((row) => row.classList.remove("ts-row-hidden"));
+          return;
+        }
+
+        const heeftMeerDanLimiet = rows.length > limit;
+        if (!heeftMeerDanLimiet) {
+          topschuttersUitgeklapt = false;
+          wrap.hidden = true;
+          btn.setAttribute("aria-expanded", "false");
+          rows.forEach((row, idx) => {
+            const verberg = toonPodium && idx < 3;
+            row.classList.toggle("ts-row-hidden", verberg);
+          });
           return;
         }
 
         wrap.hidden = false;
-        matchendeRows.forEach((row, idx) => {
-          const verberg = !topschuttersUitgeklapt && idx >= limit;
+        rows.forEach((row, idx) => {
+          const verberg =
+            (toonPodium && idx < 3) || (!topschuttersUitgeklapt && idx >= limit);
           row.classList.toggle("ts-row-hidden", verberg);
         });
 
-        const extraAantal = matchendeRows.length - limit;
         btn.setAttribute("aria-expanded", String(topschuttersUitgeklapt));
-        btn.textContent = topschuttersUitgeklapt
-          ? "Minder"
-          : `Meer (${extraAantal})`;
+        const labelTekst = topschuttersUitgeklapt
+          ? "Toon minder"
+          : toonPodium
+            ? `Toon alle ${overigeAantal} overige spelers`
+            : `Toon alle ${rows.length} spelers`;
+        if (btnLabel) {
+          btnLabel.textContent = labelTekst;
+        } else {
+          btn.textContent = labelTekst;
+        }
       }
 
       function rebuildPloegKaartenUI(ploegenRows, kaartenRows, wedstrijdenVerrijkt = []) {
@@ -4285,28 +4484,25 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
           }
         }
 
-        const tsPloegDvMap = new Map();
-        for (const p of ploegenRows || []) {
-          const pNaam = normalizeTeamClient(
-            pickFieldClient(p, ["ploeg", "team", "naam"], "")
-          );
-          const pSlug = slugifyClient(pNaam);
-          const pDv = toNumberClient(
-            pickFieldClient(p, ["dv", "goals voor", "doelpunten voor"], "0"),
-            0
-          );
-          if (pSlug) tsPloegDvMap.set(pSlug, pDv);
-        }
-
         const topschuttersRows = [
           ...filterRowsClient(topschuttersRowsAll, doelReeks, "topschutters"),
-        ].sort((a, b) => {
+        ];
+
+        const tsReeksLabelEl = document.querySelector("[data-topschutters-reeks-label]");
+        if (tsReeksLabelEl) tsReeksLabelEl.textContent = doelReeks;
+
+        const tsPodiumEl = document.querySelector("[data-topschutters-podium]");
+        const tsBodyEl = document.querySelector("[data-topschutters-body]");
+
+        const tsSorted = [...topschuttersRows].sort((a, b) => {
           const gDiff =
             toNumberClient(
-              pickFieldClient(b, ["goals", "doelpunten", "treffers", "aantal"], "0")
+              pickFieldClient(b, ["goals", "doelpunten", "treffers", "aantal"], "0"),
+              0
             ) -
             toNumberClient(
-              pickFieldClient(a, ["goals", "doelpunten", "treffers", "aantal"], "0")
+              pickFieldClient(a, ["goals", "doelpunten", "treffers", "aantal"], "0"),
+              0
             );
           if (gDiff !== 0) return gDiff;
           return pickFieldClient(a, ["speler", "naam", "player"], "").localeCompare(
@@ -4315,109 +4511,102 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
           );
         });
 
-        let tsVorigeGoals = null;
-        let tsVorigeRang = 0;
-        const topschuttersData = topschuttersRows.map((rij, idx) => {
-          const spelerNaam = pickFieldClient(rij, ["speler", "naam", "player"], "—");
-          const ploegNaam = pickFieldClient(
-            rij,
-            ["ploeg", "team", "club", "vereniging"],
-            "—"
-          );
-          const ploegSlug = slugifyClient(ploegNaam);
+        let tsPrevGoals = null;
+        let tsPrevRang = 0;
+        const tsItems = tsSorted.map((rij, idx) => {
+          const speler = pickFieldClient(rij, ["speler", "naam", "player"], "—");
+          const ploeg = pickFieldClient(rij, ["ploeg", "team", "club", "vereniging"], "—");
           const goals = toNumberClient(
             pickFieldClient(rij, ["goals", "doelpunten", "treffers", "aantal"], "0"),
             0
           );
-          const rang = tsVorigeGoals === goals ? tsVorigeRang : idx + 1;
-          tsVorigeGoals = goals;
-          tsVorigeRang = rang;
-          const ploegDv = tsPloegDvMap.get(ploegSlug) ?? 0;
-          const ploegPct =
-            ploegDv > 0 && goals > 0 && goals <= ploegDv
-              ? Math.round((goals / ploegDv) * 100)
-              : null;
-
+          const rang = tsPrevGoals === goals ? tsPrevRang : idx + 1;
+          tsPrevGoals = goals;
+          tsPrevRang = rang;
           return {
-            spelerNaam,
-            ploegNaam,
-            ploegSlug,
+            speler,
+            initialen: maakTsInitialenClient(speler),
+            ploeg,
+            ploegSlug: slugifyClient(ploeg),
             goals,
             rang,
-            ploegDv,
-            ploegPct,
+            searchText: slugifyClient(`${speler} ${ploeg}`).replace(/-/g, " "),
           };
         });
 
-        const tsMaxGoals = topschuttersData[0]?.goals || 1;
-        const topschuttersPodium = document.querySelector("[data-topschutters-podium]");
-        if (topschuttersPodium) {
-          if (topschuttersData.length >= 3) {
-            topschuttersPodium.innerHTML = topschuttersData
+        const tsHeeftPodiumClient = tsItems.length >= 3;
+
+        if (tsPodiumEl) {
+          if (tsHeeftPodiumClient) {
+            tsPodiumEl.innerHTML = tsItems
               .slice(0, 3)
               .map((item, slotIdx) => {
-                const rankCls = item.rang <= 3 ? `is-rank-${item.rang}` : "";
+                const rankCls = item.rang <= 3 ? ` is-rank-${item.rang}` : "";
+                const crownHtml =
+                  item.rang === 1
+                    ? `<svg class="ts-podium-crown" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 18h18l-1.6-10-4.2 3.8L12 5 8.8 11.8 4.6 8 3 18zm1 2h16v1.5H4V20z" /></svg>`
+                    : "";
                 const clubHtml = item.ploegSlug
-                  ? `<a href="/clubs/${encodeURIComponent(item.ploegSlug)}" class="ts-podium-club">${escapeHtml(item.ploegNaam)}</a>`
-                  : `<span class="ts-podium-club">${escapeHtml(item.ploegNaam)}</span>`;
-                return `<div class="ts-podium-card is-slot-${slotIdx + 1} ${rankCls}">
-                  <span class="ts-podium-medal">#${item.rang}</span>
-                  <div class="ts-podium-info">
-                    ${renderSpelerLinkHtml(item.spelerNaam, item.ploegNaam)}
-                    ${clubHtml}
-                  </div>
-                  <div class="ts-podium-goals">
-                    ${item.goals}
-                    <span>${item.goals === 1 ? "goal" : "goals"}</span>
+                  ? `<a href="/clubs/${encodeURIComponent(item.ploegSlug)}" class="ts-podium-club">${escapeHtml(item.ploeg)}</a>`
+                  : `<span class="ts-podium-club">${escapeHtml(item.ploeg)}</span>`;
+                return `<div class="ts-podium-card is-slot-${slotIdx + 1}${rankCls}">
+                  <span class="ts-podium-watermark" aria-hidden="true">${item.rang}</span>
+                  <div class="ts-podium-content">
+                    ${crownHtml}
+                    <span class="ts-podium-medal">#${item.rang}</span>
+                    <div class="ts-podium-info">
+                      ${renderSpelerLinkHtml(item.speler, item.ploeg)}
+                      ${clubHtml}
+                    </div>
+                    <div class="ts-podium-goals">
+                      ${item.goals}
+                      <span>${item.goals === 1 ? "goal" : "goals"}</span>
+                    </div>
                   </div>
                 </div>`;
               })
               .join("");
-            topschuttersPodium.hidden = false;
+            tsPodiumEl.hidden = false;
           } else {
-            topschuttersPodium.innerHTML = "";
-            topschuttersPodium.hidden = true;
+            tsPodiumEl.innerHTML = "";
+            tsPodiumEl.hidden = true;
           }
         }
 
-        const topschuttersBody = document.querySelector("[data-topschutters-body]");
-        if (topschuttersBody) {
-          if (topschuttersData.length > 0) {
-            topschuttersBody.innerHTML = topschuttersData
-              .map((item) => {
-                const pct =
-                  tsMaxGoals > 0
-                    ? Math.max(0, Math.min(100, Math.round((item.goals / tsMaxGoals) * 100)))
-                    : 0;
-                const rankCls = item.rang <= 3 ? `is-rank-${item.rang}` : "";
-                const searchText = slugifyClient(
-                  `${item.spelerNaam} ${item.ploegNaam}`
-                ).replace(/-/g, " ");
+        if (tsBodyEl) {
+          if (tsItems.length > 0) {
+            tsBodyEl.innerHTML = tsItems
+              .map((item, idx) => {
+                const verberg =
+                  (tsHeeftPodiumClient && idx < 3) || idx >= TOPSCHUTTERS_LIMIT;
+                const rankCls = item.rang <= 3 ? ` is-rank-${item.rang}` : "";
+                const hiddenCls = verberg ? " ts-row-hidden" : "";
                 const clubHtml = item.ploegSlug
-                  ? `<a href="/clubs/${encodeURIComponent(item.ploegSlug)}" class="ts-club-link">${escapeHtml(item.ploegNaam)}</a>`
-                  : `<span class="ts-club-link">${escapeHtml(item.ploegNaam)}</span>`;
-                const shareHtml =
-                  item.ploegPct !== null
-                    ? `<span class="ts-club-share" title="${item.goals} van de ${item.ploegDv} doelpunten van ${escapeHtml(item.ploegNaam)}">${item.ploegPct}%</span>`
-                    : "";
-
-                return `<tr class="ts-row ${rankCls}" data-ts-search="${escapeHtml(searchText)}">
+                  ? `<a href="/clubs/${encodeURIComponent(item.ploegSlug)}" class="ts-club-link">${escapeHtml(item.ploeg)}</a>`
+                  : `<span class="ts-club-link">${escapeHtml(item.ploeg)}</span>`;
+                return `<tr class="ts-row${rankCls}${hiddenCls}" data-ts-search="${escapeHtml(item.searchText)}" data-ts-index="${idx}">
                   <td class="ts-col-rank"><span class="ts-rank-badge">${item.rang}</span></td>
-                  <td class="ts-col-player">${renderSpelerLinkHtml(item.spelerNaam, item.ploegNaam)}</td>
-                  <td class="ts-col-club"><span class="ts-club-wrap">${clubHtml}${shareHtml}</span></td>
+                  <td class="ts-col-player">
+                    <span class="ts-player-wrap">
+                      <span class="ts-avatar" aria-hidden="true">${escapeHtml(item.initialen)}</span>
+                      ${renderSpelerLinkHtml(item.speler, item.ploeg)}
+                    </span>
+                  </td>
+                  <td class="ts-col-club">${clubHtml}</td>
                   <td class="ts-col-goals">
-                    <span class="ts-goals-wrap">
-                      <span class="ts-goals-bar" aria-hidden="true"><i style="width: ${pct}%"></i></span>
-                      <span class="ts-goals-pill">${item.goals}</span>
+                    <span class="ts-goals-pill">
+                      ${item.goals}
+                      <span class="ts-goals-unit">${item.goals === 1 ? "goal" : "goals"}</span>
                     </span>
                   </td>
                 </tr>`;
               })
               .join("");
           } else {
-            topschuttersBody.innerHTML = `<tr class="ts-empty-row"><td colspan="4" class="empty-state ts-empty-cell">Nog geen topschutters beschikbaar voor deze reeks.</td></tr>`;
+            tsBodyEl.innerHTML = `<tr class="ts-empty-row"><td colspan="4" class="empty-state ts-empty-cell">Nog geen topschutters beschikbaar voor deze reeks.</td></tr>`;
           }
         }
+
         pasTopschuttersLimietToe();
 
         updatePeriodesClient(ploegenRows, wedstrijdenVerrijkt);
