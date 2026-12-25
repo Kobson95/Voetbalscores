@@ -1,5 +1,5 @@
 // src/scripts/rbfa-dry-run.mjs
-// 100% ALLEEN-LEZEN TESTSCRIPT VOOR ALLE 13 REEKSEN:
+// 100% ALLEEN-LEZEN TESTSCRIPT VOOR ALLE 13 REEKSEN (AUG–DEC 2026):
 // gebruikt enkel GET op Supabase. Er worden 0 rijen gewijzigd.
 
 const SUPABASE_URL = (process.env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
@@ -31,13 +31,15 @@ const REEKSEN_CONFIG = [
   { naam: "4e Provinciale D Antwerpen", seriesId: "CHP_134507" },
   { naam: "4e Provinciale E Antwerpen", seriesId: "CHP_134508" },
   { naam: "4e Provinciale F Antwerpen", seriesId: "CHP_134509" },
-  { naam: "4e Provinciale G Antwerpen", seriesId: "CHP_134510" },
+  { naam: "4e Provinciale G Antwerpen", seriesId: "CHP_129553" },
 ];
 
-// Testvenster van ~3 speeldagen (valt automatisch terug op 1 week als RBFA weigert)
-const DATE_WINDOWS = [
-  { start: "2026/11/20", end: "2026/12/13" },
-  { start: "2026/12/04", end: "2026/12/10" },
+// Volledige eerste seizoenshelft in maandblokjes
+const MONTH_WINDOWS = [
+  { start: "2026/08/20", end: "2026/09/19" },
+  { start: "2026/09/20", end: "2026/10/19" },
+  { start: "2026/10/20", end: "2026/11/19" },
+  { start: "2026/11/20", end: "2026/12/20" },
 ];
 
 function sleep(ms) {
@@ -51,6 +53,13 @@ function normaliseerNaam(naam) {
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/\./g, "")
     .replace(/-/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function normaliseerClubAlias(naam) {
+  return normaliseerNaam(naam)
+    .replace(/\bfootball club\b/g, "fc")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -129,7 +138,6 @@ async function haalRbfaKalenderOp(seriesId, startDate, endDate) {
         return { matches: rawList.matches, error: null };
       }
 
-      // Algemene fallback als de nesting verschilt
       const gevonden = [];
       const seen = new WeakSet();
       function walk(node) {
@@ -226,25 +234,40 @@ function vindPloegInReeks(rbfaTeam, reeksPloegen, clubById) {
     }
   }
 
-  // 3. Fallback op genormaliseerde naam (met/zonder afsluitende A)
-  const norm = normaliseerNaam(naam);
-  const exact = reeksPloegen.find((p) => normaliseerNaam(p.naam) === norm);
-  if (exact) return { ploeg: exact, methode: "naam-exact", stam };
+  // 3. Fallback op genormaliseerde naam (inclusief 'football club' <-> 'fc', met strikt A/B-behoud)
+  const varianten = [normaliseerNaam(naam), normaliseerClubAlias(naam)];
+  for (const norm of varianten) {
+    const exact = reeksPloegen.find(
+      (p) =>
+        normaliseerNaam(p.naam) === norm || normaliseerClubAlias(p.naam) === norm
+    );
+    if (exact) return { ploeg: exact, methode: "naam-exact", stam };
 
-  const metA = reeksPloegen.find((p) => normaliseerNaam(p.naam) === `${norm} a`);
-  if (metA && !norm.endsWith(" b")) return { ploeg: metA, methode: "naam+A", stam };
+    if (!norm.endsWith(" b")) {
+      const metA = reeksPloegen.find(
+        (p) =>
+          normaliseerNaam(p.naam) === `${norm} a` ||
+          normaliseerClubAlias(p.naam) === `${norm} a`
+      );
+      if (metA) return { ploeg: metA, methode: "naam+A", stam };
+    }
 
-  if (norm.endsWith(" a")) {
-    const zonderA = norm.slice(0, -2).trim();
-    const match = reeksPloegen.find((p) => normaliseerNaam(p.naam) === zonderA);
-    if (match) return { ploeg: match, methode: "naam-A", stam };
+    if (norm.endsWith(" a")) {
+      const zonderA = norm.slice(0, -2).trim();
+      const match = reeksPloegen.find(
+        (p) =>
+          normaliseerNaam(p.naam) === zonderA ||
+          normaliseerClubAlias(p.naam) === zonderA
+      );
+      if (match) return { ploeg: match, methode: "naam-A", stam };
+    }
   }
 
   return { ploeg: null, methode: "geen", stam };
 }
 
 async function main() {
-  console.log("=== RBFA DRY-RUN ALLE 13 REEKSEN (100% ALLEEN LEZEN) ===");
+  console.log("=== RBFA DRY-RUN ALLE 13 REEKSEN — AUG T/M DEC 2026 (0 WRITES) ===");
 
   if (!SUPABASE_URL || !SUPABASE_KEY) {
     throw new Error("SUPABASE_URL of SUPABASE_KEY ontbreekt in GitHub Secrets.");
@@ -258,18 +281,12 @@ async function main() {
   ]);
 
   const clubById = new Map(clubs.map((c) => [c.id, c]));
-  const clubsMetStam = clubs.filter((c) =>
-    normaliseerStamnummer(c.stamnummer)
-  ).length;
   console.log("Supabase geladen →", {
     reeksen: reeksen.length,
     clubs: clubs.length,
-    clubsMetStamnummer: clubsMetStam,
     ploegen: ploegen.length,
     wedstrijden: wedstrijden.length,
   });
-
-  if (clubs[0]) console.log("Kolommen clubs:", Object.keys(clubs[0]));
 
   const totaal = {
     reeksenOk: 0,
@@ -299,37 +316,40 @@ async function main() {
       continue;
     }
 
-    let rbfaRes = { matches: [], error: null };
-    let gebruiktVenster = "";
-    for (const w of DATE_WINDOWS) {
-      rbfaRes = await haalRbfaKalenderOp(cfg.seriesId, w.start, w.end);
-      gebruiktVenster = `${w.start}–${w.end}`;
-      if (!rbfaRes.error && rbfaRes.matches.length > 0) break;
-      await sleep(300);
+    // Haal alle 4 maandblokjes op en ontdubbel op match-ID
+    const reeksMatches = [];
+    const gezieneMatchIds = new Set();
+    let foutVenster = null;
+
+    for (const w of MONTH_WINDOWS) {
+      const rbfaRes = await haalRbfaKalenderOp(cfg.seriesId, w.start, w.end);
+      if (rbfaRes.error) {
+        foutVenster = `${w.start}–${w.end}: ${rbfaRes.error}`;
+      } else {
+        for (const m of rbfaRes.matches) {
+          const mid = m.id ? String(m.id) : `${m.homeTeam?.name}|${m.awayTeam?.name}|${m.startTime}`;
+          if (!gezieneMatchIds.has(mid)) {
+            gezieneMatchIds.add(mid);
+            reeksMatches.push(m);
+          }
+        }
+      }
+      await sleep(250);
     }
 
-    if (rbfaRes.error || rbfaRes.matches.length === 0) {
+    if (reeksMatches.length === 0) {
       totaal.reeksenProbleem += 1;
-      console.log(
-        `❌ ${cfg.naam} (${cfg.seriesId}): 0 matchen (${rbfaRes.error || "lege lijst"})`
-      );
+      console.log(`❌ ${cfg.naam} (${cfg.seriesId}): 0 matchen (${foutVenster || "lege lijst"})`);
       probleemDetails.push(`${cfg.naam} (${cfg.seriesId}): geen matchen`);
-      await sleep(400);
       continue;
     }
 
     const reeksPloegen = ploegen.filter((p) => p.reeks_id === dbReeks.id);
     const reeksWedstrijden = wedstrijden.filter((w) => w.reeks_id === dbReeks.id);
     const reeksGematchtePloegIds = new Set();
-    const gezieneMatchIds = new Set();
     let reeksMissers = 0;
 
-    for (const m of rbfaRes.matches) {
-      if (m.id) {
-        if (gezieneMatchIds.has(String(m.id))) continue;
-        gezieneMatchIds.add(String(m.id));
-      }
-
+    for (const m of reeksMatches) {
       totaal.matchesGezien += 1;
       const h = vindPloegInReeks(m.homeTeam, reeksPloegen, clubById);
       const a = vindPloegInReeks(m.awayTeam, reeksPloegen, clubById);
@@ -397,19 +417,17 @@ async function main() {
     }
 
     const ok =
-      reeksMissers === 0 && reeksGematchtePloegIds.size >= reeksPloegen.length - 1;
+      reeksMissers === 0 && reeksGematchtePloegIds.size === reeksPloegen.length;
     if (ok) totaal.reeksenOk += 1;
     else totaal.reeksenProbleem += 1;
 
-    const statusIcon = reeksMissers === 0 ? "✅" : "⚠️";
+    const statusIcon = ok ? "✅" : "⚠️";
     console.log(
-      `${statusIcon} ${cfg.naam} (${cfg.seriesId}) [${gebruiktVenster}]: ${rbfaRes.matches.length} matchen | ploegen gematcht: ${reeksGematchtePloegIds.size}/${reeksPloegen.length} | missers: ${reeksMissers}`
+      `${statusIcon} ${cfg.naam} (${cfg.seriesId}): ${reeksMatches.length} matchen | ploegen: ${reeksGematchtePloegIds.size}/${reeksPloegen.length} | missers: ${reeksMissers}`
     );
-
-    await sleep(400);
   }
 
-  console.log("\n=== EINDTOTAAL OVER ALLE 13 REEKSEN ===");
+  console.log("\n=== EINDTOTAAL HELE EERSTE SEIZOENSHELFT (AUG–DEC 2026) ===");
   console.log({
     ...totaal,
     uniekeRbfaTeamIds: uniekeGevondenTeamIds.size,
@@ -425,18 +443,18 @@ async function main() {
 
   if (nieuweScoresLijst.length > 0) {
     console.log(
-      `\n--- Nieuwe uitslagen die RBFA wél heeft (eerste 25 van ${nieuweScoresLijst.length}) ---`
+      `\n--- Nieuwe uitslagen die RBFA wél heeft (${nieuweScoresLijst.length}) ---`
     );
-    for (const regel of nieuweScoresLijst.slice(0, 25)) {
+    for (const regel of nieuweScoresLijst.slice(0, 40)) {
       console.log(`🆕 ${regel}`);
     }
   }
 
   if (verschillenLijst.length > 0) {
     console.log(
-      `\n--- Verschillen Supabase vs RBFA (eerste 25 van ${verschillenLijst.length}) ---`
+      `\n--- Verschillen Supabase vs RBFA (${verschillenLijst.length}) ---`
     );
-    for (const regel of verschillenLijst.slice(0, 25)) {
+    for (const regel of verschillenLijst.slice(0, 40)) {
       console.log(`🔄 ${regel}`);
     }
   }
