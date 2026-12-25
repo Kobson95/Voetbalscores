@@ -41,7 +41,7 @@ const DATE_WINDOWS = [
 ];
 
 function sleep(ms) {
-  return new Promise((r) => setTimeout(r, ms));
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function normaliseerNaam(naam) {
@@ -135,7 +135,10 @@ async function haalRbfaKalenderOp(seriesId, startDate, endDate) {
       function walk(node) {
         if (!node || typeof node !== "object" || seen.has(node)) return;
         seen.add(node);
-        if (Array.isArray(node)) return node.forEach(walk);
+        if (Array.isArray(node)) {
+          node.forEach(walk);
+          return;
+        }
         if (node.homeTeam?.name && node.awayTeam?.name && node.id) {
           gevonden.push(node);
           return;
@@ -192,7 +195,9 @@ function vindPloegInReeks(rbfaTeam, reeksPloegen, clubById) {
 
   // 1. Directe match op rbfa_team_id (zodra later gevuld)
   if (teamId) {
-    const viaId = reeksPloegen.find((p) => String(p.rbfa_team_id ?? "") === teamId);
+    const viaId = reeksPloegen.find(
+      (p) => String(p.rbfa_team_id ?? "") === teamId
+    );
     if (viaId) return { ploeg: viaId, methode: "rbfa_team_id", stam };
   }
 
@@ -213,7 +218,9 @@ function vindPloegInReeks(rbfaTeam, reeksPloegen, clubById) {
         const b = kandidaten.find((p) => normaliseerNaam(p.naam).endsWith(" b"));
         if (b) return { ploeg: b, methode: "stamnummer+B", stam };
       } else {
-        const a = kandidaten.find((p) => !normaliseerNaam(p.naam).endsWith(" b"));
+        const a = kandidaten.find(
+          (p) => !normaliseerNaam(p.naam).endsWith(" b")
+        );
         if (a) return { ploeg: a, methode: "stamnummer+A", stam };
       }
     }
@@ -251,7 +258,9 @@ async function main() {
   ]);
 
   const clubById = new Map(clubs.map((c) => [c.id, c]));
-  const clubsMetStam = clubs.filter((c) => normaliseerStamnummer(c.stamnummer)).length;
+  const clubsMetStam = clubs.filter((c) =>
+    normaliseerStamnummer(c.stamnummer)
+  ).length;
   console.log("Supabase geladen →", {
     reeksen: reeksen.length,
     clubs: clubs.length,
@@ -312,10 +321,15 @@ async function main() {
     const reeksPloegen = ploegen.filter((p) => p.reeks_id === dbReeks.id);
     const reeksWedstrijden = wedstrijden.filter((w) => w.reeks_id === dbReeks.id);
     const reeksGematchtePloegIds = new Set();
-    const reeksGematchteRbfaNamen = new Set();
+    const gezieneMatchIds = new Set();
     let reeksMissers = 0;
 
     for (const m of rbfaRes.matches) {
+      if (m.id) {
+        if (gezieneMatchIds.has(String(m.id))) continue;
+        gezieneMatchIds.add(String(m.id));
+      }
+
       totaal.matchesGezien += 1;
       const h = vindPloegInReeks(m.homeTeam, reeksPloegen, clubById);
       const a = vindPloegInReeks(m.awayTeam, reeksPloegen, clubById);
@@ -343,8 +357,6 @@ async function main() {
 
       reeksGematchtePloegIds.add(h.ploeg.id);
       reeksGematchtePloegIds.add(a.ploeg.id);
-      reeksGematchteRbfaNamen.add(m.homeTeam.name);
-      reeksGematchteRbfaNamen.add(m.awayTeam.name);
 
       const dbMatch = reeksWedstrijden.find(
         (w) => w.thuis_ploeg_id === h.ploeg.id && w.uit_ploeg_id === a.ploeg.id
@@ -378,11 +390,14 @@ async function main() {
         );
       } else {
         totaal.verschil += 1;
-        verschilDetail(cfg.naam, m, h.ploeg.naam, a.ploeg.naam, dScore, rScore, verschillenLijst);
+        verschillenLijst.push(
+          `${cfg.naam} [${formatDatum(m.startTime)}]: ${h.ploeg.naam} - ${a.ploeg.naam} | Supabase: ${dScore} vs RBFA: ${rScore} (status: ${m.outcome?.status || "?"})`
+        );
       }
     }
 
-    const ok = reeksMissers === 0 && reeksGematchtePloegIds.size >= reeksPloegen.length - 1;
+    const ok =
+      reeksMissers === 0 && reeksGematchtePloegIds.size >= reeksPloegen.length - 1;
     if (ok) totaal.reeksenOk += 1;
     else totaal.reeksenProbleem += 1;
 
@@ -392,12 +407,6 @@ async function main() {
     );
 
     await sleep(400);
-  }
-
-  function verschilDetail(reeksNaam, m, thuis, uit, dScore, rScore, lijst) {
-    lijst.push(
-      `${reeksNaam} [${formatDatum(m.startTime)}]: ${thuis} - ${uit} | Supabase: ${dScore} vs RBFA: ${rScore} (status: ${m.outcome?.status || "?"})`
-    );
   }
 
   console.log("\n=== EINDTOTAAL OVER ALLE 13 REEKSEN ===");
@@ -415,15 +424,19 @@ async function main() {
   }
 
   if (nieuweScoresLijst.length > 0) {
-    console.log(`\n--- Nieuwe uitslagen die RBFA wél heeft (eerste 25 van ${nieuweScoresLijst.length}) ---`);
+    console.log(
+      `\n--- Nieuwe uitslagen die RBFA wél heeft (eerste 25 van ${nieuweScoresLijst.length}) ---`
+    );
     for (const regel of nieuweScoresLijst.slice(0, 25)) {
       console.log(`🆕 ${regel}`);
     }
   }
 
-  if (verschillendeLijstCheck(verschilCheck = verschillenLijst)) {
-    console.log(`\n--- Verschillen Supabase vs RBFA (eerste 25 van ${verschilCheck.length}) ---`);
-    for (const regel of verschilCheck.slice(0, 25)) {
+  if (verschillenLijst.length > 0) {
+    console.log(
+      `\n--- Verschillen Supabase vs RBFA (eerste 25 van ${verschillenLijst.length}) ---`
+    );
+    for (const regel of verschillenLijst.slice(0, 25)) {
       console.log(`🔄 ${regel}`);
     }
   }
@@ -436,10 +449,6 @@ async function main() {
   }
 
   console.log("\n✅ DRY-RUN KLAAR: er zijn 0 rijen gewijzigd in Supabase.");
-}
-
-function verschillendeLijstCheck(lijst) {
-  return Array.isArray(lijst) && lijst.length > 0;
 }
 
 main().catch((err) => {
