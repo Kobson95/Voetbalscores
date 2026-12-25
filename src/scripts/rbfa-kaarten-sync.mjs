@@ -7,8 +7,10 @@
 // - Groepeert op unieke rbfa_club_id (161 verzoeken i.p.v. 165).
 // - Voegt dubbele RBFA-spellingen met kapotte tekens ('¿' / '\ufffd') binnen dezelfde club samen
 //   (bv. "Durakovi¿ Meris" 4G + "Durakovic Meris" 1G → 5G).
+// - Strikt gescheiden per ploeg: kaarten worden ENKEL gezet op doelploeg(en) (A en/of B)
+//   waar de speler op RBFA effectief een kaart pakte (ook als hij met goals al bij de andere ploeg staat).
 // - Telt A- en B-kaarten van dezelfde speler binnen een club bij elkaar op en
-//   toont dat gecombineerde totaal bij elke doelploeg (A en/of B) in de 13 reeksen.
+//   toont dat gecombineerde totaal enkel bij de doelploeg(en) in de 13 reeksen waar hij een kaart pakte.
 // - Telt yellowred als rood + 1 (geel = yellow, rood = red + yellowred).
 // - Koppelt veilige naamvariaties (tweede voornaam / 1 typfout in familienaam / '¿'-tekens)
 //   aan bestaande rijen i.p.v. dubbele spelers aan te maken.
@@ -290,6 +292,13 @@ function vindDoelPloeg(clubPloegen, rawComplement) {
   return { ploeg: null, reden: "skip-null-meerdere-ploegen" };
 }
 
+function formatteerPerCompSplit(perComp) {
+  return [...perComp.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([comp, st]) => `${comp}: ${st.yellow}G/${st.red + st.yellowred}R`)
+    .join(" + ");
+}
+
 async function haalSupabaseTabelOp(tabel, selectCols = "*") {
   const pageSize = 1000;
   let offset = 0;
@@ -426,7 +435,7 @@ async function haalRbfaKaartenOp(clubId) {
 }
 
 async function main() {
-  console.log("=== RBFA KAARTEN SYNC (A+B OPGETELD — 13 REEKSEN / 201 PLOEGEN) ===");
+  console.log("=== RBFA KAARTEN SYNC (STRIKT GESCHEIDEN PER PLOEG — 13 REEKSEN / 201 PLOEGEN) ===");
   console.log(
     `Gevraagde modus: ${REQUESTED_MODE} | ALLOW_DECREASE: ${ALLOW_DECREASE} | INSERT_NEW_PLAYERS: ${INSERT_NEW_PLAYERS} | RESET_MISSING_IN_RBFA: ${RESET_MISSING_IN_RBFA}`
   );
@@ -476,7 +485,6 @@ async function main() {
   );
 
   const dbSpelersByPloeg = new Map(); // ploegId -> Map<naamSleutel, speler[]>
-  const dbSpelersByRbfaClub = new Map(); // rbfaClubId -> Map<naamSleutel, speler[]>
   const dbLijstByPloeg = new Map(); // ploegId -> speler[]
   const dbMetKaartCountByRbfaClub = new Map(); // rbfaClubId -> number
 
@@ -497,20 +505,11 @@ async function main() {
     const p = ploegById.get(s.ploeg_id);
     const club = clubById.get(p?.club_id);
     const rbfaClubId = String(club?.rbfa_club_id || "").trim();
-    if (rbfaClubId) {
-      if (!dbSpelersByRbfaClub.has(rbfaClubId)) {
-        dbSpelersByRbfaClub.set(rbfaClubId, new Map());
-      }
-      const cMap = dbSpelersByRbfaClub.get(rbfaClubId);
-      if (!cMap.has(sleutel)) cMap.set(sleutel, []);
-      cMap.get(sleutel).push(s);
-
-      if (Number(s.geel || 0) > 0 || Number(s.rood || 0) > 0) {
-        dbMetKaartCountByRbfaClub.set(
-          rbfaClubId,
-          (dbMetKaartCountByRbfaClub.get(rbfaClubId) || 0) + 1
-        );
-      }
+    if (rbfaClubId && (Number(s.geel || 0) > 0 || Number(s.rood || 0) > 0)) {
+      dbMetKaartCountByRbfaClub.set(
+        rbfaClubId,
+        (dbMetKaartCountByRbfaClub.get(rbfaClubId) || 0) + 1
+      );
     }
   }
 
@@ -526,7 +525,7 @@ async function main() {
   const verdachtLegeClubs = [];
   const verdachtLeegSet = new Set();
 
-  // Aggregeer per club + speler (A en B samen!)
+  // Aggregeer per club + speler (A en B samen voor het totaal, maar doelPloegIds blijft strikt per ploeg!)
   // key: `${rbfaClubId}||${naamSleutel}`
   const clubAgg = new Map();
 
@@ -555,6 +554,9 @@ async function main() {
     for (const c of cards) {
       if (!isGeldigeCompetitieKaart(c)) continue;
 
+      const ct = String(c.cardType || "").trim().toLowerCase();
+      if (ct !== "yellow" && ct !== "yellowred" && ct !== "red") continue;
+
       const fn = String(c.firstname || "").trim();
       const ln = String(c.lastname || "").trim();
       const naamSleutel = maakNaamSleutel(`${fn} ${ln}`);
@@ -574,31 +576,38 @@ async function main() {
           laatsteGeleTekst: "",
           doelPloegIds: new Set(),
           teamComplementen: new Set(),
+          perComp: new Map(), // compLabel -> { yellow, yellowred, red }
         });
       }
 
       const acc = clubAgg.get(key);
       const compLabel = String(c.teamComplement ?? "").trim().toUpperCase() || "ENIG";
       acc.teamComplementen.add(compLabel);
+      if (!acc.perComp.has(compLabel)) {
+        acc.perComp.set(compLabel, { yellow: 0, yellowred: 0, red: 0 });
+      }
+      const compStats = acc.perComp.get(compLabel);
 
       const { ploeg } = vindDoelPloeg(clubPloegen, c.teamComplement);
       if (ploeg) {
         acc.doelPloegIds.add(ploeg.id);
       }
 
-      const ct = String(c.cardType || "").trim().toLowerCase();
       const ms = Number(c.dateCard || 0);
 
       if (ct === "yellow") {
         acc.yellow++;
+        compStats.yellow++;
         if (ms > acc.laatsteGeleMs) {
           acc.laatsteGeleMs = ms;
           acc.laatsteGeleTekst = formatteerKaartDatum(ms) || "";
         }
       } else if (ct === "yellowred") {
         acc.yellowred++;
+        compStats.yellowred++;
       } else if (ct === "red") {
         acc.red++;
+        compStats.red++;
       }
     }
 
@@ -644,6 +653,15 @@ async function main() {
         }
         for (const pid of badAcc.doelPloegIds) cleanAcc.doelPloegIds.add(pid);
         for (const comp of badAcc.teamComplementen) cleanAcc.teamComplementen.add(comp);
+        for (const [comp, st] of badAcc.perComp.entries()) {
+          if (!cleanAcc.perComp.has(comp)) {
+            cleanAcc.perComp.set(comp, { yellow: 0, yellowred: 0, red: 0 });
+          }
+          const target = cleanAcc.perComp.get(comp);
+          target.yellow += st.yellow;
+          target.yellowred += st.yellowred;
+          target.red += st.red;
+        }
         clubAgg.delete(badKey);
         console.log(
           `🔗 RBFA ¿-merge: "${badAcc.lastname} ${badAcc.firstname}" (${badAcc.yellow}G/${badAcc.red + badAcc.yellowred}R) → "${cleanAcc.lastname} ${cleanAcc.firstname}" (totaal ${cleanAcc.yellow}G/${cleanAcc.red + cleanAcc.yellowred}R)`
@@ -652,15 +670,13 @@ async function main() {
     }
   }
 
-  // Voeg voor elke speler ook eventuele bestaande DB-ploegen binnen dezelfde club toe
-  // (bv. speler stond al in B-ploeg met goals/kaarten en pakte nu geel bij A-ploeg).
+  // Registreer exacte DB-matches ENKEL binnen doelPloegIds (strikt gescheiden per ploeg!).
+  // Een bestaande DB-rij bij de andere ploeg (bv. via goals) wordt hier dus bewust NIET meer toegevoegd.
   const exactMatchedDbIds = new Set();
   for (const acc of clubAgg.values()) {
-    const exactInClub =
-      dbSpelersByRbfaClub.get(acc.rbfaClubId)?.get(acc.naamSleutel) || [];
-    for (const h of exactInClub) {
-      if (h.ploeg_id) {
-        acc.doelPloegIds.add(h.ploeg_id);
+    for (const ploegId of acc.doelPloegIds) {
+      const exactInPloeg = dbSpelersByPloeg.get(ploegId)?.get(acc.naamSleutel) || [];
+      for (const h of exactInPloeg) {
         exactMatchedDbIds.add(h.id);
       }
     }
@@ -673,13 +689,14 @@ async function main() {
   const nieuwToeTeVoegen = [];
   const naamVariaties = [];
   const abOpgeteld = [];
+  let abOpgeteldBeideInReeksen = 0;
+  let abOpgeteld1PloegInReeksen = 0;
   const gewijzigdeVoorbeelden = [];
   const gematchteDbIds = new Set();
 
   for (const acc of clubAgg.values()) {
     if (acc.doelPloegIds.size === 0) {
-      // Speler pakte enkel kaarten bij een A-/ander elftal dat niet in onze 13 reeksen zit
-      // én staat niet in public.spelers in één van onze 13 reeksen.
+      // Speler pakte enkel kaarten bij een A-/ander elftal dat niet in onze 13 reeksen zit.
       continue;
     }
 
@@ -691,8 +708,12 @@ async function main() {
       .filter(Boolean);
 
     if (acc.teamComplementen.size > 1) {
+      const splitTekst = formatteerPerCompSplit(acc.perComp);
+      if (doelPloegen.length > 1) abOpgeteldBeideInReeksen++;
+      else abOpgeteld1PloegInReeksen++;
+
       abOpgeteld.push(
-        `[${[...acc.teamComplementen].sort().join("+")}] ${acc.lastname} ${acc.firstname} (${doelPloegen.map((p) => p.naam).join(" & ")}): geel=${rbfaGeel}, rood=${rbfaRood}, laatste=${rbfaLaatste || "-"}`
+        `[${splitTekst}] ${acc.lastname} ${acc.firstname} (${doelPloegen.map((p) => p.naam).join(" & ")}) → totaal ${rbfaGeel}G/${rbfaRood}R, laatste=${rbfaLaatste || "-"}${doelPloegen.length === 1 ? " [1 doelploeg in 13 reeksen]" : ""}`
       );
     }
 
@@ -831,7 +852,7 @@ async function main() {
     }
   }
 
-  // Check DB-spelers met kaarten in Supabase maar 0 kaarten in RBFA
+  // Check DB-spelers met kaarten in Supabase maar 0 kaarten in RBFA voor die specifieke ploeg
   const dbMetKaartZonderRbfa = [];
   for (const s of spelers) {
     const dbGeel = Number(s.geel || 0);
@@ -846,9 +867,35 @@ async function main() {
       continue;
     }
 
+    const sleutel = maakNaamSleutel(`${s.voornaam || ""} ${s.achternaam || ""}`);
+    let otherAcc = clubAgg.get(`${rbfaClubId}||${sleutel}`);
+    if (!otherAcc) {
+      const clubEntries = entriesByClub.get(rbfaClubId) || [];
+      const varMatches = clubEntries.filter(
+        ([k, a]) =>
+          clubAgg.has(k) &&
+          a.doelPloegIds.size > 0 &&
+          !a.doelPloegIds.has(s.ploeg_id) &&
+          isZekerNaamVariatie(
+            `${s.voornaam || ""} ${s.achternaam || ""}`,
+            `${a.lastname} ${a.firstname}`
+          )
+      );
+      if (varMatches.length === 1) otherAcc = varMatches[0][1];
+    }
+
+    let lekInfo = "";
+    if (otherAcc && otherAcc.doelPloegIds.size > 0 && !otherAcc.doelPloegIds.has(s.ploeg_id)) {
+      const anderePloegen = [...otherAcc.doelPloegIds]
+        .map((id) => ploegById.get(id)?.naam)
+        .filter(Boolean)
+        .join(" & ");
+      lekInfo = `  ↳ [exactInClub-lek! RBFA-kaart enkel bij ${anderePloegen}: ${formatteerPerCompSplit(otherAcc.perComp)}]`;
+    }
+
     const label = `[${p?.naam || "?"}] ${s.voornaam} ${s.achternaam}`;
     dbMetKaartZonderRbfa.push(
-      `${label}: DB geel=${dbGeel}, rood=${dbRood}, laatste=${s.laatste_gele_kaart || "-"}`
+      `${label}: DB goals=${Number(s.goals || 0)}, geel=${dbGeel}, rood=${dbRood}, laatste=${s.laatste_gele_kaart || "-"}${lekInfo}`
     );
 
     if (RESET_MISSING_IN_RBFA) {
@@ -865,6 +912,8 @@ async function main() {
     clubsMetFout: apiFouten.length,
     verdachtLegeClubs: verdachtLegeClubs.length,
     abOpgeteldeSpelers: abOpgeteld.length,
+    abOpgeteldBeideInReeksen,
+    abOpgeteld1PloegInReeksen,
     naamVariatiesGekoppeld: naamVariaties.length,
     teUpdatenSpelers: updates.length,
     teToeTeVoegenSpelers: inserts.length,
@@ -886,8 +935,8 @@ async function main() {
     for (const nv of naamVariaties) console.log(`🔀 ${nv}`);
   }
   if (abOpgeteld.length > 0) {
-    console.log(`\n--- A+B opgetelde spelers (max 30 van ${abOpgeteld.length}) ---`);
-    for (const ab of abOpgeteld.slice(0, 30)) console.log(`➕ ${ab}`);
+    console.log(`\n--- Alle A+B opgetelde spelers (${abOpgeteld.length}) ---`);
+    for (const ab of abOpgeteld) console.log(`➕ ${ab}`);
   }
   if (gewijzigdeVoorbeelden.length > 0) {
     console.log("\n--- Voorbeelden wijzigingen (max 35) ---");
@@ -905,9 +954,9 @@ async function main() {
   }
   if (dbMetKaartZonderRbfa.length > 0) {
     console.log(
-      `\n--- DB-spelers met kaart maar 0 in RBFA (${RESET_MISSING_IN_RBFA ? "op 0 gezet" : "nog ongemoeid"}, max 30 van ${dbMetKaartZonderRbfa.length}) ---`
+      `\n--- DB-spelers met kaart maar 0 in RBFA voor die ploeg (${RESET_MISSING_IN_RBFA ? "op 0 gezet" : "nog ongemoeid"}, ${dbMetKaartZonderRbfa.length}) ---`
     );
-    for (const d of dbMetKaartZonderRbfa.slice(0, 30)) console.log(`❓ ${d}`);
+    for (const d of dbMetKaartZonderRbfa) console.log(`❓ ${d}`);
   }
 
   if (!DO_WRITE) {
