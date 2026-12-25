@@ -1,0 +1,38 @@
+name: RBFA Kaarten Dry-Run (alleen lezen)
+
+on:
+  push:
+    branches:
+      - rbfa-sync
+    paths:
+      - "src/scripts/rbfa-kaarten-dry-run.mjs"
+      - ".github/workflows/rbfa-kaarten-dry-run.yml"
+  workflow_dispatch:
+    inputs:
+      club_id:
+        description: "ALL voor alle 165 clubs, of specifieke RBFA clubId (bv. 1126)"
+        required: false
+        default: "ALL"
+
+permissions:
+  contents: read
+
+jobs:
+  kaarten-dry-run:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Code ophalen
+        uses: actions/checkout@v4
+
+      - name: Node 22 instellen
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: RBFA kaarten dry-run uitvoeren (0 writes)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          CLUB_ID: ${{ github.event.inputs.club_id || 'ALL' }}
+        run: node src/scripts/rbfa-kaarten-dry-run.mjs

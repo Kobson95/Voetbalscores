@@ -1,0 +1,56 @@
+name: RBFA Uitslagen Sync
+
+on:
+  schedule:
+    # Zaterdag 22:15 UTC (23:15 CET / 00:15 CEST)
+    - cron: "15 22 * * 6"
+    # Zondag 17:30 UTC (18:30 CET / 19:30 CEST)
+    - cron: "30 17 * * 0"
+    # Maandag 07:30 UTC (08:30 CET / 09:30 CEST)
+    - cron: "30 7 * * 1"
+    # Woensdag 22:00 UTC (inhaalwedstrijden)
+    - cron: "0 22 * * 3"
+  workflow_dispatch:
+    inputs:
+      sync_mode:
+        description: "write of dry-run"
+        required: false
+        default: "write"
+      days_back:
+        description: "Aantal dagen terug"
+        required: false
+        default: "21"
+      days_ahead:
+        description: "Aantal dagen vooruit"
+        required: false
+        default: "7"
+      overwrite_existing:
+        description: "Bestaande afwijkende scores overschrijven? (true/false)"
+        required: false
+        default: "false"
+
+permissions:
+  contents: read
+
+jobs:
+  sync-uitslagen:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Code ophalen
+        uses: actions/checkout@v4
+
+      - name: Node 22 instellen
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: RBFA uitslagen synchroniseren
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          SYNC_MODE: ${{ github.event.inputs.sync_mode || 'write' }}
+          DAYS_BACK: ${{ github.event.inputs.days_back || '21' }}
+          DAYS_AHEAD: ${{ github.event.inputs.days_ahead || '7' }}
+          OVERWRITE_EXISTING: ${{ github.event.inputs.overwrite_existing || 'false' }}
+        run: node src/scripts/rbfa-sync.mjs
