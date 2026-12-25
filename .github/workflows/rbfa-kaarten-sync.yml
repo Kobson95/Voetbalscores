@@ -1,0 +1,47 @@
+name: RBFA Kaarten Sync
+
+on:
+  schedule:
+    # Maandag 08:30 UTC (09:30 CET / 10:30 CEST) — alle weekendkaarten verwerkt
+    - cron: "30 8 * * 1"
+    # Donderdag 06:30 UTC (07:30 CET / 08:30 CEST) — laat afgesloten / inhaalmatchen
+    - cron: "30 6 * * 4"
+  workflow_dispatch:
+    inputs:
+      sync_mode:
+        description: "write of dry-run"
+        required: false
+        default: "write"
+      allow_decrease:
+        description: "Lagere RBFA-aantallen overnemen? (true/false)"
+        required: false
+        default: "false"
+      insert_new_players:
+        description: "Nieuwe RBFA-spelers automatisch aanmaken? (true/false)"
+        required: false
+        default: "false"
+
+permissions:
+  contents: read
+
+jobs:
+  sync-kaarten:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Code ophalen
+        uses: actions/checkout@v4
+
+      - name: Node 22 instellen
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: RBFA kaarten synchroniseren
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          SYNC_MODE: ${{ github.event.inputs.sync_mode || 'write' }}
+          ALLOW_DECREASE: ${{ github.event.inputs.allow_decrease || 'false' }}
+          INSERT_NEW_PLAYERS: ${{ github.event.inputs.insert_new_players || 'false' }}
+        run: node src/scripts/rbfa-kaarten-sync.mjs
