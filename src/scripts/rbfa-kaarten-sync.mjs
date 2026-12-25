@@ -5,10 +5,12 @@
 // Regels:
 // - Filtert strikt op category === 'Eerste Elftal' en organization === 'KBVB'.
 // - Groepeert op unieke rbfa_club_id (161 verzoeken i.p.v. 165).
+// - Voegt dubbele RBFA-spellingen met kapotte tekens ('¿' / '\ufffd') binnen dezelfde club samen
+//   (bv. "Durakovi¿ Meris" 4G + "Durakovic Meris" 1G → 5G).
 // - Telt A- en B-kaarten van dezelfde speler binnen een club bij elkaar op en
 //   toont dat gecombineerde totaal bij elke doelploeg (A en/of B) in de 13 reeksen.
 // - Telt yellowred als rood + 1 (geel = yellow, rood = red + yellowred).
-// - Koppelt veilige naamvariaties (tweede voornaam / 1 typfout in familienaam)
+// - Koppelt veilige naamvariaties (tweede voornaam / 1 typfout in familienaam / '¿'-tekens)
 //   aan bestaande rijen i.p.v. dubbele spelers aan te maken.
 // - Raakt 'goals', namen en slugs van bestaande spelers NOOIT aan.
 // - Dubbele DB-rijen binnen dezelfde ploeg worden veilig overgeslagen.
@@ -97,6 +99,65 @@ function levenshtein(a, b) {
   return prev[n];
 }
 
+function normaliseerMaskWoorden(tekst) {
+  return String(tekst || "")
+    .toLowerCase()
+    .replace(/ł/g, "l")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[\u00bf\ufffd]/g, "_")
+    .replace(/[^a-z0-9_]+/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+function isWildcardWoordMatch(a, b) {
+  if (!a.includes("_") && !b.includes("_")) return false;
+  if (a.length < 4 || b.length < 4) return false;
+  const zonderA = a.replace(/_/g, "");
+  const zonderB = b.replace(/_/g, "");
+  if (zonderA.length < 3 || zonderB.length < 3) return false;
+
+  // Zelfde lengte, elk niet-'_' teken komt overeen (bv. deved_i_ ↔ devedzic, durakovi_ ↔ durakovic)
+  if (a.length === b.length) {
+    let gelijk = true;
+    for (let i = 0; i < a.length; i++) {
+      if (a[i] !== "_" && b[i] !== "_" && a[i] !== b[i]) {
+        gelijk = false;
+        break;
+      }
+    }
+    if (gelijk) return true;
+  }
+
+  // '_' als overtollig teken tussen letters (bv. octa_vio ↔ octavio, ma_rio ↔ mario)
+  if (zonderA === zonderB) return true;
+
+  return false;
+}
+
+function isMaskNaamMatch(naamA, naamB) {
+  const mA = normaliseerMaskWoorden(naamA);
+  const mB = normaliseerMaskWoorden(naamB);
+  if (mA.length < 2 || mB.length < 2) return false;
+
+  const usedB = new Set();
+  const restA = [];
+  for (const w of mA) {
+    const idx = mB.findIndex((rw, i) => !usedB.has(i) && rw === w);
+    if (idx !== -1) usedB.add(idx);
+    else restA.push(w);
+  }
+  const restB = mB.filter((_, i) => !usedB.has(i));
+  return (
+    usedB.size >= 1 &&
+    restA.length === 1 &&
+    restB.length === 1 &&
+    isWildcardWoordMatch(restA[0], restB[0])
+  );
+}
+
 function isZekerNaamVariatie(dbNaamTekst, rbfaNaamTekst) {
   const dbW = normaliseerWoorden(dbNaamTekst);
   const rbfaW = normaliseerWoorden(rbfaNaamTekst);
@@ -129,6 +190,11 @@ function isZekerNaamVariatie(dbNaamTekst, rbfaNaamTekst) {
         return true;
       }
     }
+  }
+
+  // Regel 3: kapotte tekenset in RBFA ('¿' / '\ufffd') zoals "Deved¿i¿" ↔ "Devedzic"
+  if (isMaskNaamMatch(dbNaamTekst, rbfaNaamTekst)) {
+    return true;
   }
 
   return false;
@@ -545,6 +611,47 @@ async function main() {
     }
   }
 
+  // Voeg dubbele RBFA-entries binnen dezelfde club samen als één spelling '¿' / '\ufffd' bevat
+  // (bv. "Durakovi¿ Meris" 4× geel + "Durakovic Meris" 1× geel → 5× geel)
+  const entriesByClub = new Map();
+  for (const [key, acc] of clubAgg.entries()) {
+    if (!entriesByClub.has(acc.rbfaClubId)) entriesByClub.set(acc.rbfaClubId, []);
+    entriesByClub.get(acc.rbfaClubId).push([key, acc]);
+  }
+  const heeftKapotTeken = (acc) =>
+    /[\u00bf\ufffd]/.test(`${acc.lastname} ${acc.firstname}`);
+
+  for (const lijst of entriesByClub.values()) {
+    const kapot = lijst.filter(([, acc]) => heeftKapotTeken(acc));
+    const schoon = lijst.filter(([, acc]) => !heeftKapotTeken(acc));
+    for (const [badKey, badAcc] of kapot) {
+      if (!clubAgg.has(badKey)) continue;
+      const matches = schoon.filter(([cleanKey, cleanAcc]) => {
+        if (!clubAgg.has(cleanKey)) return false;
+        return isMaskNaamMatch(
+          `${cleanAcc.lastname} ${cleanAcc.firstname}`,
+          `${badAcc.lastname} ${badAcc.firstname}`
+        );
+      });
+      if (matches.length === 1) {
+        const [, cleanAcc] = matches[0];
+        cleanAcc.yellow += badAcc.yellow;
+        cleanAcc.yellowred += badAcc.yellowred;
+        cleanAcc.red += badAcc.red;
+        if (badAcc.laatsteGeleMs > cleanAcc.laatsteGeleMs) {
+          cleanAcc.laatsteGeleMs = badAcc.laatsteGeleMs;
+          cleanAcc.laatsteGeleTekst = badAcc.laatsteGeleTekst;
+        }
+        for (const pid of badAcc.doelPloegIds) cleanAcc.doelPloegIds.add(pid);
+        for (const comp of badAcc.teamComplementen) cleanAcc.teamComplementen.add(comp);
+        clubAgg.delete(badKey);
+        console.log(
+          `🔗 RBFA ¿-merge: "${badAcc.lastname} ${badAcc.firstname}" (${badAcc.yellow}G/${badAcc.red + badAcc.yellowred}R) → "${cleanAcc.lastname} ${cleanAcc.firstname}" (totaal ${cleanAcc.yellow}G/${cleanAcc.red + cleanAcc.yellowred}R)`
+        );
+      }
+    }
+  }
+
   // Voeg voor elke speler ook eventuele bestaande DB-ploegen binnen dezelfde club toe
   // (bv. speler stond al in B-ploeg met goals/kaarten en pakte nu geel bij A-ploeg).
   const exactMatchedDbIds = new Set();
@@ -593,7 +700,7 @@ async function main() {
       const ploegMap = dbSpelersByPloeg.get(ploeg.id) || new Map();
       let hits = ploegMap.get(acc.naamSleutel) || [];
 
-      // Veilige naamvariatie-check binnen dezelfde ploeg (bv. Morel / Hofman(s))
+      // Veilige naamvariatie-check binnen dezelfde ploeg (bv. Morel / Hofman(s) / Deved¿i¿)
       if (hits.length === 0) {
         const kandidaten = (dbLijstByPloeg.get(ploeg.id) || []).filter(
           (s) =>
