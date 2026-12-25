@@ -31,6 +31,7 @@ export interface WedstrijdRauw {
   reeks_id: string;
   speeldag?: string | number | null;
   datum?: string | null;
+  aftrap_uur?: string | null;
   thuis_ploeg_id?: string | null;
   thuisploeg_id?: string | null;
   uit_ploeg_id?: string | null;
@@ -48,6 +49,7 @@ export interface VerrijkteWedstrijd {
   speeldagNummer: number | null;
   speeldagLabel: string;
   datum: string | null;
+  aftrap_uur: string | null;
   thuisPloegId: string;
   uitPloegId: string;
   thuisNaam: string;
@@ -120,6 +122,18 @@ function parseSpeeldagInfo(raw: string | number | null | undefined): {
   const nummer = match ? Number(match[1]) : null;
   const label = /^\d+$/.test(s) ? `Speeldag ${s}` : s;
   return { nummer, label };
+}
+
+function parseAftrapUur(raw: string | null | undefined): string | null {
+  const s = String(raw ?? "").trim();
+  if (!s) return null;
+  const match = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+  if (!match) return null;
+  const hh = match[1].padStart(2, "0");
+  const mm = match[2];
+  const ss = (match[3] || "00").padStart(2, "0");
+  if (hh === "00" && mm === "00" && ss === "00") return null;
+  return `${hh}:${mm}`;
 }
 
 function leesScores(w: WedstrijdRauw): {
@@ -309,6 +323,7 @@ export function verrijkWedstrijdenVoorReeks(
         speeldagNummer: sd.nummer,
         speeldagLabel: sd.label,
         datum: w.datum ?? null,
+        aftrap_uur: parseAftrapUur(w.aftrap_uur),
         thuisPloegId: thuisId,
         uitPloegId: uitId,
         thuisNaam: ploegNamen[thuisId] ?? "Onbekende ploeg",
@@ -327,6 +342,9 @@ export function verrijkWedstrijdenVoorReeks(
     const datA = a.datum ?? "";
     const datB = b.datum ?? "";
     if (datA !== datB) return datA.localeCompare(datB);
+    const uurA = a.aftrap_uur ?? "99:99";
+    const uurB = b.aftrap_uur ?? "99:99";
+    if (uurA !== uurB) return uurA.localeCompare(uurB);
     return a.thuisNaam.localeCompare(b.thuisNaam, "nl");
   });
 
