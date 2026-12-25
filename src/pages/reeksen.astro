@@ -41,6 +41,47 @@ function normalizeTeamServer(naam: string): string {
   return String(naam || "").replace(/\s+/g, " ").trim();
 }
 
+function normaliseerWedstrijdVoorfaits(w: WedstrijdRauw): WedstrijdRauw {
+  const status = String(w.status ?? "").trim().toLowerCase();
+  const heeftThuis =
+    (w.thuis_score !== undefined &&
+      w.thuis_score !== null &&
+      String(w.thuis_score).trim() !== "") ||
+    (w.goals_thuis !== undefined &&
+      w.goals_thuis !== null &&
+      String(w.goals_thuis).trim() !== "");
+  const heeftUit =
+    (w.uit_score !== undefined &&
+      w.uit_score !== null &&
+      String(w.uit_score).trim() !== "") ||
+    (w.goals_uit !== undefined &&
+      w.goals_uit !== null &&
+      String(w.goals_uit).trim() !== "");
+
+  if (!heeftThuis || !heeftUit) {
+    // forfait_thuis = 5-0 (thuis wint), forfait_uit = 0-5 (uit wint)
+    if (status === "forfait_thuis") {
+      return {
+        ...w,
+        thuis_score: 5,
+        uit_score: 0,
+        goals_thuis: 5,
+        goals_uit: 0,
+      };
+    }
+    if (status === "forfait_uit") {
+      return {
+        ...w,
+        thuis_score: 0,
+        uit_score: 5,
+        goals_thuis: 0,
+        goals_uit: 5,
+      };
+    }
+  }
+  return w;
+}
+
 type WedstrijdMetUur = VerrijkteWedstrijd & {
   aftrap_uur?: string | null;
 };
@@ -56,14 +97,16 @@ let alleSbVerrijkteWedstrijden: WedstrijdMetUur[] = [];
 
 let supabaseReeksen: ReeksItem[] = [];
 let supabasePloegen: PloegItem[] = [];
-let supabaseWedstrijden: WedstrijdRauw[] = [];
+let genormaliseerdeWedstrijden: WedstrijdRauw[] = [];
 
 try {
   const sbData = await laadSupabaseBasisData();
   if (sbData && Array.isArray(sbData.reeksen) && sbData.reeksen.length > 0) {
     supabaseReeksen = sbData.reeksen;
     supabasePloegen = sbData.ploegen ?? [];
-    supabaseWedstrijden = sbData.wedstrijden ?? [];
+    genormaliseerdeWedstrijden = (sbData.wedstrijden ?? []).map(
+      normaliseerWedstrijdVoorfaits
+    );
     actueleReeksen = Array.from(
       new Set([
         ...sbData.reeksen.map((r) => String(r.naam || "").trim()).filter(Boolean),
@@ -78,7 +121,7 @@ try {
       const rStand = berekenStandVoorReeks(
         reeksObj.id,
         supabasePloegen,
-        supabaseWedstrijden
+        genormaliseerdeWedstrijden
       );
       for (const rij of rStand) {
         alleSbPloegenRows.push({
@@ -98,7 +141,7 @@ try {
       const rWed = verrijkWedstrijdenVoorReeks(
         reeksObj.id,
         supabasePloegen,
-        supabaseWedstrijden
+        genormaliseerdeWedstrijden
       );
       rWed.forEach((w, idx) => {
         alleSbVerrijkteWedstrijden.push({
@@ -120,6 +163,9 @@ try {
 
     const sbSpelers = await laadSpelersStatistieken(sbData.clubs ?? []);
     if (sbSpelers.length > 0) {
+      const ploegById = new Map<string, PloegItem>(
+        supabasePloegen.map((p) => [String(p.id), p])
+      );
       const ploegenByClubId = new Map<string, PloegItem[]>();
       for (const p of supabasePloegen) {
         const cid = String(p.club_id ?? "");
@@ -135,25 +181,60 @@ try {
         const spelerNaam = String(sp.naam ?? "").trim();
         if (!spelerNaam) continue;
 
+        const spExtra = sp as typeof sp & {
+          ploegId?: string | null;
+          ploeg_id?: string | null;
+          ploegNaam?: string | null;
+          ploeg_naam?: string | null;
+        };
+        const directPloegId = String(
+          spExtra.ploegId ?? spExtra.ploeg_id ?? ""
+        ).trim();
+        const spPloegNaamRaw = String(
+          spExtra.ploegNaam ?? spExtra.ploeg_naam ?? ""
+        ).trim();
+        const spPloegSlug = spPloegNaamRaw ? maakSlug(spPloegNaamRaw) : "";
+
         const cid = String(sp.clubId ?? "");
         const clubPloegen = ploegenByClubId.get(cid) ?? [];
         const spReeks = String(sp.reeksNaam ?? "").trim();
+        const spReeksSlug = spReeks ? maakSlug(spReeks) : "";
 
         const gekoppeldePloeg =
-          clubPloegen.find(
-            (p) =>
-              reeksNaamById.get(String(p.reeks_id))?.trim().toLowerCase() ===
-              spReeks.toLowerCase()
-          ) ?? clubPloegen[0];
+          (directPloegId ? ploegById.get(directPloegId) : undefined) ??
+          (spPloegNaamRaw
+            ? clubPloegen.find(
+                (p) =>
+                  p.naam.trim().toLowerCase() === spPloegNaamRaw.toLowerCase() ||
+                  (spPloegSlug !== "" && maakSlug(p.naam) === spPloegSlug)
+              ) ??
+              supabasePloegen.find(
+                (p) =>
+                  p.naam.trim().toLowerCase() === spPloegNaamRaw.toLowerCase() ||
+                  (spPloegSlug !== "" && maakSlug(p.naam) === spPloegSlug)
+              )
+            : undefined) ??
+          (spReeks
+            ? clubPloegen.find((p) => {
+                const rNaam = reeksNaamById.get(String(p.reeks_id))?.trim() ?? "";
+                return (
+                  rNaam.toLowerCase() === spReeks.toLowerCase() ||
+                  (spReeksSlug !== "" && maakSlug(rNaam) === spReeksSlug)
+                );
+              })
+            : undefined) ??
+          clubPloegen[0];
 
         const ploegNaam = normalizeTeamServer(
-          String(gekoppeldePloeg?.naam ?? sp.clubNaam ?? "").trim()
+          String(gekoppeldePloeg?.naam ?? spPloegNaamRaw ?? sp.clubNaam ?? "").trim()
         );
+        const ploegReeksNaam = String(
+          reeksNaamById.get(String(gekoppeldePloeg?.reeks_id ?? "")) ?? ""
+        ).trim();
         const reeksNaam =
-          spReeks ||
-          String(
-            reeksNaamById.get(String(gekoppeldePloeg?.reeks_id ?? "")) ?? ""
-          ).trim();
+          directPloegId && ploegReeksNaam
+            ? ploegReeksNaam
+            : spReeks || ploegReeksNaam;
 
         if (!ploegNaam) continue;
 
@@ -191,16 +272,6 @@ if (!heeftSupabaseReeksen && !foutmelding) {
     "Er zijn momenteel geen reeksen gevonden in Supabase. Controleer de verbinding of probeer later opnieuw.";
 }
 
-const ploegenRowsAll: Record<string, string>[] = alleSbPloegenRows;
-const wedstrijdenRowsAll: Record<string, string>[] = [];
-const kaartenRowsAll: Record<string, string>[] = sbKaartenRows;
-const topschuttersRowsAll: Record<string, string>[] = sbTopschuttersRows;
-
-const effectievePloegenRowsAll = alleSbPloegenRows;
-const effectieveWedstrijdenRowsAll: Record<string, string>[] = [];
-const effectieveKaartenRows = sbKaartenRows;
-const effectieveTopschuttersRows = sbTopschuttersRows;
-
 const urlParamReeks =
   Astro.url.searchParams.get("reeks") ||
   Astro.url.searchParams.get("divisie") ||
@@ -219,33 +290,6 @@ const actueleReeksObj = supabaseReeksen.find(
 );
 const actueleReeksId = actueleReeksObj?.id ?? "";
 
-const gekozenPloegen = [
-  ...filterByReeks(effectievePloegenRowsAll, startReeksLabel, "ploegen"),
-].sort((a, b) => {
-  const ptnDiff =
-    toNumber(pickField(b, ["punten", "ptn", "pts"], "0"), 0) -
-    toNumber(pickField(a, ["punten", "ptn", "pts"], "0"), 0);
-  if (ptnDiff !== 0) return ptnDiff;
-  const wDiff =
-    toNumber(pickField(b, ["w", "gewonnen"], "0"), 0) -
-    toNumber(pickField(a, ["w", "gewonnen"], "0"), 0);
-  if (wDiff !== 0) return wDiff;
-  const dsDiff =
-    toNumber(pickField(b, ["ds", "doelsaldo", "saldo"], "0"), 0) -
-    toNumber(pickField(a, ["ds", "doelsaldo", "saldo"], "0"), 0);
-  if (dsDiff !== 0) return dsDiff;
-  const dvDiff =
-    toNumber(pickField(b, ["dv", "goals voor", "doelpunten voor"], "0"), 0) -
-    toNumber(pickField(a, ["dv", "goals voor", "doelpunten voor"], "0"), 0);
-  if (dvDiff !== 0) return dvDiff;
-  return pickField(a, ["ploeg", "team", "naam"], "").localeCompare(
-    pickField(b, ["ploeg", "team", "naam"], ""),
-    "nl"
-  );
-});
-
-const gekozenWedstrijdenRaw: Record<string, string>[] = [];
-
 let verrijkteWedstrijden: WedstrijdMetUur[] = [];
 let standenInReeks: PloegRij[] = [];
 const vormPerPloegInReeks: Record<string, StandenVormItem[]> = {};
@@ -254,12 +298,12 @@ if (actueleReeksId) {
   const sbStand = berekenStandVoorReeks(
     actueleReeksId,
     supabasePloegen,
-    supabaseWedstrijden
+    genormaliseerdeWedstrijden
   );
   const sbWedstrijden = verrijkWedstrijdenVoorReeks(
     actueleReeksId,
     supabasePloegen,
-    supabaseWedstrijden
+    genormaliseerdeWedstrijden
   );
 
   standenInReeks = sbStand.map((rij) => ({
@@ -291,8 +335,6 @@ if (actueleReeksId) {
   }));
 }
 
-const bundelVerrijkteWedstrijden = alleSbVerrijkteWedstrijden;
-
 for (const stand of standenInReeks) {
   const standSlug = normaliseerSlug(stand.ploeg);
   if (!standSlug) continue;
@@ -317,10 +359,26 @@ for (const stand of standenInReeks) {
 }
 
 const gekozenKaarten = filterByReeks(
-  effectieveKaartenRows,
+  sbKaartenRows,
   startReeksLabel,
   "kaarten"
 );
+
+const gekozenKaartenGesorteerd = [...gekozenKaarten].sort((a, b) => {
+  const roodDiff =
+    toNumber(pickField(b, ["rood", "rode kaarten", "red"], "0"), 0) -
+    toNumber(pickField(a, ["rood", "rode kaarten", "red"], "0"), 0);
+  if (roodDiff !== 0) return roodDiff;
+  const geelDiff =
+    toNumber(pickField(b, ["geel", "gele kaarten", "yellow"], "0"), 0) -
+    toNumber(pickField(a, ["geel", "gele kaarten", "yellow"], "0"), 0);
+  if (geelDiff !== 0) return geelDiff;
+  return pickField(a, ["speler", "naam", "player"], "").localeCompare(
+    pickField(b, ["speler", "naam", "player"], ""),
+    "nl"
+  );
+});
+
 const uniekePloegenKaartenMap = new Map<string, string>();
 for (const rauw of [
   ...standenInReeks.map((p) => p.ploeg),
@@ -375,7 +433,7 @@ const kaartenPerPloegGroepen = Array.from(uniekePloegenKaartenMap.values())
   });
 
 const gekozenTopschutters = [
-  ...filterByReeks(effectieveTopschuttersRows, startReeksLabel, "topschutters"),
+  ...filterByReeks(sbTopschuttersRows, startReeksLabel, "topschutters"),
 ].sort(
   (a, b) =>
     toNumber(
@@ -404,47 +462,47 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
 >
   <style is:global slot="head">
     .reeksen-header {
-      padding-top: 1.35rem;
-      padding-bottom: 0.65rem;
+      padding-top: 1.25rem;
+      padding-bottom: 0.55rem;
       scroll-margin-top: 84px;
     }
 
     [data-reeksen-data] {
       opacity: 1;
-      transition: opacity 0.08s ease;
+      transition: opacity 0.1s ease;
     }
 
     .reeksen-banner {
       position: relative;
       overflow: hidden;
       background:
-        radial-gradient(circle at 90% 14%, rgba(34, 197, 94, 0.14), transparent 44%),
-        linear-gradient(155deg, rgba(20, 30, 51, 0.98), rgba(11, 18, 33, 0.98));
-      border: 1px solid rgba(148, 163, 184, 0.16);
-      border-radius: 20px;
-      padding: 1.45rem 1.6rem;
+        radial-gradient(circle at 92% 12%, rgba(34, 197, 94, 0.1), transparent 46%),
+        linear-gradient(155deg, rgba(17, 26, 46, 0.96), rgba(10, 16, 30, 0.98));
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      border-radius: 18px;
+      padding: 1.35rem 1.55rem;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 1rem;
       flex-wrap: wrap;
       box-shadow:
-        0 18px 40px -22px rgba(0, 0, 0, 0.7),
-        inset 0 1px 0 rgba(255, 255, 255, 0.05);
+        0 16px 36px -22px rgba(0, 0, 0, 0.65),
+        inset 0 1px 0 rgba(255, 255, 255, 0.04);
     }
 
     .reeksen-kicker {
       display: inline-flex;
       align-items: center;
       gap: 0.4rem;
-      font-size: 0.75rem;
+      font-size: 0.74rem;
       font-weight: 700;
       color: #86efac;
-      background: rgba(34, 197, 94, 0.12);
-      border: 1px solid rgba(74, 222, 128, 0.25);
-      padding: 0.24rem 0.72rem;
+      background: rgba(34, 197, 94, 0.1);
+      border: 1px solid rgba(74, 222, 128, 0.22);
+      padding: 0.22rem 0.68rem;
       border-radius: 999px;
-      margin-bottom: 0.5rem;
+      margin-bottom: 0.48rem;
     }
 
     .reeksen-kicker-dot {
@@ -455,50 +513,53 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
     }
 
     .reeksen-banner h1 {
-      font-size: clamp(1.55rem, 3.6vw, 2.15rem);
+      font-size: clamp(1.5rem, 3.4vw, 2.05rem);
       line-height: 1.14;
       letter-spacing: -0.025em;
       font-weight: 800;
-      margin: 0 0 0.32rem;
+      margin: 0 0 0.28rem;
       color: #f8fafc;
     }
 
     .reeksen-sub {
-      color: var(--text-muted);
-      font-size: 0.9rem;
+      color: var(--text-muted, #94a3b8);
+      font-size: 0.88rem;
       margin: 0;
     }
 
     .reeksen-banner-actions {
       display: flex;
-      gap: 0.5rem;
+      gap: 0.48rem;
       flex-wrap: wrap;
     }
 
     .reeksen-tabs {
       display: flex;
       align-items: center;
-      gap: 0.5rem;
+      gap: 0.45rem;
       flex-wrap: wrap;
-      margin: 1rem 0 1.05rem;
+      margin: 0.95rem 0 1rem;
     }
 
     .tab-btn {
-      padding: 0.5rem 0.98rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0.48rem 0.96rem;
       border-radius: 999px;
-      border: 1px solid rgba(148, 163, 184, 0.18);
-      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      background: rgba(15, 23, 42, 0.82);
       color: #cbd5e1;
-      font-size: 0.84rem;
+      font-size: 0.83rem;
       font-weight: 700;
       cursor: pointer;
-      transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+      transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
       text-decoration: none;
     }
 
     .tab-btn:hover {
       color: #f8fafc;
-      border-color: rgba(74, 222, 128, 0.45);
+      border-color: rgba(74, 222, 128, 0.42);
       background: rgba(255, 255, 255, 0.05);
     }
 
@@ -518,7 +579,32 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
     }
 
     .reeksen-content {
-      padding-bottom: 2.4rem;
+      padding-bottom: 5.5rem;
+    }
+
+    .reeksen-dashboard-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 1.2rem;
+      align-items: start;
+      margin-bottom: 1.25rem;
+    }
+
+    .reeksen-dashboard-grid > * {
+      min-width: 0;
+      margin-bottom: 0;
+    }
+
+    @media (min-width: 1100px) {
+      .reeksen-dashboard-grid {
+        grid-template-columns: minmax(0, 1.35fr) minmax(380px, 0.95fr);
+        gap: 1.3rem;
+      }
+
+      .reeksen-dashboard-grid > .sd-card {
+        position: sticky;
+        top: 84px;
+      }
     }
 
     .error-alert {
@@ -533,13 +619,14 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
 
     .sd-card {
       position: relative;
-      background: linear-gradient(180deg, rgba(17, 26, 46, 0.96), rgba(11, 18, 33, 0.98));
+      background: linear-gradient(180deg, rgba(17, 26, 46, 0.95), rgba(10, 16, 30, 0.98));
       border: 1px solid rgba(148, 163, 184, 0.14);
       border-radius: 18px;
-      padding: 1.2rem 1.3rem;
-      margin-bottom: 1.3rem;
+      padding: 1.15rem 1.25rem;
+      margin-bottom: 1.25rem;
+      font-variant-numeric: tabular-nums;
       box-shadow:
-        0 18px 40px -20px rgba(0, 0, 0, 0.65),
+        0 16px 36px -22px rgba(0, 0, 0, 0.65),
         inset 0 1px 0 0 rgba(255, 255, 255, 0.04);
     }
 
@@ -547,9 +634,9 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 0.75rem;
-      padding-bottom: 0.85rem;
-      margin-bottom: 0.9rem;
+      gap: 0.65rem;
+      padding-bottom: 0.8rem;
+      margin-bottom: 0.85rem;
       border-bottom: 1px solid rgba(148, 163, 184, 0.12);
       flex-wrap: wrap;
     }
@@ -557,20 +644,20 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
     .sd-title-wrap {
       display: flex;
       align-items: center;
-      gap: 0.65rem;
+      gap: 0.6rem;
     }
 
     .sd-accent {
       width: 4px;
-      height: 1.15rem;
+      height: 1.1rem;
       border-radius: 999px;
       background: linear-gradient(180deg, #4ade80, #16a34a);
-      box-shadow: 0 0 12px rgba(34, 197, 94, 0.45);
+      box-shadow: 0 0 10px rgba(34, 197, 94, 0.35);
     }
 
     .sd-head h2 {
       margin: 0;
-      font-size: 1.08rem;
+      font-size: 1.05rem;
       font-weight: 750;
       letter-spacing: -0.015em;
       color: var(--text, #f8fafc);
@@ -579,19 +666,19 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
     .sd-head-right {
       display: flex;
       align-items: center;
-      gap: 0.5rem;
+      gap: 0.45rem;
       flex-wrap: wrap;
     }
 
     .sd-meta {
       display: inline-flex;
       align-items: center;
-      padding: 0.25rem 0.68rem;
+      padding: 0.24rem 0.65rem;
       border-radius: 999px;
       background: rgba(148, 163, 184, 0.08);
       border: 1px solid rgba(148, 163, 184, 0.14);
       color: var(--text-muted, #94a3b8);
-      font-size: 0.78rem;
+      font-size: 0.76rem;
       font-weight: 650;
       font-variant-numeric: tabular-nums;
     }
@@ -599,7 +686,7 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
     .sd-nav-controls {
       display: inline-flex;
       align-items: center;
-      gap: 0.3rem;
+      gap: 0.28rem;
     }
 
     .sd-step-btn,
@@ -608,7 +695,7 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
       align-items: center;
       justify-content: center;
       height: 1.8rem;
-      padding: 0 0.58rem;
+      padding: 0 0.56rem;
       border-radius: 8px;
       border: 1px solid rgba(148, 163, 184, 0.16);
       background: rgba(148, 163, 184, 0.08);
@@ -622,13 +709,13 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
     .sd-step-btn:hover:not(:disabled),
     .sd-latest-btn:hover:not(:disabled) {
       color: #f8fafc;
-      border-color: rgba(34, 197, 94, 0.45);
+      border-color: rgba(34, 197, 94, 0.42);
       background: rgba(255, 255, 255, 0.07);
     }
 
     .sd-step-btn:disabled,
     .sd-latest-btn:disabled {
-      opacity: 0.38;
+      opacity: 0.36;
       cursor: not-allowed;
     }
 
@@ -636,19 +723,19 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 0.32rem;
-      margin-bottom: 0.95rem;
+      gap: 0.3rem;
+      margin-bottom: 0.9rem;
     }
 
     .sd-num-btn {
-      min-width: 2rem;
-      height: 1.88rem;
-      padding: 0 0.45rem;
+      min-width: 1.98rem;
+      height: 1.86rem;
+      padding: 0 0.42rem;
       border-radius: 8px;
       border: 1px solid rgba(148, 163, 184, 0.14);
       background: rgba(148, 163, 184, 0.07);
       color: #cbd5e1;
-      font-size: 0.78rem;
+      font-size: 0.77rem;
       font-weight: 750;
       font-variant-numeric: tabular-nums;
       cursor: pointer;
@@ -664,9 +751,9 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
     .sd-num-btn.is-active {
       background: linear-gradient(135deg, #22c55e, #16a34a);
       color: #052e16;
-      border-color: rgba(134, 239, 172, 0.5);
+      border-color: rgba(134, 239, 172, 0.45);
       font-weight: 800;
-      box-shadow: 0 4px 12px rgba(34, 197, 94, 0.3);
+      box-shadow: 0 4px 12px rgba(34, 197, 94, 0.24);
     }
 
     .sd-matches-list {
@@ -679,10 +766,10 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
       align-items: center;
-      gap: 0.9rem;
-      padding: 0.68rem 0.5rem;
+      gap: 0.75rem;
+      padding: 0.66rem 0.4rem;
       border-bottom: 1px solid rgba(148, 163, 184, 0.09);
-      font-size: 0.88rem;
+      font-size: 0.87rem;
       transition: background-color 0.14s ease;
     }
 
@@ -691,28 +778,26 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
     }
 
     .sd-match-row:hover {
-      background: rgba(255, 255, 255, 0.035);
+      background: rgba(255, 255, 255, 0.03);
     }
 
     .sd-team-home {
       text-align: right;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      line-height: 1.28;
+      overflow-wrap: break-word;
     }
 
     .sd-team-away {
       text-align: left;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      line-height: 1.28;
+      overflow-wrap: break-word;
     }
 
     .sd-center-box {
       display: inline-flex;
       flex-direction: column;
       align-items: center;
-      gap: 0.22rem;
+      gap: 0.2rem;
     }
 
     .sd-match-date {
@@ -728,6 +813,7 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
     .sd-club-naam {
       font-weight: 650;
       color: #f1f5f9;
+      text-decoration: none;
       transition: color 0.14s ease;
     }
 
@@ -737,7 +823,7 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
 
     .sd-winner {
       color: #f8fafc;
-      font-weight: 750;
+      font-weight: 800;
     }
 
     .sd-score-pill {
@@ -745,7 +831,7 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
       align-items: center;
       justify-content: center;
       min-width: 4.5rem;
-      padding: 0.25rem 0.72rem;
+      padding: 0.24rem 0.68rem;
       border-radius: 9px;
       background: rgba(148, 163, 184, 0.1);
       border: 1px solid rgba(148, 163, 184, 0.16);
@@ -754,113 +840,28 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
       font-weight: 800;
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
     }
 
     .sd-score-pill.is-played {
       background: rgba(34, 197, 94, 0.14);
-      border-color: rgba(34, 197, 94, 0.32);
+      border-color: rgba(34, 197, 94, 0.3);
       color: #4ade80;
     }
 
     .sd-score-pill.is-pending {
-      font-size: 0.75rem;
-      font-weight: 650;
-      color: var(--text-muted, #94a3b8);
-    }
-
-    .wo-shell {
-      display: flex;
-      flex-direction: column;
-      gap: 1.05rem;
-    }
-
-    .wo-toolbar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 0.75rem;
-      flex-wrap: wrap;
-      padding-bottom: 0.85rem;
-      border-bottom: 1px solid rgba(148, 163, 184, 0.12);
-    }
-
-    .wo-toolbar .sd-strip {
-      margin-bottom: 0;
-    }
-
-    .wo-filter-group {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.35rem;
-      flex-wrap: wrap;
-    }
-
-    .wo-filter-btn {
-      padding: 0.36rem 0.75rem;
-      border-radius: 8px;
-      border: 1px solid rgba(148, 163, 184, 0.16);
-      background: rgba(148, 163, 184, 0.07);
-      color: #cbd5e1;
-      font-size: 0.78rem;
-      font-weight: 700;
-      cursor: pointer;
-      transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
-    }
-
-    .wo-filter-btn:hover {
-      color: #f8fafc;
-      border-color: rgba(34, 197, 94, 0.42);
-    }
-
-    .wo-filter-btn.is-active {
-      background: rgba(34, 197, 94, 0.18);
-      border-color: rgba(34, 197, 94, 0.48);
-      color: #86efac;
-    }
-
-    .wo-day-card {
-      background: linear-gradient(180deg, rgba(17, 26, 46, 0.96), rgba(11, 18, 33, 0.98));
-      border: 1px solid rgba(148, 163, 184, 0.14);
-      border-radius: 16px;
-      padding: 1rem 1.2rem;
-      box-shadow:
-        0 14px 32px -20px rgba(0, 0, 0, 0.65),
-        inset 0 1px 0 0 rgba(255, 255, 255, 0.04);
-    }
-
-    .wo-day-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 0.65rem;
-      padding-bottom: 0.65rem;
-      margin-bottom: 0.45rem;
-      border-bottom: 1px solid rgba(148, 163, 184, 0.12);
-      flex-wrap: wrap;
-    }
-
-    .wo-day-title {
-      margin: 0;
-      font-size: 0.96rem;
-      font-weight: 750;
-      color: #f8fafc;
-      letter-spacing: -0.01em;
-    }
-
-    .wo-day-meta {
       font-size: 0.76rem;
-      color: var(--text-muted, #94a3b8);
-      font-weight: 600;
-      font-variant-numeric: tabular-nums;
+      font-weight: 700;
+      color: #cbd5e1;
     }
 
     .extra-card {
-      background: linear-gradient(180deg, rgba(17, 26, 46, 0.96), rgba(11, 18, 33, 0.98));
+      background: linear-gradient(180deg, rgba(17, 26, 46, 0.95), rgba(10, 16, 30, 0.98));
       border: 1px solid rgba(148, 163, 184, 0.14);
       border-radius: 18px;
-      padding: 1.15rem 1.3rem;
-      margin-bottom: 1.3rem;
+      padding: 1.15rem 1.25rem;
+      margin-bottom: 1.25rem;
+      font-variant-numeric: tabular-nums;
       box-shadow:
         0 14px 32px -20px rgba(0, 0, 0, 0.6),
         inset 0 1px 0 0 rgba(255, 255, 255, 0.04);
@@ -875,9 +876,10 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
     }
 
     .extra-card h2 {
-      font-size: 1.06rem;
+      font-size: 1.05rem;
       margin: 0;
       color: #f8fafc;
+      letter-spacing: -0.015em;
     }
 
     .ploeg-filter-wrap {
@@ -885,15 +887,15 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
       align-items: center;
       gap: 0.5rem;
       font-size: 0.84rem;
-      color: var(--text-muted);
+      color: var(--text-muted, #94a3b8);
     }
 
     .ploeg-filter-select {
-      background: #141d30;
-      color: var(--text);
-      border: 1px solid #243044;
+      background: #111a2e;
+      color: var(--text, #f8fafc);
+      border: 1px solid rgba(148, 163, 184, 0.22);
       border-radius: 10px;
-      padding: 0.45rem 0.78rem;
+      padding: 0.46rem 0.78rem;
       font-size: 0.85rem;
       font-weight: 600;
       cursor: pointer;
@@ -927,7 +929,7 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
     .kaarten-ploeg-badges {
       display: flex;
       align-items: center;
-      gap: 0.5rem;
+      gap: 0.45rem;
       flex-wrap: wrap;
     }
 
@@ -935,9 +937,9 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
       display: inline-flex;
       align-items: center;
       gap: 0.3rem;
-      padding: 0.24rem 0.65rem;
+      padding: 0.22rem 0.62rem;
       border-radius: 8px;
-      font-size: 0.78rem;
+      font-size: 0.77rem;
       font-weight: 700;
       font-variant-numeric: tabular-nums;
     }
@@ -954,45 +956,47 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
       border: 1px solid #fca5a5;
     }
 
-    .kaart-cel-geel {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      min-width: 2.1rem;
-      padding: 0.22rem 0.58rem;
-      border-radius: 7px;
-      background: #fef9c3;
-      color: #713f12;
-      border: 1px solid #fde047;
-      font-size: 0.8rem;
-      font-weight: 800;
-    }
-
+    .kaart-cel-geel,
     .kaart-cel-rood {
       display: inline-flex;
       align-items: center;
       justify-content: center;
       min-width: 2.1rem;
-      padding: 0.22rem 0.58rem;
+      padding: 0.22rem 0.56rem;
       border-radius: 7px;
+      font-size: 0.8rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .kaart-cel-geel {
+      background: #fef9c3;
+      color: #713f12;
+      border: 1px solid #fde047;
+    }
+
+    .kaart-cel-rood {
       background: #fecaca;
       color: #7f1d1d;
       border: 1px solid #fca5a5;
-      font-size: 0.8rem;
-      font-weight: 800;
+    }
+
+    .kc-speler-wrap {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.28rem 0.45rem;
     }
 
     .kaart-status-badge {
       display: inline-flex;
       align-items: center;
       gap: 0.24rem;
-      margin-left: 0.4rem;
       padding: 0.14rem 0.48rem;
       border-radius: 999px;
-      font-size: 0.7rem;
+      font-size: 0.69rem;
       font-weight: 800;
       line-height: 1.2;
-      vertical-align: middle;
       white-space: nowrap;
     }
 
@@ -1009,9 +1013,10 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
     }
 
     .datum-neutraal {
-      color: var(--text-muted);
-      font-size: 0.84rem;
+      color: var(--text-muted, #94a3b8);
+      font-size: 0.83rem;
       font-weight: 500;
+      font-variant-numeric: tabular-nums;
       white-space: nowrap;
     }
 
@@ -1021,8 +1026,8 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
       gap: 0.3rem;
       padding: 0.32rem 0.72rem;
       border-radius: 8px;
-      background: rgba(34, 197, 94, 0.14);
-      border: 1px solid rgba(74, 222, 128, 0.35);
+      background: rgba(34, 197, 94, 0.12);
+      border: 1px solid rgba(74, 222, 128, 0.32);
       color: #4ade80;
       font-size: 0.8rem;
       font-weight: 700;
@@ -1030,7 +1035,7 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
     }
 
     .clubfiche-chip:hover {
-      background: rgba(34, 197, 94, 0.24);
+      background: rgba(34, 197, 94, 0.22);
     }
 
     .extra-table {
@@ -1038,7 +1043,7 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
       border-collapse: collapse;
       font-size: 0.86rem;
       font-variant-numeric: tabular-nums;
-      margin-top: 0.5rem;
+      margin-top: 0.55rem;
     }
 
     .extra-table th,
@@ -1050,14 +1055,20 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
     }
 
     .extra-table th {
-      color: var(--text-muted);
-      font-size: 0.75rem;
+      color: var(--text-muted, #94a3b8);
+      font-size: 0.74rem;
       text-transform: uppercase;
       letter-spacing: 0.03em;
     }
 
     .extra-table tr:last-child td {
       border-bottom: none;
+    }
+
+    .extra-table .kc-rank {
+      color: var(--text-muted, #94a3b8);
+      font-weight: 700;
+      width: 2.2rem;
     }
 
     .ts-row-hidden {
@@ -1105,29 +1116,54 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
     }
 
     .empty-state {
-      color: var(--text-muted);
+      color: var(--text-muted, #94a3b8);
       font-size: 0.88rem;
       padding: 0.5rem 0;
       margin: 0;
     }
 
+    /* ===== MOBIEL (<= 640px) ===== */
     @media (max-width: 640px) {
       .reeksen-header {
-        padding-top: 0.85rem;
-        padding-bottom: 0.45rem;
+        padding-top: 0.8rem;
+        padding-bottom: 0.4rem;
       }
 
       .reeksen-banner {
-        padding: 1rem 1rem;
-        border-radius: 16px;
-        gap: 0.75rem;
+        padding: 0.95rem 1rem;
+        border-radius: 15px;
+        gap: 0.65rem;
       }
 
       .reeksen-sub {
-        font-size: 0.84rem;
+        font-size: 0.82rem;
       }
 
-      .reeksen-tabs,
+      .reeksen-banner-actions .tab-btn {
+        padding: 0.4rem 0.78rem;
+        font-size: 0.77rem;
+      }
+
+      /* Alle 4 tabs direct leesbaar zonder fade-afkap rechts */
+      .reeksen-tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.36rem;
+        margin: 0.75rem 0 0.85rem;
+        overflow: visible;
+        padding-right: 0;
+        -webkit-mask-image: none;
+        mask-image: none;
+      }
+
+      .reeksen-tabs .tab-btn {
+        flex: 1 1 auto;
+        white-space: nowrap;
+        padding: 0.46rem 0.52rem;
+        font-size: clamp(0.71rem, 2.95vw, 0.78rem);
+        border-radius: 10px;
+      }
+
       .periode-tabs {
         flex-wrap: nowrap;
         overflow-x: auto;
@@ -1135,17 +1171,15 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         scrollbar-width: none;
         padding-right: 1.5rem;
         padding-bottom: 0.2rem;
-        margin: 0.75rem 0 0.85rem;
+        margin: 0.7rem 0 0.8rem;
         -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 24px), transparent 100%);
         mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 24px), transparent 100%);
       }
 
-      .reeksen-tabs::-webkit-scrollbar,
       .periode-tabs::-webkit-scrollbar {
         display: none;
       }
 
-      .tab-btn,
       .periode-tab {
         flex: 0 0 auto;
         white-space: nowrap;
@@ -1153,11 +1187,48 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         font-size: 0.79rem;
       }
 
+      .reeksen-content {
+        padding-bottom: calc(5.75rem + env(safe-area-inset-bottom, 0px));
+      }
+
       .sd-card,
-      .wo-day-card,
       .extra-card {
-        padding: 0.95rem 0.9rem;
+        padding: 0.92rem 0.88rem;
         border-radius: 15px;
+      }
+
+      .sd-head {
+        gap: 0.5rem;
+        padding-bottom: 0.7rem;
+        margin-bottom: 0.7rem;
+      }
+
+      .sd-head-right {
+        width: 100%;
+        justify-content: space-between;
+        flex-wrap: nowrap;
+        gap: 0.4rem;
+      }
+
+      .sd-meta {
+        font-size: 0.71rem;
+        padding: 0.2rem 0.52rem;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .sd-nav-controls {
+        flex-shrink: 0;
+        gap: 0.24rem;
+      }
+
+      .sd-step-btn,
+      .sd-latest-btn {
+        height: 1.75rem;
+        padding: 0 0.5rem;
+        font-size: 0.73rem;
       }
 
       .sd-strip {
@@ -1183,20 +1254,209 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         font-size: 0.76rem;
       }
 
+      /* Volledige clubnamen zonder "..."-afkap */
       .sd-match-row {
-        gap: 0.35rem;
+        gap: 0.42rem;
         font-size: 0.78rem;
-        padding: 0.56rem 0.15rem;
+        padding: 0.6rem 0.12rem;
+      }
+
+      .sd-team-home,
+      .sd-team-away {
+        white-space: normal;
+        overflow: visible;
+        text-overflow: clip;
+        line-height: 1.24;
+        overflow-wrap: break-word;
       }
 
       .sd-match-date {
-        font-size: 0.65rem;
+        font-size: 0.66rem;
       }
 
       .sd-score-pill {
         min-width: 3.75rem;
         padding: 0.22rem 0.48rem;
         font-size: 0.76rem;
+      }
+
+      .ploeg-filter-wrap {
+        width: 100%;
+        justify-content: space-between;
+      }
+
+      .ploeg-filter-select {
+        flex: 1;
+        min-width: 0;
+        font-size: 0.84rem;
+      }
+
+      /* Topschutters compact op mobiel */
+      .topschutters-table th,
+      .topschutters-table td {
+        padding: 0.5rem 0.35rem;
+        font-size: 0.81rem;
+      }
+
+      /* Kaarten-tabellen ombouwen naar compacte rij-kaarten (geen horizontale scroll) */
+      .kaarten-table-team,
+      .kaarten-table-team tbody,
+      .kaarten-table-all,
+      .kaarten-table-all tbody {
+        display: block;
+        width: 100%;
+      }
+
+      .kaarten-table-team thead,
+      .kaarten-table-all thead {
+        display: none;
+      }
+
+      .kaarten-table-team tbody,
+      .kaarten-table-all tbody {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+      }
+
+      .kaarten-table-team tbody tr.kc-empty-row,
+      .kaarten-table-all tbody tr.kc-empty-row {
+        display: block;
+        padding: 0.3rem 0;
+        background: none;
+        border: none;
+      }
+
+      .kaarten-table-team tbody tr.kc-empty-row td,
+      .kaarten-table-all tbody tr.kc-empty-row td {
+        display: block;
+        padding: 0.3rem 0;
+        border: none;
+      }
+
+      .kaarten-table-team tbody tr.kc-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto auto;
+        grid-template-areas:
+          "speler geel rood"
+          "datum  geel rood";
+        column-gap: 0.55rem;
+        row-gap: 0.22rem;
+        align-items: center;
+        padding: 0.68rem 0.78rem;
+        border-radius: 12px;
+        background: rgba(5, 10, 20, 0.56);
+        border: 1px solid rgba(148, 163, 184, 0.14);
+      }
+
+      .kaarten-table-all tbody tr.kc-row {
+        display: grid;
+        grid-template-columns: 1.55rem minmax(0, 1fr) auto auto;
+        grid-template-areas:
+          "rank speler geel rood"
+          "rank ploeg  geel rood"
+          "rank datum  geel rood";
+        column-gap: 0.48rem;
+        row-gap: 0.14rem;
+        align-items: center;
+        padding: 0.68rem 0.75rem;
+        border-radius: 12px;
+        background: rgba(5, 10, 20, 0.56);
+        border: 1px solid rgba(148, 163, 184, 0.14);
+      }
+
+      .kaarten-table-team tbody td,
+      .kaarten-table-all tbody td {
+        display: block;
+        width: auto;
+        padding: 0;
+        border: none;
+      }
+
+      .kaarten-table-all tbody td.kc-rank {
+        grid-area: rank;
+        font-size: 0.78rem;
+        font-weight: 800;
+        color: #94a3b8;
+        text-align: center;
+        align-self: center;
+      }
+
+      .kaarten-table-team tbody td.kc-speler,
+      .kaarten-table-all tbody td.kc-speler {
+        grid-area: speler;
+        font-size: 0.87rem;
+        line-height: 1.28;
+      }
+
+      .kaarten-table-all tbody td.kc-ploeg {
+        grid-area: ploeg;
+        font-size: 0.77rem;
+        color: #cbd5e1;
+        line-height: 1.24;
+      }
+
+      .kaarten-table-team tbody td.kc-datum,
+      .kaarten-table-all tbody td.kc-datum {
+        grid-area: datum;
+        font-size: 0.73rem;
+        color: #94a3b8;
+      }
+
+      .kaarten-table-team tbody td.kc-datum::before,
+      .kaarten-table-all tbody td.kc-datum::before {
+        content: "Laatste geel: ";
+        color: #64748b;
+        font-weight: 600;
+      }
+
+      .kaarten-table-team tbody td.kc-datum .datum-neutraal,
+      .kaarten-table-all tbody td.kc-datum .datum-neutraal {
+        font-size: 0.73rem;
+      }
+
+      .kaarten-table-team tbody td.kc-geel,
+      .kaarten-table-all tbody td.kc-geel {
+        grid-area: geel;
+        text-align: center;
+        align-self: center;
+      }
+
+      .kaarten-table-team tbody td.kc-rood,
+      .kaarten-table-all tbody td.kc-rood {
+        grid-area: rood;
+        text-align: center;
+        align-self: center;
+      }
+
+      .kaarten-table-team tbody td.kc-geel::before,
+      .kaarten-table-all tbody td.kc-geel::before,
+      .kaarten-table-team tbody td.kc-rood::before,
+      .kaarten-table-all tbody td.kc-rood::before {
+        display: block;
+        font-size: 0.58rem;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: #94a3b8;
+        margin-bottom: 0.16rem;
+      }
+
+      .kaarten-table-team tbody td.kc-geel::before,
+      .kaarten-table-all tbody td.kc-geel::before {
+        content: "Geel";
+      }
+
+      .kaarten-table-team tbody td.kc-rood::before,
+      .kaarten-table-all tbody td.kc-rood::before {
+        content: "Rood";
+      }
+
+      .kaart-cel-geel,
+      .kaart-cel-rood {
+        min-width: 1.95rem;
+        padding: 0.2rem 0.45rem;
+        font-size: 0.78rem;
       }
     }
   </style>
@@ -1248,38 +1508,38 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
 
       <div data-reeksen-data>
         <div id="panel-klassement" class="tab-panel active" role="tabpanel">
-          <KlassementMetPeriodes periodes={periodesInReeks} reeksNaam={startReeksLabel}>
-            <StandenTabel
-              reeks={startReeksLabel}
-              reeksId={actueleReeksId || undefined}
-              standen={standenInReeks}
-              vormPerPloeg={vormPerPloegInReeks}
-            />
-          </KlassementMetPeriodes>
+          <div class="reeksen-dashboard-grid">
+            <KlassementMetPeriodes periodes={periodesInReeks} reeksNaam={startReeksLabel}>
+              <StandenTabel
+                reeks={startReeksLabel}
+                reeksId={actueleReeksId || undefined}
+                standen={standenInReeks}
+                vormPerPloeg={vormPerPloegInReeks}
+              />
+            </KlassementMetPeriodes>
 
-          <section class="sd-card" aria-label="Uitslagen per speeldag">
-            <div class="sd-head">
-              <div class="sd-title-wrap">
-                <span class="sd-accent" aria-hidden="true"></span>
-                <h2 data-speeldag-titel>Speeldag —</h2>
-              </div>
-
-              <div class="sd-head-right">
-                <span class="sd-meta" data-speeldag-meta></span>
-                <div class="sd-nav-controls" aria-label="Navigeer door speeldagen">
-                  <button type="button" class="sd-step-btn" data-speeldag-prev title="Vorige speeldag">‹</button>
-                  <button type="button" class="sd-step-btn" data-speeldag-next title="Volgende speeldag">›</button>
-                  <button type="button" class="sd-latest-btn" data-speeldag-latest>Actueel</button>
+            <section class="sd-card" aria-label="Uitslagen per speeldag">
+              <div class="sd-head">
+                <div class="sd-title-wrap">
+                  <span class="sd-accent" aria-hidden="true"></span>
+                  <h2 data-speeldag-titel>Speeldagen</h2>
+                </div>
+                <div class="sd-head-right">
+                  <span class="sd-meta" data-speeldag-meta></span>
+                  <div class="sd-nav-controls" role="group" aria-label="Blader door speeldagen">
+                    <button type="button" class="sd-step-btn" data-speeldag-prev aria-label="Vorige speeldag">‹</button>
+                    <button type="button" class="sd-step-btn" data-speeldag-next aria-label="Volgende speeldag">›</button>
+                    <button type="button" class="sd-latest-btn" data-speeldag-latest>Actueel</button>
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <div class="sd-strip" data-speeldag-strip role="group" aria-label="Kies speeldag"></div>
-
-            <div class="sd-matches-list" data-speeldag-uitslagen>
-              <p class="empty-state">Geen speeldag-uitslagen beschikbaar voor deze reeks.</p>
-            </div>
-          </section>
+              <div class="sd-strip" data-speeldag-strip role="group" aria-label="Kies speeldag"></div>
+              <div class="sd-matches-list" data-speeldag-uitslagen>
+                <p class="empty-state">Speeldag-uitslagen laden...</p>
+              </div>
+            </section>
+          </div>
 
           <div class="extra-card" data-kaarten-onder-stand>
             <div class="extra-card-head">
@@ -1311,32 +1571,32 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
                     )}
                   </div>
                   {groep.spelers.length > 0 ? (
-                    <div style="overflow-x: auto;">
-                      <table class="extra-table">
-                        <thead>
-                          <tr>
-                            <th>Speler</th>
-                            <th>Geel</th>
-                            <th>Rood</th>
-                            <th>Laatste geel</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {groep.spelers.map((s) => (
-                            <tr>
-                              <td>
+                    <table class="extra-table kaarten-table-team">
+                      <thead>
+                        <tr>
+                          <th>Speler</th>
+                          <th>Geel</th>
+                          <th>Rood</th>
+                          <th>Laatste geel</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {groep.spelers.map((s) => (
+                          <tr class="kc-row">
+                            <td class="kc-speler">
+                              <span class="kc-speler-wrap">
                                 <a href={maakSpelerUrl(s.speler, groep.ploeg)} class="speler-link">
                                   {s.speler}
                                 </a>
-                              </td>
-                              <td><span class="kaart-cel-geel">{s.geel}</span></td>
-                              <td><span class="kaart-cel-rood">{s.rood}</span></td>
-                              <td><span class="datum-neutraal">{s.laatsteGeel || "—"}</span></td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                              </span>
+                            </td>
+                            <td class="kc-geel"><span class="kaart-cel-geel">{s.geel}</span></td>
+                            <td class="kc-rood"><span class="kaart-cel-rood">{s.rood}</span></td>
+                            <td class="kc-datum"><span class="datum-neutraal">{s.laatsteGeel || "—"}</span></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   ) : (
                     <p class="empty-state">Nog geen kaarten geregistreerd voor {groep.ploeg}.</p>
                   )}
@@ -1354,7 +1614,7 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
           <div class="extra-card" data-topschutters-card data-topschutters-limit="10">
             <h2>Topschutters — <span data-topschutters-reeks-label>{startReeksLabel}</span></h2>
             <div style="overflow-x: auto;">
-              <table class="extra-table">
+              <table class="extra-table topschutters-table">
                 <thead>
                   <tr>
                     <th>#</th>
@@ -1408,64 +1668,53 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         <div id="panel-kaarten" class="tab-panel" role="tabpanel" hidden>
           <div class="extra-card">
             <h2>Kaarten — <span data-kaarten-tab-reeks-label>{startReeksLabel}</span></h2>
-            <div style="overflow-x: auto;">
-              <table class="extra-table">
-                <thead>
-                  <tr>
-                    <th>#</th>
-                    <th>Speler</th>
-                    <th>Ploeg</th>
-                    <th>Geel</th>
-                    <th>Rood</th>
-                    <th>Laatste geel</th>
+            <table class="extra-table kaarten-table-all">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Speler</th>
+                  <th>Ploeg</th>
+                  <th>Geel</th>
+                  <th>Rood</th>
+                  <th>Laatste geel</th>
+                </tr>
+              </thead>
+              <tbody data-kaarten-tab-body>
+                {gekozenKaartenGesorteerd.length > 0 ? (
+                  gekozenKaartenGesorteerd.map((rij, idx) => {
+                    const spelerNaam = pickField(rij, ["speler", "naam", "player"], "—");
+                    const ploegNaam = pickField(rij, ["ploeg", "team", "club", "vereniging"], "—");
+                    const laatsteGeel = pickField(
+                      rij,
+                      ["laatste gele kaart", "laatste geel", "datum laatste gele kaart", "datum geel"],
+                      ""
+                    ).trim();
+                    return (
+                      <tr class="kc-row">
+                        <td class="kc-rank">{idx + 1}</td>
+                        <td class="kc-speler">
+                          <span class="kc-speler-wrap">
+                            <a href={maakSpelerUrl(spelerNaam, ploegNaam)} class="speler-link">
+                              {spelerNaam}
+                            </a>
+                          </span>
+                        </td>
+                        <td class="kc-ploeg">{ploegNaam}</td>
+                        <td class="kc-geel"><span class="kaart-cel-geel">{pickField(rij, ["geel", "gele kaarten", "yellow"], "0")}</span></td>
+                        <td class="kc-rood"><span class="kaart-cel-rood">{pickField(rij, ["rood", "rode kaarten", "red"], "0")}</span></td>
+                        <td class="kc-datum"><span class="datum-neutraal">{laatsteGeel || "—"}</span></td>
+                      </tr>
+                    );
+                  })
+                ) : (
+                  <tr class="kc-empty-row">
+                    <td colspan="6" class="empty-state">
+                      Nog geen kaarten geregistreerd voor deze reeks.
+                    </td>
                   </tr>
-                </thead>
-                <tbody data-kaarten-tab-body>
-                  {gekozenKaarten.length > 0 ? (
-                    [...gekozenKaarten]
-                      .sort((a, b) => {
-                        const roodDiff =
-                          toNumber(pickField(b, ["rood", "rode kaarten", "red"], "0"), 0) -
-                          toNumber(pickField(a, ["rood", "rode kaarten", "red"], "0"), 0);
-                        if (roodDiff !== 0) return roodDiff;
-                        return (
-                          toNumber(pickField(b, ["geel", "gele kaarten", "yellow"], "0"), 0) -
-                          toNumber(pickField(a, ["geel", "gele kaarten", "yellow"], "0"), 0)
-                        );
-                      })
-                      .map((rij, idx) => {
-                        const spelerNaam = pickField(rij, ["speler", "naam", "player"], "—");
-                        const ploegNaam = pickField(rij, ["ploeg", "team", "club", "vereniging"], "—");
-                        const laatsteGeel = pickField(
-                          rij,
-                          ["laatste gele kaart", "laatste geel", "datum laatste gele kaart", "datum geel"],
-                          ""
-                        ).trim();
-                        return (
-                          <tr>
-                            <td>{idx + 1}</td>
-                            <td>
-                              <a href={maakSpelerUrl(spelerNaam, ploegNaam)} class="speler-link">
-                                {spelerNaam}
-                              </a>
-                            </td>
-                            <td>{ploegNaam}</td>
-                            <td><span class="kaart-cel-geel">{pickField(rij, ["geel", "gele kaarten", "yellow"], "0")}</span></td>
-                            <td><span class="kaart-cel-rood">{pickField(rij, ["rood", "rode kaarten", "red"], "0")}</span></td>
-                            <td><span class="datum-neutraal">{laatsteGeel || "—"}</span></td>
-                          </tr>
-                        );
-                      })
-                  ) : (
-                    <tr>
-                      <td colspan="6" class="empty-state">
-                        Nog geen kaarten geregistreerd voor deze reeks.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+                )}
+              </tbody>
+            </table>
           </div>
         </div>
       </div>
@@ -1480,11 +1729,11 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
       startReeksLabel,
       actueleReeksen,
       initieleBundel: {
-        ploegenRowsAll: effectievePloegenRowsAll,
-        wedstrijdenRowsAll: effectieveWedstrijdenRowsAll,
-        kaartenRowsAll: effectieveKaartenRows,
-        topschuttersRowsAll: effectieveTopschuttersRows,
-        verrijkteWedstrijden: bundelVerrijkteWedstrijden,
+        ploegenRowsAll: alleSbPloegenRows,
+        wedstrijdenRowsAll: [],
+        kaartenRowsAll: sbKaartenRows,
+        topschuttersRowsAll: sbTopschuttersRows,
+        verrijkteWedstrijden: alleSbVerrijkteWedstrijden,
       },
     }}
   >
@@ -1691,9 +1940,12 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
 
       function bouwLiveBundelUitSupabase(reeksen, clubs, ploegen, wedstrijden, spelers) {
         const ploegNamen = {};
+        const ploegById = new Map();
         const ploegenByClubId = new Map();
+
         for (const p of ploegen) {
           ploegNamen[p.id] = p.naam;
+          ploegById.set(String(p.id), p);
           const cid = String(p.club_id ?? "");
           if (cid) {
             if (!ploegenByClubId.has(cid)) ploegenByClubId.set(cid, []);
@@ -1721,12 +1973,23 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
               const uitId = w.uit_ploeg_id ?? w.uitploeg_id ?? "";
               const status = String(w.status ?? "").trim().toLowerCase();
               const isNietGespeeldStatus =
-                status === "uitgesteld" ||
-                status === "afgelast" ||
-                status === "gepland";
-              const { thuis, uit } = parseLiveScores(w);
+                status === "uitgesteld" || status === "afgelast";
+
+              let { thuis, uit } = parseLiveScores(w);
+              if (thuis === null || uit === null) {
+                // forfait_thuis = 5-0 (thuis wint), forfait_uit = 0-5 (uit wint)
+                if (status === "forfait_thuis") {
+                  thuis = 5;
+                  uit = 0;
+                } else if (status === "forfait_uit") {
+                  thuis = 0;
+                  uit = 5;
+                }
+              }
+
               const isGespeeld =
                 !isNietGespeeldStatus && thuis !== null && uit !== null;
+
               return {
                 id: w.id,
                 speeldagNummer: parseLiveSpeeldagNummer(w.speeldag),
@@ -1873,28 +2136,56 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
             `${voornaam} ${achternaam}`.trim() || String(sp.naam ?? "").trim();
           if (!spelerNaam) continue;
 
+          const directPloegId = String(sp.ploeg_id ?? sp.ploegId ?? "").trim();
+          const spPloegNaamRaw = String(sp.ploeg_naam ?? sp.ploeg ?? "").trim();
+          const spPloegSlug = spPloegNaamRaw ? slugifyClient(spPloegNaamRaw) : "";
+
           const cid = String(sp.club_id ?? "");
           const club = clubById.get(cid);
           const clubPloegen = ploegenByClubId.get(cid) ?? [];
-          const spReeks = String(sp.reeks_naam ?? "").trim();
+          const spReeks = String(sp.reeks_naam ?? sp.reeks ?? "").trim();
+          const spReeksSlug = spReeks ? slugifyClient(spReeks) : "";
 
           const gekoppeldePloeg =
-            clubPloegen.find(
-              (p) =>
-                reeksNaamById.get(String(p.reeks_id))?.trim().toLowerCase() ===
-                spReeks.toLowerCase()
-            ) ?? clubPloegen[0];
+            (directPloegId ? ploegById.get(directPloegId) : undefined) ??
+            (spPloegNaamRaw
+              ? clubPloegen.find(
+                  (p) =>
+                    String(p.naam || "").trim().toLowerCase() ===
+                      spPloegNaamRaw.toLowerCase() ||
+                    (spPloegSlug !== "" && slugifyClient(p.naam) === spPloegSlug)
+                ) ??
+                ploegen.find(
+                  (p) =>
+                    String(p.naam || "").trim().toLowerCase() ===
+                      spPloegNaamRaw.toLowerCase() ||
+                    (spPloegSlug !== "" && slugifyClient(p.naam) === spPloegSlug)
+                )
+              : undefined) ??
+            (spReeks
+              ? clubPloegen.find((p) => {
+                  const rNaam =
+                    reeksNaamById.get(String(p.reeks_id))?.trim() ?? "";
+                  return (
+                    rNaam.toLowerCase() === spReeks.toLowerCase() ||
+                    (spReeksSlug !== "" && slugifyClient(rNaam) === spReeksSlug)
+                  );
+                })
+              : undefined) ??
+            clubPloegen[0];
 
           const ploegNaam = normalizeTeamClient(
-            String(gekoppeldePloeg?.naam ?? club?.naam ?? sp.ploeg ?? "").trim()
-          );
-          const reeksNaam =
-            spReeks ||
             String(
-              reeksNaamById.get(String(gekoppeldePloeg?.reeks_id ?? "")) ??
-                sp.reeks ??
-                ""
-            ).trim();
+              gekoppeldePloeg?.naam ?? spPloegNaamRaw ?? club?.naam ?? ""
+            ).trim()
+          );
+          const ploegReeksNaam = String(
+            reeksNaamById.get(String(gekoppeldePloeg?.reeks_id ?? "")) ?? ""
+          ).trim();
+          const reeksNaam =
+            directPloegId && ploegReeksNaam
+              ? ploegReeksNaam
+              : spReeks || ploegReeksNaam;
 
           if (!ploegNaam) continue;
 
@@ -2008,12 +2299,14 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
 
         if (!clean) return null;
 
-        const iso = clean.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+        const iso = clean.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[t\s].*)?$/);
         if (iso) {
           const jaar = parseInt(iso[1], 10);
           const maandIdx = parseInt(iso[2], 10) - 1;
           const dag = parseInt(iso[3], 10);
-          return { raw: clean, dag, maandIdx, jaar, ts: Date.UTC(jaar, maandIdx, dag) };
+          if (maandIdx >= 0 && maandIdx <= 11 && dag >= 1 && dag <= 31) {
+            return { raw: clean, dag, maandIdx, jaar, ts: Date.UTC(jaar, maandIdx, dag) };
+          }
         }
 
         const num = clean.match(/^(\d{1,2})[-/](\d{1,2})(?:[-/](\d{2,4}))?$/);
@@ -2022,7 +2315,9 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
           const maandIdx = parseInt(num[2], 10) - 1;
           let jaar = num[3] ? parseInt(num[3], 10) : inferSeizoenJaarClient(maandIdx);
           if (jaar < 100) jaar += 2000;
-          return { raw: clean, dag, maandIdx, jaar, ts: Date.UTC(jaar, maandIdx, dag) };
+          if (maandIdx >= 0 && maandIdx <= 11 && dag >= 1 && dag <= 31) {
+            return { raw: clean, dag, maandIdx, jaar, ts: Date.UTC(jaar, maandIdx, dag) };
+          }
         }
 
         const match = clean.match(/^(\d{1,2})[\s\-/]+([a-zà-ÿ]+)(?:[\s\-/]+(\d{2,4}))?$/i);
@@ -2086,7 +2381,14 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         });
 
         if (gesorteerd.length === 0) return "";
-        if (gesorteerd.length === 1) return gesorteerd[0].raw;
+        if (gesorteerd.length === 1) {
+          const p = gesorteerd[0];
+          return p && p.dag !== null && p.maandIdx !== null
+            ? formatKortDatum(p)
+            : p
+              ? p.raw
+              : "";
+        }
 
         const alleZelfdeMaandEnJaar =
           gesorteerd.every(
@@ -2480,30 +2782,33 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
           .map((g) => {
             const tabelHtml =
               g.spelers.length > 0
-                ? `<div style="overflow-x: auto;">
-                    <table class="extra-table">
-                      <thead>
-                        <tr>
-                          <th>Speler</th>
-                          <th>Geel</th>
-                          <th>Rood</th>
-                          <th>Laatste geel</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        ${g.spelers
-                          .map(
-                            (s) => `<tr>
-                              <td>${renderSpelerLinkHtml(s.speler, g.ploeg)} ${getKaartStatusBadgeHtml(s.geel, s.laatsteGeel, g.ploeg, wedstrijdenVerrijkt)}</td>
-                              <td>${renderGeelBadgeHtml(s.geel)}</td>
-                              <td>${renderRoodBadgeHtml(s.rood)}</td>
-                              <td>${renderLaatsteGeelHtml(s.laatsteGeel)}</td>
-                            </tr>`
-                          )
-                          .join("")}
-                      </tbody>
-                    </table>
-                  </div>`
+                ? `<table class="extra-table kaarten-table-team">
+                    <thead>
+                      <tr>
+                        <th>Speler</th>
+                        <th>Geel</th>
+                        <th>Rood</th>
+                        <th>Laatste geel</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${g.spelers
+                        .map(
+                          (s) => `<tr class="kc-row">
+                            <td class="kc-speler">
+                              <span class="kc-speler-wrap">
+                                ${renderSpelerLinkHtml(s.speler, g.ploeg)}
+                                ${getKaartStatusBadgeHtml(s.geel, s.laatsteGeel, g.ploeg, wedstrijdenVerrijkt)}
+                              </span>
+                            </td>
+                            <td class="kc-geel">${renderGeelBadgeHtml(s.geel)}</td>
+                            <td class="kc-rood">${renderRoodBadgeHtml(s.rood)}</td>
+                            <td class="kc-datum">${renderLaatsteGeelHtml(s.laatsteGeel)}</td>
+                          </tr>`
+                        )
+                        .join("")}
+                    </tbody>
+                  </table>`
                 : `<p class="empty-state">Nog geen kaarten geregistreerd voor ${escapeHtml(g.ploeg)}.</p>`;
 
             return `<div class="kaarten-ploeg-panel" data-team-kaarten-box="${escapeHtml(g.slug)}" hidden>
@@ -3171,8 +3476,9 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
         if (standenCount) standenCount.textContent = `${ploegenRows.length} ploegen`;
 
         const standenBody = document.querySelector("[data-standen-body]");
-        if (standenBody && ploegenRows.length > 0) {
-          standenBody.innerHTML = renderStandenRijen(ploegenRows, vormMap);
+        if (standenBody) {
+          standenBody.innerHTML =
+            ploegenRows.length > 0 ? renderStandenRijen(ploegenRows, vormMap) : "";
         }
 
         const standenEmpty = document.querySelector("[data-standen-empty]");
@@ -3193,9 +3499,13 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
                 toNumberClient(pickFieldClient(b, ["rood", "rode kaarten", "red"], "0")) -
                 toNumberClient(pickFieldClient(a, ["rood", "rode kaarten", "red"], "0"));
               if (roodDiff !== 0) return roodDiff;
-              return (
+              const geelDiff =
                 toNumberClient(pickFieldClient(b, ["geel", "gele kaarten", "yellow"], "0")) -
-                toNumberClient(pickFieldClient(a, ["geel", "gele kaarten", "yellow"], "0"))
+                toNumberClient(pickFieldClient(a, ["geel", "gele kaarten", "yellow"], "0"));
+              if (geelDiff !== 0) return geelDiff;
+              return pickFieldClient(a, ["speler", "naam", "player"], "").localeCompare(
+                pickFieldClient(b, ["speler", "naam", "player"], ""),
+                "nl"
               );
             });
             kaartenTabBody.innerHTML = gesorteerd
@@ -3232,18 +3542,23 @@ const periodesInReeks: PeriodeKlassement[] = berekenPeriodetitels(
                   ploegNaam,
                   wedstrijdenVerrijkt
                 );
-                return `<tr>
-                  <td>${idx + 1}</td>
-                  <td>${renderSpelerLinkHtml(spelerNaam, ploegNaam)} ${statusBadge}</td>
-                  <td>${escapeHtml(ploegNaam)}</td>
-                  <td>${renderGeelBadgeHtml(escapeHtml(geelVal))}</td>
-                  <td>${renderRoodBadgeHtml(escapeHtml(roodVal))}</td>
-                  <td>${renderLaatsteGeelHtml(laatsteGeel)}</td>
+                return `<tr class="kc-row">
+                  <td class="kc-rank">${idx + 1}</td>
+                  <td class="kc-speler">
+                    <span class="kc-speler-wrap">
+                      ${renderSpelerLinkHtml(spelerNaam, ploegNaam)}
+                      ${statusBadge}
+                    </span>
+                  </td>
+                  <td class="kc-ploeg">${escapeHtml(ploegNaam)}</td>
+                  <td class="kc-geel">${renderGeelBadgeHtml(escapeHtml(geelVal))}</td>
+                  <td class="kc-rood">${renderRoodBadgeHtml(escapeHtml(roodVal))}</td>
+                  <td class="kc-datum">${renderLaatsteGeelHtml(laatsteGeel)}</td>
                 </tr>`;
               })
               .join("");
           } else {
-            kaartenTabBody.innerHTML = `<tr><td colspan="6" class="empty-state">Nog geen kaarten geregistreerd voor deze reeks.</td></tr>`;
+            kaartenTabBody.innerHTML = `<tr class="kc-empty-row"><td colspan="6" class="empty-state">Nog geen kaarten geregistreerd voor deze reeks.</td></tr>`;
           }
         }
 

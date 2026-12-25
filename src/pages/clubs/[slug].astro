@@ -1093,6 +1093,223 @@ const volgendeMetaTitle = [volgendeWedstrijd?.datum, volgendeAftrapUur]
       .kaart-status-badge { font-size: 0.64rem; padding: 0.11rem 0.4rem; }
       .club-map-wrapper { height: 210px; }
     }
+
+    /* === Alle wedstrijden: vaste desktop-tabel + mobiele kaarten met W/G/V-strip === */
+    .club-table-scroll {
+      overflow-x: auto;
+    }
+
+    .club-wedstrijden-table tbody tr.cw-row.is-W .uitslag-pill.is-gespeeld {
+      background: rgba(34, 197, 94, 0.14);
+      border-color: rgba(34, 197, 94, 0.34);
+      color: #4ade80;
+    }
+    .club-wedstrijden-table tbody tr.cw-row.is-G .uitslag-pill.is-gespeeld {
+      background: rgba(148, 163, 184, 0.14);
+      border-color: rgba(148, 163, 184, 0.32);
+      color: #e2e8f0;
+    }
+    .club-wedstrijden-table tbody tr.cw-row.is-V .uitslag-pill.is-gespeeld {
+      background: rgba(239, 68, 68, 0.14);
+      border-color: rgba(239, 68, 68, 0.34);
+      color: #fca5a5;
+    }
+
+    @media (min-width: 641px) {
+      .club-wedstrijden-table {
+        table-layout: fixed;
+        width: 100%;
+      }
+      .club-wedstrijden-table th:nth-child(1),
+      .club-wedstrijden-table td.cw-cell-datum {
+        width: 112px;
+      }
+      .club-wedstrijden-table th:nth-child(2),
+      .club-wedstrijden-table td.cw-cell-locatie {
+        width: 92px;
+      }
+      .club-wedstrijden-table th:nth-child(5),
+      .club-wedstrijden-table td.cw-cell-uitslag {
+        width: 138px;
+        text-align: right;
+      }
+      .club-wedstrijden-table tbody tr.cw-row td:first-child {
+        border-left: 3px solid transparent;
+        padding-left: 0.65rem;
+      }
+      .club-wedstrijden-table tbody tr.cw-row.is-W td:first-child {
+        border-left-color: #22c55e;
+      }
+      .club-wedstrijden-table tbody tr.cw-row.is-G td:first-child {
+        border-left-color: #94a3b8;
+      }
+      .club-wedstrijden-table tbody tr.cw-row.is-V td:first-child {
+        border-left-color: #ef4444;
+      }
+      .club-wedstrijden-table tbody tr.cw-row:hover {
+        background: rgba(255, 255, 255, 0.025);
+      }
+    }
+
+    @media (max-width: 640px) {
+      .club-table-scroll {
+        overflow-x: visible;
+      }
+      .club-wedstrijden-table,
+      .club-wedstrijden-table tbody {
+        display: block;
+        width: 100%;
+      }
+      .club-wedstrijden-table thead {
+        display: none;
+      }
+      .club-wedstrijden-table tbody {
+        display: flex;
+        flex-direction: column;
+        gap: 0.55rem;
+      }
+      .club-wedstrijden-table tbody tr.cw-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas:
+          "datum locatie"
+          "thuis uitslag"
+          "uit   uitslag";
+        column-gap: 0;
+        row-gap: 4px;
+        padding: 10px 12px;
+        border-radius: 12px;
+        background: rgba(5, 10, 20, 0.58);
+        border: 1px solid rgba(148, 163, 184, 0.14);
+        border-left: 3px solid rgba(148, 163, 184, 0.28);
+      }
+      .club-wedstrijden-table tbody tr.cw-row.is-W {
+        border-left-color: #22c55e;
+      }
+      .club-wedstrijden-table tbody tr.cw-row.is-G {
+        border-left-color: #94a3b8;
+      }
+      .club-wedstrijden-table tbody tr.cw-row.is-V {
+        border-left-color: #ef4444;
+      }
+      .club-wedstrijden-table tbody td.cw-cell-datum,
+      .club-wedstrijden-table tbody td.cw-cell-locatie,
+      .club-wedstrijden-table tbody td.cw-cell-thuis,
+      .club-wedstrijden-table tbody td.cw-cell-uit,
+      .club-wedstrijden-table tbody td.cw-cell-uitslag {
+        display: block;
+        width: auto;
+        max-width: none;
+        padding: 0;
+        border: 0;
+        text-align: left;
+      }
+      .club-wedstrijden-table tbody td.cw-cell-datum {
+        grid-area: datum;
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 0.72rem;
+        color: #94a3b8;
+        white-space: nowrap;
+        padding-bottom: 7px;
+        margin-bottom: 3px;
+        border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+      }
+      .club-wedstrijden-table tbody td.cw-cell-datum .club-match-uur {
+        display: inline;
+        font-size: 0.72rem;
+        opacity: 0.9;
+      }
+      .club-wedstrijden-table tbody td.cw-cell-datum .club-match-uur::before {
+        content: "• ";
+        opacity: 0.65;
+      }
+      .club-wedstrijden-table tbody td.cw-cell-locatie {
+        grid-area: locatie;
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        padding-left: 10px;
+        padding-bottom: 7px;
+        margin-bottom: 3px;
+        border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+      }
+      .club-wedstrijden-table tbody tr.cw-row:last-child td.cw-cell-datum,
+      .club-wedstrijden-table tbody tr.cw-row:last-child td.cw-cell-locatie {
+        border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+      }
+      .club-wedstrijden-table .club-loc-tag {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 22px;
+        height: 20px;
+        padding: 0 6px;
+        border-radius: 6px;
+        font-size: 0.66rem;
+        font-weight: 800;
+        letter-spacing: 0.02em;
+      }
+      .club-wedstrijden-table .club-loc-tag .loc-full {
+        display: none;
+      }
+      .club-wedstrijden-table .club-loc-tag .loc-kort {
+        display: inline;
+      }
+      .club-wedstrijden-table tbody td.cw-cell-thuis,
+      .club-wedstrijden-table tbody td.cw-cell-uit {
+        white-space: normal;
+        overflow-wrap: break-word;
+        line-height: 1.28;
+        padding-right: 8px;
+      }
+      .club-wedstrijden-table tbody td.cw-cell-thuis {
+        grid-area: thuis;
+        font-size: 0.85rem;
+        color: #f1f5f9;
+        align-self: end;
+      }
+      .club-wedstrijden-table tbody td.cw-cell-uit {
+        grid-area: uit;
+        font-size: 0.84rem;
+        color: #cbd5e1;
+        align-self: start;
+      }
+      .club-wedstrijden-table tbody td.cw-cell-thuis strong,
+      .club-wedstrijden-table tbody td.cw-cell-uit strong {
+        color: #ffffff;
+        font-weight: 750;
+      }
+      .club-wedstrijden-table tbody td.cw-cell-thuis .club-team-link,
+      .club-wedstrijden-table tbody td.cw-cell-uit .club-team-link {
+        color: #e2e8f0;
+        font-weight: 600;
+      }
+      .club-wedstrijden-table tbody td.cw-cell-uitslag {
+        grid-area: uitslag;
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        padding-left: 8px;
+        text-align: right;
+      }
+      .club-wedstrijden-table .uitslag-pill.is-gespeeld {
+        min-width: 56px;
+        text-align: center;
+        padding: 5px 10px;
+        font-size: 0.82rem;
+        font-weight: 800;
+        border-radius: 8px;
+        white-space: nowrap;
+      }
+      .club-wedstrijden-table .uitslag-pill.is-open {
+        padding: 5px 9px;
+        font-size: 0.7rem;
+        border-radius: 8px;
+        white-space: nowrap;
+      }
+    }
   </style>
 
   <section class="club-head">
@@ -1362,7 +1579,7 @@ const volgendeMetaTitle = [volgendeWedstrijd?.datum, volgendeAftrapUur]
 
         <div data-club-wedstrijden-container>
           {clubWedstrijden.length > 0 ? (
-            <div style="overflow-x: auto;">
+            <div class="club-table-scroll">
               <table class="list-table club-wedstrijden-table">
                 <thead>
                   <tr>
@@ -1377,12 +1594,12 @@ const volgendeMetaTitle = [volgendeWedstrijd?.datum, volgendeAftrapUur]
                   {clubWedstrijden.map((w) => {
                     const metaTitle = [w.datum, w.aftrap_uur].filter(Boolean).join(" ");
                     return (
-                      <tr>
-                        <td class="club-datum-neutraal" title={metaTitle || undefined}>
+                      <tr class={`cw-row${w.uitkomst ? ` is-${w.uitkomst}` : ""}`}>
+                        <td class="club-datum-neutraal cw-cell-datum" title={metaTitle || undefined}>
                           <span>{w.korteDatum}</span>
                           {w.aftrap_uur && <span class="club-match-uur">{w.aftrap_uur}</span>}
                         </td>
-                        <td>
+                        <td class="cw-cell-locatie">
                           {w.locatieType ? (
                             <span class={`club-loc-tag ${w.locatieType === "Thuis" ? "is-thuis" : "is-uit"}`}>
                               <span class="loc-full">{w.locatieType}</span>
@@ -1392,7 +1609,7 @@ const volgendeMetaTitle = [volgendeWedstrijd?.datum, volgendeAftrapUur]
                             <span class="club-datum-neutraal">—</span>
                           )}
                         </td>
-                        <td class="club-wedstrijd-team">
+                        <td class="club-wedstrijd-team cw-cell-thuis">
                           {w.thuisSlug && w.thuisSlug !== clubSlug ? (
                             <a href={`/clubs/${encodeURIComponent(w.thuisSlug)}`} class="club-team-link">
                               {w.thuis}
@@ -1401,7 +1618,7 @@ const volgendeMetaTitle = [volgendeWedstrijd?.datum, volgendeAftrapUur]
                             <strong>{w.thuis}</strong>
                           )}
                         </td>
-                        <td class="club-wedstrijd-team">
+                        <td class="club-wedstrijd-team cw-cell-uit">
                           {w.uitSlug && w.uitSlug !== clubSlug ? (
                             <a href={`/clubs/${encodeURIComponent(w.uitSlug)}`} class="club-team-link">
                               {w.uit}
@@ -1410,7 +1627,7 @@ const volgendeMetaTitle = [volgendeWedstrijd?.datum, volgendeAftrapUur]
                             <strong>{w.uit}</strong>
                           )}
                         </td>
-                        <td style="text-align: right;">
+                        <td class="cw-cell-uitslag" style="text-align: right;">
                           {w.gespeeld ? (
                             <span class="uitslag-pill is-gespeeld">{w.uitslag}</span>
                           ) : (
@@ -1952,7 +2169,7 @@ const volgendeMetaTitle = [volgendeWedstrijd?.datum, volgendeAftrapUur]
             const wedContainer = document.querySelector("[data-club-wedstrijden-container]");
             if (wedCountEl) wedCountEl.textContent = `${clubMatchen.length} wedstrijden`;
             if (wedContainer) {
-              wedContainer.innerHTML = `<div style="overflow-x: auto;">
+              wedContainer.innerHTML = `<div class="club-table-scroll">
                 <table class="list-table club-wedstrijden-table">
                   <thead>
                     <tr>
@@ -1977,20 +2194,21 @@ const volgendeMetaTitle = [volgendeWedstrijd?.datum, volgendeAftrapUur]
                         const metaTitle = [w.datum || "", w.aftrap_uur || ""]
                           .filter(Boolean)
                           .join(" ");
-                        return `<tr>
-                          <td class="club-datum-neutraal" title="${escapeHtml(metaTitle)}">
+                        const uitkomstClass = w.uitkomst ? ` is-${escapeHtml(w.uitkomst)}` : "";
+                        return `<tr class="cw-row${uitkomstClass}">
+                          <td class="club-datum-neutraal cw-cell-datum" title="${escapeHtml(metaTitle)}">
                             <span>${escapeHtml(w.korteDatum)}</span>
                             ${w.aftrap_uur ? `<span class="club-match-uur">${escapeHtml(w.aftrap_uur)}</span>` : ""}
                           </td>
-                          <td>
+                          <td class="cw-cell-locatie">
                             <span class="club-loc-tag ${w.locatieType === "Thuis" ? "is-thuis" : "is-uit"}">
                               <span class="loc-full">${w.locatieType}</span>
                               <span class="loc-kort">${w.locatieType === "Thuis" ? "T" : "U"}</span>
                             </span>
                           </td>
-                          <td class="club-wedstrijd-team">${thuisCel}</td>
-                          <td class="club-wedstrijd-team">${uitCel}</td>
-                          <td style="text-align: right;">
+                          <td class="club-wedstrijd-team cw-cell-thuis">${thuisCel}</td>
+                          <td class="club-wedstrijd-team cw-cell-uit">${uitCel}</td>
+                          <td class="cw-cell-uitslag" style="text-align: right;">
                             ${
                               w.gespeeld
                                 ? `<span class="uitslag-pill is-gespeeld">${escapeHtml(w.uitslag)}</span>`

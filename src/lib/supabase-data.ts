@@ -86,8 +86,10 @@ export interface SpelerStatistiekRij {
   voornaam: string;
   achternaam: string;
   naam: string;
+  slug?: string;
   clubId: string | null;
   clubNaam: string;
+  ploegId: string | null;
   reeksNaam: string;
   goals: number;
   geel: number;
@@ -132,6 +134,7 @@ function parseAftrapUur(raw: string | null | undefined): string | null {
   const hh = match[1].padStart(2, "0");
   const mm = match[2];
   const ss = (match[3] || "00").padStart(2, "0");
+  if (Number(hh) > 23 || Number(mm) > 59) return null;
   if (hh === "00" && mm === "00" && ss === "00") return null;
   return `${hh}:${mm}`;
 }
@@ -255,8 +258,10 @@ export async function laadSpelersStatistieken(
   interface SpelerRauw {
     id: string;
     club_id?: string | null;
+    ploeg_id?: string | null;
     voornaam?: string | null;
     achternaam?: string | null;
+    slug?: string | null;
     reeks_naam?: string | null;
     goals?: number | null;
     geel?: number | null;
@@ -271,6 +276,10 @@ export async function laadSpelersStatistieken(
     const achternaam = String(s.achternaam ?? "").trim();
     const volledigeNaam = `${voornaam} ${achternaam}`.trim() || "Onbekende speler";
     const clubId = s.club_id ?? null;
+    const ploegId =
+      s.ploeg_id && String(s.ploeg_id).trim() !== ""
+        ? String(s.ploeg_id).trim()
+        : null;
     const clubNaam = clubId ? clubNamen[clubId] ?? "" : "";
 
     return {
@@ -278,8 +287,10 @@ export async function laadSpelersStatistieken(
       voornaam,
       achternaam,
       naam: volledigeNaam,
+      slug: String(s.slug ?? "").trim(),
       clubId,
       clubNaam,
+      ploegId,
       reeksNaam: String(s.reeks_naam ?? "").trim(),
       goals: Number.isFinite(Number(s.goals)) ? Math.trunc(Number(s.goals)) : 0,
       geel: Number.isFinite(Number(s.geel)) ? Math.trunc(Number(s.geel)) : 0,
